@@ -67,8 +67,9 @@ var settingScopes = map[string]Scope{
 	"cacheSizeMb": ScopeMachine, "prefetchThreads": ScopeMachine, "fallbackFont": ScopeMachine, "javaHomePath": ScopeMachine,
 	"screenshotFolder": ScopeMachine, "closeToTray": ScopeMachine, "multiInstance": ScopeMachine, "tmdbKey": ScopeMachine,
 	"updateCheckOff": ScopeMachine, "updateCheckDays": ScopeMachine, "updateDownloadOff": ScopeMachine,
-	// Whether this PC shows accounts at all (on once one is created).
-	"accountEnabled": ScopeMachine,
+	// Whether this PC shows accounts at all (on once one is created), and
+	// whether it has been through the first-launch 引导.
+	"accountEnabled": ScopeMachine, "onboarding": ScopeMachine,
 }
 
 // stateScopes places the State's other parts. "settings" and

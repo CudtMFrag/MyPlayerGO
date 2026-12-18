@@ -9,6 +9,7 @@ import type {
   ExtensionCatalog,
   ExtensionItem,
   ExtensionProgress,
+  HdrPreset,
   FolderShortcut,
   FontFolder,
   HdrToneMappingSettings,
@@ -306,6 +307,8 @@ export const desktopBridge = {
   accountCloudDisable: (id: string) => rpc<BackendStatePayload>('AccountCloudDisable', id),
   /** 从云端添加: the folder's account as a new account here (its 账户密码 when it has one). */
   accountAddFromCloud: (loc: LocalProfile, remoteId: string, pass: string) => rpc<BackendStatePayload>('AccountAddFromCloud', loc, remoteId, pass),
+  /** 登录云端账户: mode '' becomes the account on a fresh install, else answers ask (nothing changed); 'merge' joins it, 'new' adds it. */
+  accountSignIn: (loc: LocalProfile, remoteId: string, pass: string, mode: '' | 'merge' | 'new') => rpc<BackendStatePayload & { ask?: boolean }>('AccountSignIn', loc, remoteId, pass, mode),
   saveExtensions: (exts: ExtensionItem[]) => rpc<void>('SaveExtensions', exts),
   /** Downloads an extension (progress: myplayergo:extension-progress); returns the updated list. */
   extensionInstall: (id: string) => rpc<ExtensionItem[]>('ExtensionInstall', id),
@@ -361,6 +364,8 @@ export const desktopBridge = {
   // 画质增强
   mpvApplyEnhance: (e: EnhanceSettings) => rpc<void>('MpvApplyEnhance', e),
   enhanceCaps: () => rpc<EnhanceCaps>('EnhanceCaps'),
+  /** The installed HDR mapping presets (extensions). */
+  hdrPresets: () => rpc<HdrPreset[]>('HdrPresets'),
   mpvToggleOsdStats: () => rpc<void>('MpvToggleOsdStats'),
   mpvOpenBlurayMenu: () => rpc<void>('MpvOpenBlurayMenu'),
   mpvDiscNav: (action: string, x = -1, y = -1) => rpc<void>('MpvDiscNav', action, x, y),

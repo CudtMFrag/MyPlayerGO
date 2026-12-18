@@ -14,6 +14,7 @@ import { StatsOverlay } from './StatsOverlay';
 import { HdrSplash, hdrKind } from './HdrSplash';
 import { analysisOn, setHdrAnalysis } from './hdrAnalysis';
 import { enhanceActive, useEnhance, useEnhanceSync } from './EnhancePanel';
+import { extList, extState, HDR_ID, useExtensions } from './playerExt';
 import { MusicStage } from './MusicStage';
 import { LiveBar, handleLiveKey, switchChannel } from './LiveBar';
 import { TicketCue } from '../ticket/TicketCue';
@@ -87,6 +88,8 @@ export const PlayerChrome: React.FC<{
   const remote = surface === 'window';
   // 画质增强: the player window hands the kept setup to each new mpv.
   useEnhanceSync(surface === 'window' ? ctl : { kind: 'sim', snap: ctl.snap });
+  // The extension list (HDR 分析 and 画面增强 depend on theirs), kept live.
+  useExtensions();
   const enhanceLit = enhanceActive(useEnhance());
   const [card, setCard] = useState<{ kind: CardKind; anchor: TipRect } | null>(() => {
     if (surface !== 'sim') return null;
@@ -667,8 +670,13 @@ export const PlayerChrome: React.FC<{
       else if (k === 'c' || k === 'C') toggleCardByKey(c.snap.live ? 'channels' : 'chapters');
       else if ((k === 'h' || k === 'H') && e.shiftKey) {
         const on = !analysisOn(c.snap);
-        setHdrAnalysis(c, on);
-        flash(on ? t('player.hdrAnalysisOn') : t('player.hdrAnalysisOff'));
+        // Without its extension (or with an outdated one) the card offers it instead.
+        const st = extState(extList(), HDR_ID);
+        if (on && (st === 'missing' || st === 'outdated')) toggleCardByKey('picture');
+        else {
+          setHdrAnalysis(c, on);
+          flash(on ? t('player.hdrAnalysisOn') : t('player.hdrAnalysisOff'));
+        }
       } else if (k === 'h' || k === 'H') toggleCardByKey('picture');
       else if (k === 'r' || k === 'R') toggleCardByKey('aspect');
       else if ((k === 'w' || k === 'W') && e.ctrlKey) c.windowAction('close');

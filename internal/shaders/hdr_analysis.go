@@ -147,7 +147,22 @@ func haItemKeys() []string {
 	return keys
 }
 
-// hdrAnalysisGLSL is the HDR 分析 shader: the false colour and gamut
+// HDRAnalysisABI is the version of the HDR 分析 shader's interface with
+// the app: its params, their meaning and the passes the controller relies
+// on. The shader ships as an extension (build/tools/extpack writes
+// HDRAnalysisGLSL with a stamp of this number), and a build loads only a
+// copy stamped with its own number: bump it with any change the app's
+// side depends on.
+const HDRAnalysisABI = 1
+
+// HDRAnalysisFile and HDRAnalysisStamp are the extension's shader and its
+// stamp ({"abi": HDRAnalysisABI}).
+const (
+	HDRAnalysisFile  = "hdr-analysis.glsl"
+	HDRAnalysisStamp = "hdr-analysis.json"
+)
+
+// HDRAnalysisGLSL is the HDR 分析 shader: the false colour and gamut
 // warning views, and the analysis overlays (the brightest and darkest
 // spots, the frame's brightness, a CIE 1976 u′v′ chart with gamut
 // coverage, and a waveform). Everything is switched by DYNAMIC params,
@@ -160,7 +175,7 @@ func haItemKeys() []string {
 // storage buffer (per-workgroup reductions, histograms by atomics). An
 // OUTPUT pass then draws the overlays from that buffer in the display's
 // light, with the text from an embedded glyph atlas.
-func hdrAnalysisGLSL() string {
+func HDRAnalysisGLSL() string {
 	var b strings.Builder
 	param := func(name, def string) {
 		fmt.Fprintf(&b, "//!PARAM %s\n//!TYPE DYNAMIC float\n%s\n\n", name, def)

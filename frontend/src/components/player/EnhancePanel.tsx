@@ -2,9 +2,10 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Segmented, Switch } from '../ui/Primitives';
 import { PanelHead } from './PlayerPanels';
 import type { PlayerController } from './usePlayer';
-import { desktopBridge, errorMessage, isMyGoDesktop, onDesktopEvent } from '../../lib/bridge';
+import { desktopBridge, isMyGoDesktop } from '../../lib/bridge';
 import { t, useT, type MessageKey } from '../../i18n';
-import type { Anime4KMode, EnhanceCaps, EnhanceFeatureKey, EnhanceSettings, ExtensionItem, ExtensionProgress } from '../../types/app';
+import type { Anime4KMode, EnhanceCaps, EnhanceFeatureKey, EnhanceSettings, ExtensionItem } from '../../types/app';
+import { ENHANCE_ID, ExtDownload, enhanceCapsOnce, extList, extState, useExtensions } from './playerExt';
 
 /*
  * 画质增强: Anime4K upscaling, SDR 转 HDR, HDR 转 SDR fine-tuning and the
@@ -84,9 +85,9 @@ export function useEnhance(): EnhanceSettings {
 /** Whether anything is switched on (for lighting the island button). */
 export function enhanceActive(e: EnhanceSettings): boolean {
   // What a switched-off part holds doesn't count (Go drops it).
-  const on = (key: EnhanceFeatureKey) => partOn(extList, key);
+  const on = (key: EnhanceFeatureKey) => partOn(extList(), key);
   return Boolean(
-    (on('anime4k') && extList?.find((x) => x.id === ENHANCE_ID)?.enhance?.anime4kInstalled !== false && e.anime4k) ||
+    (on('anime4k') && e.anime4k) ||
     (on('sdrToHdr') && e.sdrToHdr) ||
     (on('hdrToSdr') && (e.hdrCurve || e.hdrContrast || e.hdrHighlights || e.hdrSaturation)) ||
     (on('rtx') && (e.nvidiaVsr || e.nvidiaHdr)),
@@ -120,82 +121,17 @@ const SIM_CAPS: EnhanceCaps = {
   extensions: null,
 };
 
-let capsPromise: Promise<EnhanceCaps> | null = null;
-
 /* ---------- 画面增强 (Settings › 扩展插件) ---------- */
 
-/** The extension, and the download of its Anime4K part. */
-const ENHANCE_ID = 'ext-enhance';
-const A4K_ID = 'ext-anime4k';
-
 /**
- * Whether a part of 画面增强 is on: the extension and the part's own switch
- * (as Go gates them). An unknown list (browser preview) shows everything.
+ * Whether a part of 画面增强 is on: the extension installed and switched
+ * on, and the part's own switch (as Go gates them). An unknown list
+ * (browser preview) shows everything.
  */
 function partOn(list: ExtensionItem[] | null, key: EnhanceFeatureKey): boolean {
   if (!list) return true;
   const x = list.find((i) => i.id === ENHANCE_ID);
   return Boolean(x?.enabled && x.installed && x.enhance?.[key]);
-}
-
-/**
- * The extension list as Go last told this window (null: not known yet, or
- * the browser preview, where every section shows) and the Anime4K
- * download in flight. Go sends both as events, so a switch flipped in
- * Settings or a download started elsewhere shows here too.
- */
-let extList: ExtensionItem[] | null = null;
-let a4kProg: ExtensionProgress | null = null;
-let a4kError = '';
-const extSubs = new Set<() => void>();
-let extSnap: { list: ExtensionItem[] | null; prog: ExtensionProgress | null; error: string } = { list: extList, prog: a4kProg, error: a4kError };
-const extNotify = () => {
-  extSnap = { list: extList, prog: a4kProg, error: a4kError };
-  extSubs.forEach((f) => f());
-};
-
-function setExtList(list: ExtensionItem[] | null | undefined) {
-  if (!list) return;
-  extList = list;
-  extNotify();
-}
-
-if (typeof window !== 'undefined' && isMyGoDesktop()) {
-  onDesktopEvent<ExtensionItem[]>('myplayergo:extensions', setExtList);
-  onDesktopEvent<ExtensionProgress>('myplayergo:extension-progress', (p) => {
-    if (p.id !== A4K_ID) return;
-    a4kProg = p.phase === 'done' || p.phase === 'error' ? null : p;
-    if (p.phase === 'error') a4kError = p.error || t('player.enhance.downloadFailed');
-    extNotify();
-  });
-}
-
-function useExtensions() {
-  return useSyncExternalStore(
-    (f) => {
-      extSubs.add(f);
-      return () => extSubs.delete(f);
-    },
-    () => extSnap,
-  );
-}
-
-/** Downloads Anime4K from the panel; progress arrives as events. */
-function installAnime4K() {
-  if (a4kProg) return;
-  a4kProg = { id: A4K_ID, phase: 'download', bytes: 0, total: 0 };
-  a4kError = '';
-  extNotify();
-  desktopBridge
-    .extensionInstall(A4K_ID)
-    .then((list) => setExtList(list))
-    .catch((err) => {
-      a4kError = errorMessage(err);
-    })
-    .finally(() => {
-      a4kProg = null;
-      extNotify();
-    });
 }
 
 /** The GPU and what it can do (asked once per window). */
@@ -207,24 +143,9 @@ export function useEnhanceCaps(): EnhanceCaps | null {
       setCaps(SIM_CAPS);
       return;
     }
-    capsPromise ??= desktopBridge.enhanceCaps().catch(() => {
-      capsPromise = null;
-      return { ...SIM_CAPS, gpuName: '', hwNote: t('player.enhance.gpuUnknown'), anime4k: false };
-    });
-    void capsPromise.then((c) => {
-      if (extList === null) setExtList(c.extensions);
+    void enhanceCapsOnce(() => ({ ...SIM_CAPS, gpuName: '', hwNote: t('player.enhance.gpuUnknown'), anime4k: false })).then((c) => {
       if (live) setCaps(c);
     });
-    // A page opened mid-download picks up its progress.
-    void desktopBridge
-      .extensionStatus(A4K_ID)
-      .then((p) => {
-        if (p.phase && p.phase !== 'done' && p.phase !== 'error' && !a4kProg) {
-          a4kProg = p;
-          extNotify();
-        }
-      })
-      .catch(() => {});
     return () => {
       live = false;
     };
@@ -328,38 +249,6 @@ const HIGHLIGHTS: { value: EnhanceSettings['hdrHighlights']; labelKey: MessageKe
 
 const SATURATIONS = [0, 5, 10, 20];
 
-/** Anime4K isn't downloaded yet: one button, then its progress. */
-const Anime4KDownload: React.FC<{ size: string; prog: ExtensionProgress | null; error: string }> = ({ size, prog, error }) => {
-  const tr = useT();
-  const pct = prog && prog.total > 0 ? Math.min(100, Math.round((prog.bytes / prog.total) * 100)) : 0;
-  const label = !prog ? '' : prog.phase === 'verify' ? tr('player.enhance.phaseVerify') : prog.phase === 'extract' ? tr('player.enhance.phaseExtract') : tr('player.enhance.phaseDownloadPct', { pct });
-  return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between gap-3">
-        <div className="t-xs min-w-0 text-white/55">{tr('player.enhance.needShaderFirst')}</div>
-        {prog ? (
-          <span className="t-xs t-num shrink-0 text-white/75">{label}</span>
-        ) : (
-          <button
-            type="button"
-            onClick={installAnime4K}
-            className="ease-ui shrink-0 rounded-full px-3 py-1 text-[12px] font-medium text-white hover:bg-white/20"
-            style={{ background: 'rgba(255,255,255,0.12)' }}
-          >
-            {tr('player.enhance.downloadA4k', { size })}
-          </button>
-        )}
-      </div>
-      {prog && (
-        <div className="h-1 overflow-hidden rounded-full" style={{ background: 'rgba(255,255,255,0.1)' }}>
-          <div className="h-full rounded-full bg-white/70" style={{ width: `${prog.phase === 'download' ? pct : 100}%`, transition: 'width 160ms linear' }} />
-        </div>
-      )}
-      {error && !prog && <Hint tone="warn">{error}</Hint>}
-    </div>
-  );
-};
-
 /* ---------- The panel ---------- */
 
 /** 画质增强: a player card (same frame as 画面与 HDR). */
@@ -379,7 +268,8 @@ export const EnhancePanel: React.FC<{ ctl: Pick<PlayerController, 'snap'>; maxH:
   const ext = useExtensions();
   const shown = (key: EnhanceFeatureKey) => partOn(ext.list, key);
   const enh = ext.list?.find((x) => x.id === ENHANCE_ID);
-  const a4kInstalled = ext.list ? Boolean(enh?.enhance?.anime4kInstalled) : caps ? caps.anime4k : true;
+  // Not downloaded: the panel offers the extension instead.
+  const missing = extState(ext.list, ENHANCE_ID) === 'missing';
 
   const setA4k = (b: BaseMode, t: boolean) => patchEnhance({ anime4k: joinMode(b, t), anime4kHq: b ? e.anime4kHq : false });
   const a4kCur = A4K_BASE.find((m) => m.value === base);
@@ -390,7 +280,12 @@ export const EnhancePanel: React.FC<{ ctl: Pick<PlayerController, 'snap'>; maxH:
     <div className="flex flex-col" style={{ maxHeight: maxH }}>
       <PanelHead title={tr('player.cards.enhance')} />
       <div className="scroll-area min-h-0 flex-1 space-y-4 px-3 pb-3" style={{ scrollbarGutter: 'auto' }}>
-        {!(['anime4k', 'sdrToHdr', 'hdrToSdr', 'rtx'] as EnhanceFeatureKey[]).some(shown) && (
+        {missing && (
+          <Plate>
+            <ExtDownload id={ENHANCE_ID} text={tr('player.enhance.needDownload')} />
+          </Plate>
+        )}
+        {!missing && !(['anime4k', 'sdrToHdr', 'hdrToSdr', 'rtx'] as EnhanceFeatureKey[]).some(shown) && (
           <Plate>
             <Hint>{enh && !enh.enabled ? tr('player.enhance.disabledHint') : tr('player.enhance.allPartsOffHint')}</Hint>
           </Plate>
@@ -398,31 +293,25 @@ export const EnhancePanel: React.FC<{ ctl: Pick<PlayerController, 'snap'>; maxH:
         {shown('anime4k') && (
           <Group title={tr('player.enhance.groupA4k')}>
             <Plate>
-              {!a4kInstalled ? (
-                <Anime4KDownload size="0.8 MB" prog={ext.prog} error={ext.error} />
-              ) : (
+              <Segmented<BaseMode> darkSurface stretch size="sm" value={base} onChange={(b) => setA4k(b, twice)} options={A4K_BASE.map((m) => ({ value: m.value, label: tr(m.labelKey) }))} />
+              <Hint>{a4kCur ? tr(a4kCur.hintKey) : ''}</Hint>
+              {base && (
                 <>
-                  <Segmented<BaseMode> darkSurface stretch size="sm" value={base} onChange={(b) => setA4k(b, twice)} options={A4K_BASE.map((m) => ({ value: m.value, label: tr(m.labelKey) }))} />
-                  <Hint>{a4kCur ? tr(a4kCur.hintKey) : ''}</Hint>
-                  {base && (
-                    <>
-                      <ToggleRow label={tr('player.enhance.twiceRestore')} hint={base === 'c' ? tr('player.enhance.twiceRestoreCHint') : tr('player.enhance.twiceRestoreHint')} checked={twice} onChange={(tw) => setA4k(base, tw)} />
-                      <Choice label={tr('player.enhance.qualityTier')}>
-                        <Segmented<'fast' | 'hq'>
-                          darkSurface
-                          stretch
-                          size="sm"
-                          value={e.anime4kHq ? 'hq' : 'fast'}
-                          onChange={(v) => patchEnhance({ anime4kHq: v === 'hq' })}
-                          options={[
-                            { value: 'fast', label: tr('player.enhance.tierFast') },
-                            { value: 'hq', label: tr('player.enhance.tierHq') },
-                          ]}
-                        />
-                      </Choice>
-                      <Hint>{e.anime4kHq ? tr('player.enhance.tierHqHint') : tr('player.enhance.tierFastHint')}</Hint>
-                    </>
-                  )}
+                  <ToggleRow label={tr('player.enhance.twiceRestore')} hint={base === 'c' ? tr('player.enhance.twiceRestoreCHint') : tr('player.enhance.twiceRestoreHint')} checked={twice} onChange={(tw) => setA4k(base, tw)} />
+                  <Choice label={tr('player.enhance.qualityTier')}>
+                    <Segmented<'fast' | 'hq'>
+                      darkSurface
+                      stretch
+                      size="sm"
+                      value={e.anime4kHq ? 'hq' : 'fast'}
+                      onChange={(v) => patchEnhance({ anime4kHq: v === 'hq' })}
+                      options={[
+                        { value: 'fast', label: tr('player.enhance.tierFast') },
+                        { value: 'hq', label: tr('player.enhance.tierHq') },
+                      ]}
+                    />
+                  </Choice>
+                  <Hint>{e.anime4kHq ? tr('player.enhance.tierHqHint') : tr('player.enhance.tierFastHint')}</Hint>
                 </>
               )}
             </Plate>

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AVATAR_EMOJI, randomIdentity, useApp, type AccountSheetMode } from '../context/AppStore';
 import { t, useT } from '../i18n';
-import { Sheet } from './ui/Overlay';
-import { Button, IconButton, PasswordField, Segmented, TextField } from './ui/Primitives';
+import { MenuItem, Popover, Sheet } from './ui/Overlay';
+import { Button, PasswordField, Segmented, TextField } from './ui/Primitives';
 import { Icon } from './icons/Icon';
 import { AccountAvatar } from './Avatar';
 import { ServerLogo } from './ServerLogo';
@@ -45,6 +45,64 @@ const SectionLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => 
   </span>
 );
 
+/** The account's avatar as a button: a click opens the emoji grid, 选择图片 and 移除图片. */
+const AvatarPicker: React.FC<{ draft: LocalProfile; onChange: (p: Partial<LocalProfile>) => void; onPickImage: () => void }> = ({ draft, onChange, onPickImage }) => {
+  const t = useT();
+  const btn = useRef<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button ref={btn} type="button" className="avatar-pick" aria-label={t('account.changeAvatar')} aria-expanded={open} data-on={open || undefined} onClick={() => setOpen((v) => !v)}>
+        <AccountAvatar profile={draft} size={84} />
+        <span className="avatar-pick-badge">
+          <Icon name="pencil" size={13} still />
+        </span>
+      </button>
+      <Popover open={open} onClose={() => setOpen(false)} anchor={btn.current} align="center" width={320}>
+        <div className="grid grid-cols-8 gap-1 p-1.5">
+          {AVATAR_EMOJI.map((e) => (
+            <button
+              key={e}
+              type="button"
+              onClick={() => {
+                onChange({ emoji: e, avatar: '' });
+                setOpen(false);
+              }}
+              className="emoji-pick"
+              data-on={(!draft.avatar && draft.emoji === e) || undefined}
+              aria-label={e}
+            >
+              {e}
+            </button>
+          ))}
+        </div>
+        <div className="mx-1.5 my-1 h-px" style={{ background: 'var(--line)' }} />
+        <MenuItem
+          leading={<Icon name="image" size={15} still />}
+          onClick={() => {
+            setOpen(false);
+            onPickImage();
+          }}
+        >
+          {t('account.pickImage')}
+        </MenuItem>
+        {draft.avatar && (
+          <MenuItem
+            leading={<Icon name="trash" size={15} still />}
+            danger
+            onClick={() => {
+              onChange({ avatar: '' });
+              setOpen(false);
+            }}
+          >
+            {t('account.removePhoto')}
+          </MenuItem>
+        )}
+      </Popover>
+    </>
+  );
+};
+
 /**
  * The account sheet. 创建账户 names the default account (which keeps
  * everything) and 添加账户 makes a new local one (this one's settings
@@ -54,7 +112,7 @@ const SectionLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => 
  * a cloud account where it syncs (更改位置, 停止云同步); a local one can
  * 开启云同步.
  */
-export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; onClose: () => void }> = ({ mode, open, onClose }) => {
+export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; onClose: () => void; onDone?: () => void }> = ({ mode, open, onClose, onDone }) => {
   const t = useT();
   const { activeProfile, profiles, updateProfile, nameDefaultAccount, createProfile, switchingAccount, accountAddFromCloud, accountCloudDisable, showToast } = useApp();
   const [draft, setDraft] = useState<LocalProfile>(activeProfile);
@@ -114,7 +172,10 @@ export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; on
       if (!pickedAccount) return;
       const err = await accountAddFromCloud(finder.loc, pickedAccount.id, pass);
       if (err) setError(err);
-      else onClose();
+      else {
+        onClose();
+        onDone?.();
+      }
       return;
     }
     const name = draft.name.trim() || randomIdentity().name;
@@ -126,6 +187,7 @@ export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; on
       return;
     }
     onClose();
+    onDone?.();
   };
 
   const cloud = activeProfile.syncEnabled && Boolean(activeProfile.syncHost);
@@ -136,8 +198,7 @@ export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; on
       <Sheet
         open={open}
         onClose={onClose}
-        width={600}
-        leading={fromCloud ? undefined : <AccountAvatar profile={draft} size={40} />}
+        width={mode === 'add' ? 560 : 460}
         title={mode === 'add' ? t('account.addTitle') : mode === 'create' ? t('account.createTitle') : t('account.editTitle')}
         footer={
           <>
@@ -212,67 +273,48 @@ export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; on
             </>
           ) : (
             <>
-              {/* Who the account is */}
-              <section className="space-y-3">
-                <SectionLabel>{t('account.sectionProfile')}</SectionLabel>
-                <div className="flex items-start gap-4">
-                  <div className="relative">
-                    <AccountAvatar profile={draft} size={72} />
-                    {draft.avatar && (
-                      <span className="absolute -top-1 -right-1">
-                        <IconButton glyph="x" label={t('account.removePhoto')} size="xs" onClick={() => patch({ avatar: '' })} />
-                      </span>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-2.5">
-                    <TextField label={t('account.displayName')} value={draft.name} placeholder={t('account.namePlaceholder')} onChange={(e) => patch({ name: e.target.value })} />
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {AVATAR_EMOJI.map((e) => (
-                        <button
-                          key={e}
-                          type="button"
-                          onClick={() => patch({ emoji: e, avatar: '' })}
-                          className="emoji-pick"
-                          data-on={(!draft.avatar && draft.emoji === e) || undefined}
-                          aria-label={e}
-                        >
-                          {e}
-                        </button>
-                      ))}
-                      <button type="button" className="btn" data-size="sm" onClick={() => fileRef.current?.click()}>
-                        <Icon name="image" size={14} still />
-                        {t('account.pickImage')}
-                      </button>
-                      {mode !== 'edit' && (
+              {/* Who the account is: the avatar (its picker on a click), then name, username, signature */}
+              <section className="space-y-4">
+                <div className="flex justify-center pt-1">
+                  <AvatarPicker draft={draft} onChange={patch} onPickImage={() => fileRef.current?.click()} />
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void shrinkImage(f).then((avatar) => patch({ avatar })).catch((err) => showToast(err.message));
+                    }}
+                  />
+                </div>
+                <div className="space-y-3">
+                  <TextField
+                    data-autofocus={mode !== 'edit' || undefined}
+                    label={t('account.displayName')}
+                    value={draft.name}
+                    placeholder={t('account.namePlaceholder')}
+                    onChange={(e) => patch({ name: e.target.value })}
+                    trailing={
+                      mode !== 'edit' && (
                         <button
                           type="button"
-                          className="btn"
-                          data-variant="ghost"
-                          data-size="sm"
+                          tabIndex={-1}
+                          aria-label={t('account.randomOne')}
+                          data-tip={t('account.randomOne')}
                           onClick={() => {
                             const r = randomIdentity();
-                            patch({ name: r.name, emoji: r.emoji, avatar: '' });
+                            patch(draft.avatar ? { name: r.name } : { name: r.name, emoji: r.emoji });
                           }}
+                          className="flex h-6 w-6 items-center justify-center rounded-full"
+                          style={{ color: 'var(--ink-3)' }}
                         >
                           <Icon name="sparkles" size={14} still />
-                          {t('account.randomOne')}
                         </button>
-                      )}
-                      <input
-                        ref={fileRef}
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          e.target.value = '';
-                          if (f) void shrinkImage(f).then((avatar) => patch({ avatar })).catch((err) => showToast(err.message));
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
+                      )
+                    }
+                  />
                   {mode === 'edit' ? (
                     <TextField label={t('account.accountUsername')} value={draft.username ?? ''} readOnly disabled hint={t('account.usernameFixed')} />
                   ) : (
@@ -284,7 +326,7 @@ export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; on
                         setDraft((d) => ({ ...d, username: e.target.value }));
                       }}
                       onBlur={() => setDraft((d) => ({ ...d, username: cleanUsername(d.username ?? '') }))}
-                      hint={t('account.usernameFixed')}
+                      hint={t('account.usernameHint')}
                     />
                   )}
                   <TextField

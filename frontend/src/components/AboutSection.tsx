@@ -8,6 +8,7 @@ import { Icon, type IconName } from './icons/Icon';
 import { Sheet } from './ui/Overlay';
 import { Select } from './ui/Select';
 import { BrandMark } from './Sidebar';
+import { openOnboarding } from './Onboarding';
 import { useT } from '../i18n';
 
 /** A settings row whose description can hold more than text (a path, a progress bar). */
@@ -196,6 +197,9 @@ export const AboutSection: React.FC = () => {
             {version}
           </div>
         </div>
+        <Button size="sm" variant="ghost" icon="sparkles" onClick={openOnboarding}>
+          {tr('onboarding.reopen')}
+        </Button>
       </div>
 
       <SettingGroup title={tr('settings.about.groupUpdate')}>

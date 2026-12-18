@@ -161,6 +161,7 @@ var enUS = map[string]string{
 	"ext.err.notPublished":  "This extension isn't published yet. Try again later",
 	"ext.err.catalog":       "Couldn't read the extension list: %v",
 	"ext.err.needApp":       "Requires MyPlayerGO %s or later",
+	"ext.err.incompatible":  "The catalogue's version doesn't fit this version of MyPlayerGO",
 	"ext.err.badZipPath":    "The archive contains an unsafe path",
 	"svc.disc.menuMissing":  "Blu-ray Menu isn't installed, so the main feature plays directly. Download it in Settings › Extensions",
 	"svc.disc.menuOff":      "Blu-ray Menu is turned off, so the main feature plays directly",

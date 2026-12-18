@@ -47,7 +47,7 @@ MyPlayerGO 通过 GitHub Releases 分发和自动更新。每个版本只需上�
 
 ## 构建
 
-需要 Inno Setup 7（`.tools\InnoSetup\ISCC.exe`，或安装到默认位置），以及 `dist\MyPlayerGO-Portable\runtime` 里的 mpv 和仓库 `runtime\mediainfo` 里的 MediaInfo（这些文件不在 git 里）。扩展（蓝光菜单的 Java 运行时、Anime4K）不打进安装包，见下面的「扩展插件」。
+需要 Inno Setup 7（`.tools\InnoSetup\ISCC.exe`，或安装到默认位置），以及 `dist\MyPlayerGO-Portable\runtime` 里的 mpv 和仓库 `runtime\mediainfo` 里的 MediaInfo（这些文件不在 git 里）。扩展（蓝光菜单、画面增强、HDR 分析、OLED 暗室预设）都不打进安装包，见下面的「扩展插件」。
 
 ```powershell
 # 1. 修改版本号
@@ -80,14 +80,24 @@ gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "MyPl
 
 ## 扩展插件
 
-扩展不随安装包和便携版分发，用户在 设置 › 扩展插件 里点「下载」时才下载，装到数据目录的 `extensions\<名称>`（例如 `%APPDATA%\MyPlayerGO\extensions\bdj`），不写程序目录。
+应用没有内置扩展：扩展不随安装包和便携版分发，用户在 设置 › 扩展插件 里点「下载」时才下载（画面增强和 HDR 分析也可以在播放器对应的面板里直接下载），装到数据目录的 `extensions\<名称>`（例如 `%APPDATA%\MyPlayerGO\extensions\bdj`），不写程序目录。
+
+| 扩展 | id | zip | 内容 | 目录 | 分类 |
+| --- | --- | --- | --- | --- | --- |
+| 蓝光菜单 | `ext-bdj-menu` | `bdj-menu-<版本>.zip` | libbluray 的 jar 和 Temurin 17 JRE（约 45 MB） | `bdj` | 交互 |
+| 画面增强 | `ext-enhance` | `enhance-<版本>.zip` | Anime4K 着色器和 LICENSE.txt；装上后 Anime4K、SDR 转 HDR、HDR 转 SDR 调整、RTX 才可用 | `anime4k` | 画质 |
+| HDR 分析 | `ext-hdr-falsecolor` | `hdr-analysis-<版本>.zip` | 由 `internal/shaders` 生成的 `hdr-analysis.glsl`、ABI 标记 `hdr-analysis.json` 和 LICENSE.txt | `hdr-analysis` | 专业 |
+| OLED 暗室 HDR 映射预设 | `ext-oled-preset` | `oled-preset-<版本>.zip` | `preset.json`（源文件在 `build/extensions/oled-preset/`） | `oled-preset` | 画质 |
+
+HDR 分析的着色器和应用代码互相依赖：`internal/shaders/hdr_analysis.go` 里的 `HDRAnalysisABI` 是两边约定的版本号，打包时写进 `hdr-analysis.json` 和清单的 `abi` 字段。应用只加载 ABI 和自己一致的着色器；不一致时显示「需要更新」，并且只接受清单里 ABI 一致的版本。改了着色器的参数或应用依赖的行为就把 `HDRAnalysisABI` 加一，重新打包 HDR 分析（`-Only ext-hdr-falsecolor`，配合 `-SetVersion` 换版本号），和新版应用一起发布。
 
 所有扩展放在同一个仓库里**一个固定的 Release**：标签 `extensions`，勾选 pre-release。这样它不会成为 `releases/latest`，自动更新只看应用自己的版本（客户端也会忽略标签不是版本号的 Release 和 pre-release）。这个 Release 的附件：
 
-- `extensions.json`：清单（`id`、`version`、`category`、`size`、`sha256`、`url`、可选的 `minApp`），`url` 是相对清单的文件名
-- 每个扩展一个 zip：`bdj-menu-1.5.1.zip`（约 45 MB，libbluray 的 jar 和 Temurin 17 JRE）、`anime4k-4.0.1.zip`（着色器和 LICENSE.txt）
+- `extensions.json`：清单（`id`、`version`、`category`、`size`、`sha256`、`url`、可选的 `minApp` 和 `abi`），`url` 是相对清单的文件名
+- 每个扩展一个 zip（见上表）
+- `anime4k-4.0.1.zip` 和清单里的 `ext-anime4k` 条目留给 0.0.2 及更早的版本（它们按这个 id 下载 Anime4K），extpack 不再生成但会保留清单里的这个条目
 
-客户端读取 `https://github.com/WhiteBr1ck/MyPlayerGO/releases/download/extensions/extensions.json`，下载 zip，按清单校验大小和 SHA-256，解压后写入版本标记（`.myplayergo-extension.json`），清单里的版本更新时显示「更新」。仓库为私有或这个 Release 还不存在时，下载按钮会提示“扩展暂未发布”（Anime4K 这时改从它的官方 Release 下载）。旧版本装在程序目录 `runtime\bdj` 里的蓝光菜单算作已安装，从清单安装后会被移除。
+客户端读取 `https://github.com/WhiteBr1ck/MyPlayerGO/releases/download/extensions/extensions.json`，下载 zip，按清单校验大小和 SHA-256，解压后写入版本标记（`.myplayergo-extension.json`），清单里的版本更新时显示「更新」。仓库为私有或这个 Release 还不存在时，下载按钮会提示“扩展暂未发布”（画面增强这时改从 Anime4K 的官方 Release 下载着色器）。旧版本装在程序目录 `runtime\bdj` 里的蓝光菜单算作已安装，从清单安装后会被移除。
 
 ### 构建扩展
 
@@ -95,7 +105,7 @@ gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "MyPl
 ./scripts/build-extensions.ps1
 ```
 
-生成 `dist\extensions\extensions.json` 和各个 zip。蓝光菜单默认取自 `dist\MyPlayerGO-Portable\data\extensions\bdj`，没有时取旧的 `runtime\bdj`（也可以 `-BdjSource <文件夹>`，文件夹里要有 `libbluray-j2se-*.jar` 和 `jre\`）；Anime4K 取自便携版已下载的副本，没有时从官方 Release 下载并校验。在便携版里卸载蓝光菜单会删掉这些文件，所以先构建一次，把 zip 留好。
+生成 `dist\extensions\extensions.json` 和各个 zip。蓝光菜单默认取自 `dist\MyPlayerGO-Portable\data\extensions\bdj`，没有时取旧的 `runtime\bdj`（也可以 `-BdjSource <文件夹>`，文件夹里要有 `libbluray-j2se-*.jar` 和 `jre\`）；画面增强的 Anime4K 着色器取自便携版已下载的副本，没有时从官方 Release 下载并校验；HDR 分析的着色器由 extpack 当场生成；OLED 预设取自 `build/extensions/oled-preset/preset.json`（`-PresetSource` 可换目录）。在便携版里卸载蓝光菜单会删掉这些文件，所以先构建一次，把 zip 留好。
 
 - `-Only ext-bdj-menu`：只重新打包某个扩展，其他条目保留清单里原来的内容
 - `-SetVersion ext-bdj-menu=1.5.2`：以新版本号发布（换了 JRE 或 jar 时），不需要发布新版应用
@@ -106,7 +116,7 @@ gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "MyPl
 第一次（创建 Release，pre-release，不会成为 latest）：
 
 ```powershell
-gh release create extensions --repo WhiteBr1ck/MyPlayerGO --target main --prerelease --title "MyPlayerGO 扩展" --notes "MyPlayerGO 的扩展插件，由应用内的 设置 › 扩展插件 下载。" dist/extensions/extensions.json dist/extensions/bdj-menu-1.5.1.zip dist/extensions/anime4k-4.0.1.zip
+gh release create extensions --repo WhiteBr1ck/MyPlayerGO --target main --prerelease --title "MyPlayerGO 扩展" --notes "MyPlayerGO 的扩展插件，由应用内的 设置 › 扩展插件 下载。" dist/extensions/extensions.json dist/extensions/bdj-menu-1.5.1.zip dist/extensions/enhance-1.0.0.zip dist/extensions/hdr-analysis-3.2.0.zip dist/extensions/oled-preset-1.0.0.zip
 ```
 
 之后更新某个扩展：先上传新的 zip（文件名带新版本号），最后覆盖清单：

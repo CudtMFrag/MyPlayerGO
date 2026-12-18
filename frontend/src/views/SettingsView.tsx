@@ -790,8 +790,6 @@ const FrameCacheRow: React.FC = () => {
 
 const BDJ_ID = 'ext-bdj-menu';
 const ENHANCE_ID = 'ext-enhance';
-/** The download of 画面增强's Anime4K part. */
-const ANIME4K_ID = 'ext-anime4k';
 
 /** The catalogue (what can be downloaded, and updates): read anew when the page opens, then again (cached) when the list changes. */
 function useExtCatalog(extensions: ExtensionItem[]): ExtensionCatalog | null {
@@ -995,10 +993,10 @@ const BdjSheet: React.FC<{ open: boolean; onClose: () => void; ext?: ExtensionIt
 
 const NO_FEATURES: EnhanceFeatures = { anime4k: true, anime4kInstalled: false, sdrToHdr: true, hdrToSdr: true, rtx: true };
 
-/** 画面增强: one row per part. */
+/** 画面增强: one row per part, and 卸载. */
 const EnhanceSheet: React.FC<{ open: boolean; onClose: () => void; ext?: ExtensionItem; noRtx: boolean }> = ({ open, onClose, ext, noRtx }) => {
   const tr = useT();
-  const { extProgress, installExtension, uninstallExtension, setEnhanceFeature } = useApp();
+  const { uninstallExtension, setEnhanceFeature } = useApp();
   const f = ext?.enhance ?? NO_FEATURES;
   const toggle = (key: EnhanceFeatureKey, label: string) => (
     <Slot w={40}>
@@ -1007,30 +1005,36 @@ const EnhanceSheet: React.FC<{ open: boolean; onClose: () => void; ext?: Extensi
   );
   return (
     <ExtSheet open={open} onClose={onClose} ext={ext} subtitle={ext?.enabled === false ? tr('settings.lab.enhance.disabledSub') : tr('settings.lab.enhance.enabledSub')}>
-      <SettingRow
-        icon="sparkles"
-        label={tr('settings.lab.ext.anime4kName')}
-        description={f.anime4kInstalled ? tr('settings.lab.enhance.a4kInstalledDesc') : tr('settings.lab.enhance.a4kNotInstalledDesc')}
-        control={
-          <div className="flex items-center gap-2">
-            {f.anime4kInstalled ? (
-              <IconButton icon="trash" label={tr('common.uninstall')} size="sm" tone="danger" onClick={() => uninstallExtension(ANIME4K_ID)} />
-            ) : (
-              <DownloadButton prog={extProgress[ANIME4K_ID]} onClick={() => installExtension(ANIME4K_ID)} />
-            )}
-            {f.anime4kInstalled ? toggle('anime4k', tr('settings.lab.ext.anime4kName')) : <Slot w={40} />}
-          </div>
-        }
-      />
+      <SettingRow icon="sparkles" label={tr('settings.lab.ext.anime4kName')} description={tr('settings.lab.enhance.a4kInstalledDesc')} control={toggle('anime4k', tr('settings.lab.ext.anime4kName'))} />
       <SettingRow icon="sun" label={tr('settings.lab.ext.sdr2hdrName')} description={tr('settings.lab.enhance.sdr2hdrDesc')} control={toggle('sdrToHdr', tr('settings.lab.ext.sdr2hdrName'))} />
       <SettingRow icon="sliders" label={tr('settings.lab.ext.hdr2sdrName')} description={tr('settings.lab.enhance.hdr2sdrDesc')} control={toggle('hdrToSdr', tr('settings.lab.ext.hdr2sdrName'))} />
       <SettingRow
         icon="gauge"
         label={tr('settings.lab.ext.rtxName')}
         description={noRtx ? tr('player.enhance.needRtx') : tr('settings.lab.enhance.rtxDesc')}
-        last
+        last={!ext?.installed}
         control={toggle('rtx', tr('settings.lab.ext.rtxName'))}
       />
+      {ext?.installed && (
+        <SettingRow
+          icon="trash"
+          label={tr('settings.lab.enhance.uninstallLabel')}
+          description={tr('settings.lab.enhance.uninstallDesc')}
+          last
+          control={
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => {
+                onClose();
+                uninstallExtension(ENHANCE_ID);
+              }}
+            >
+              {tr('common.uninstall')}
+            </Button>
+          }
+        />
+      )}
     </ExtSheet>
   );
 };
@@ -1125,18 +1129,31 @@ const ExtensionList: React.FC<{ list: ExtensionItem[] }> = ({ list }) => {
           {installed.map((ext, idx) => {
             const extName = extLabel(ext.id, ext.name);
             const o = offer(ext.id);
-            const newer = ext.kind === 'download' && o?.newer;
+            // An outdated copy (HDR 分析 of another ABI) isn't used: its update is offered even without a newer version, disabled while the catalogue has none that fits.
+            const newer = ext.kind === 'download' && (o?.newer || ext.outdated);
+            const stuck = Boolean(ext.outdated && !(o?.compatible && o.newer));
             const builtin = ext.kind !== 'download';
             const prog = extProgress[ext.id];
             const sub =
               ext.id === BDJ_ID ? (
                 <span style={bdj.ok ? undefined : { color: 'var(--warn)' }}>{bdj.ok ? extDescLabel(ext.id) : bdj.label}</span>
+              ) : ext.outdated ? (
+                <span style={{ color: 'var(--warn)' }}>{tr('settings.lab.outdated')}</span>
               ) : (
                 extDescLabel(ext.id) || extTagLabel(ext.tag)
               );
             return (
               <ExtRow key={ext.id} ext={ext} last={idx === installed.length - 1} sub={sub}>
-                {(newer || prog) && <DownloadButton prog={prog} variant="primary" label={tr('settings.lab.update')} tip={o ? tr('settings.lab.updateTitle', { version: o.version }) : undefined} onClick={() => installExtension(ext.id)} />}
+                {(newer || prog) && (
+                  <DownloadButton
+                    prog={prog}
+                    variant="primary"
+                    label={tr('settings.lab.update')}
+                    disabled={stuck}
+                    tip={stuck ? tr('settings.lab.incompatible') : o ? tr('settings.lab.updateTitle', { version: o.version }) : undefined}
+                    onClick={() => installExtension(ext.id)}
+                  />
+                )}
                 <Slot w={56}>
                   <span className="t-xs t-num whitespace-nowrap" style={{ color: 'var(--ink-3)' }}>
                     {builtin ? tr('common.builtin') : `v${ext.version}`}

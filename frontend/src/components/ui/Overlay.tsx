@@ -49,10 +49,17 @@ interface SheetProps {
   subtitleBelow?: boolean;
 }
 
-export const Sheet: React.FC<SheetProps> = ({ open, onClose, title, subtitle, width = 520, children, footer, leading, dismissible = true, subtitleBelow = false }) => {
+export const Sheet: React.FC<SheetProps> = (props) => {
   const t = useT();
+  const { open, onClose, width = 520, dismissible = true, subtitleBelow = false } = props;
   const { mounted, state } = usePresence(open, 240);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  // Closing shows what the sheet last showed open: its owner usually resets
+  // the state behind it on close (a mode, a selection), which would redraw
+  // another sheet while this one animates out.
+  const shown = useRef(props);
+  if (open) shown.current = props;
+  const { title, subtitle, children, footer, leading } = open ? props : shown.current;
 
   useEffect(() => {
     if (!open || !dismissible) return;

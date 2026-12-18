@@ -642,7 +642,7 @@ func (a *AppAPI) ImportConfig() (BackendStatePayload, error) {
 	// themselves stay as they are.
 	_ = a.store.Update(func(st *store.State) {
 		imported.Profiles, imported.ActiveProfileID = st.Profiles, st.ActiveProfileID
-		imported.Settings.AccountEnabled = st.Settings.AccountEnabled
+		imported.Settings.AccountEnabled, imported.Settings.Onboarding = st.Settings.AccountEnabled, st.Settings.Onboarding
 		*st = imported
 	})
 	a.importIptvConfig(raw)
@@ -669,6 +669,9 @@ func (a *AppAPI) MpvSetAudioOptions(dev string, pass bool, delay int) error {
 func (a *AppAPI) MpvApplyHdrMap(h store.HdrToneMappingSettings) error {
 	return a.mpv.ApplyHdrMap(h)
 }
+
+// HdrPresets are the installed HDR mapping presets (extensions).
+func (a *AppAPI) HdrPresets() []mpv.HdrPreset { return mpv.HdrPresets(a.store.DataDir) }
 func (a *AppAPI) MpvSetAnalysisMode(m string) error { return a.mpv.SetAnalysisMode(m) }
 func (a *AppAPI) MpvSetAnalysisOverlays(o mpv.AnalysisOverlays) error {
 	return a.mpv.SetAnalysisOverlays(o)

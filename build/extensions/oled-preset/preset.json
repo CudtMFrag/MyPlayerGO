@@ -1,0 +1,16 @@
+{
+  "id": "oled-dark-room",
+  "name": "OLED 暗室",
+  "nameEn": "OLED dark room",
+  "hdr": {
+    "algorithm": "bt.2390",
+    "targetPeak": 800,
+    "computePeak": true,
+    "gamutMode": "perceptual",
+    "contrastRecovery": 0.3,
+    "splitCompare": false,
+    "splitPosition": 50,
+    "toneMode": "standard",
+    "clipPeak": 0
+  }
+}

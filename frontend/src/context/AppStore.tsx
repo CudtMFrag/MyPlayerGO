@@ -108,9 +108,9 @@ interface AppContextValue {
   availableFontFamilies: Set<string>;
 
   extensions: ExtensionItem[];
-  /** Downloads in flight, by extension id (画面增强's Anime4K: 'ext-anime4k'). */
+  /** Downloads in flight, by extension id. */
   extProgress: Record<string, ExtensionProgress>;
-  /** Downloads an extension, or a part of one ('ext-anime4k'). */
+  /** Downloads an extension (or its update). */
   installExtension: (id: string) => void;
   uninstallExtension: (id: string) => void;
   toggleExtension: (id: string) => void;
@@ -143,6 +143,8 @@ interface AppContextValue {
   accountCloudDisable: (id: string) => Promise<boolean>;
   /** 从云端添加: the folder's account as a new account here, switched to ('' or the reason). */
   accountAddFromCloud: (loc: LocalProfile, remoteId: string, pass: string) => Promise<string>;
+  /** 登录云端账户: '' done, 'ask' (this PC's account has data: merge or add), else the reason. */
+  accountSignIn: (loc: LocalProfile, remoteId: string, pass: string, mode: '' | 'merge' | 'new') => Promise<string>;
   /** Accounts already in a sync folder. */
   accountListRemote: (p: LocalProfile) => Promise<RemoteAccount[]>;
   updateProfileSync: (id: string, syncEnabled: boolean, syncTarget: string) => void;
@@ -202,13 +204,13 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 /** 画面增强, and the download of its Anime4K part. */
 const ENHANCE_ID = 'ext-enhance';
-const ANIME4K_ID = 'ext-anime4k';
 
 export const AVATAR_EMOJI = ['🦦', '🐋', '🎞️', '🍿', '🐈', '🧳', '🍊', '🦊', '🐧', '🦉', '🌙', '🌿', '🎧', '🪐', '🐳', '🌻'];
 
+/** What the account sheet does: 创建账户 names the default account, 添加账户 adds one, edit changes the active one, signin = 登录云端账户. */
+export type AccountSheetMode = 'create' | 'add' | 'edit' | 'signin';
+
 /** A friendly random name and emoji for a new account. */
-/** What the account sheet does: 创建账户 names the default account, 添加账户 adds one, edit changes the active one. */
-export type AccountSheetMode = 'create' | 'add' | 'edit';
 
 export function randomIdentity(): { name: string; emoji: string } {
   const { randomAdj: adj, randomNoun: noun } = getMessages().account;
@@ -274,15 +276,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [searchQuery, setSearchQuery] = useState('');
 
-  const [media, setMedia] = useState<MediaItem[]>(() => (isDesktop ? [] : INITIAL_MEDIA));
+  // ?fresh=1: the preview as a first launch (no servers, folders, history or library).
+  const freshPreview = previewParams.get('fresh') === '1';
+  const [media, setMedia] = useState<MediaItem[]>(() => (isDesktop || freshPreview ? [] : INITIAL_MEDIA));
   const [scanning, setScanning] = useState(false);
-  const [servers, setServers] = useState<MountServer[]>(() => (isDesktop ? [] : INITIAL_SERVERS));
-  const [shortcuts, setShortcuts] = useState<FolderShortcut[]>(() => (isDesktop ? [] : INITIAL_SHORTCUTS));
+  const [servers, setServers] = useState<MountServer[]>(() => (isDesktop || freshPreview ? [] : INITIAL_SERVERS));
+  const [shortcuts, setShortcuts] = useState<FolderShortcut[]>(() => (isDesktop || freshPreview ? [] : INITIAL_SHORTCUTS));
   const [pins, setPins] = useState<SidebarPin[]>([]);
   const [infoTarget, setInfoTarget] = useState<InfoTarget | null>(null);
   const [speedTarget, setSpeedTarget] = useState<SpeedTarget | null>(null);
-  const [favoriteIdList, setFavoriteIdList] = useState<string[]>(() => (isDesktop ? [] : INITIAL_FAVORITE_IDS));
-  const [history, setHistory] = useState<HistoryEntry[]>(() => (isDesktop ? [] : INITIAL_HISTORY));
+  const [favoriteIdList, setFavoriteIdList] = useState<string[]>(() => (isDesktop || freshPreview ? [] : INITIAL_FAVORITE_IDS));
+  const [history, setHistory] = useState<HistoryEntry[]>(() => (isDesktop || freshPreview ? [] : INITIAL_HISTORY));
   const [fontFolders, setFontFolders] = useState<FontFolder[]>(() => (isDesktop ? [] : INITIAL_FONT_FOLDERS));
   const [extensions, setExtensions] = useState<ExtensionItem[]>(INITIAL_EXTENSIONS);
   const [profiles, setProfiles] = useState<LocalProfile[]>(() => (isDesktop ? INITIAL_PROFILES : previewProfiles()));
@@ -868,17 +872,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       offList();
     };
   }, [isDesktop]);
-  // Anime4K is a download that belongs to 画面增强 (its part's installed flag).
-  const setAnime4KInstalled = (on: boolean) =>
-    setExtensions((prev) => {
-      const next = prev.map((e) => (e.id === ENHANCE_ID && e.enhance ? { ...e, enhance: { ...e.enhance, anime4kInstalled: on, anime4k: on || e.enhance.anime4k } } : e));
-      persistExtensions(next);
-      return next;
-    });
   const installExtension = (id: string) => {
     const target = extensions.find((e) => e.id === id);
-    const name = id === ANIME4K_ID ? 'Anime4K' : (target ? extLabel(target.id, target.name) : '');
-    if ((id === ANIME4K_ID || target?.kind === 'download') && isDesktop) {
+    const name = target ? extLabel(target.id, target.name) : '';
+    if (target?.kind === 'download' && isDesktop) {
       if (extProgress[id]) return;
       setExtProgress((prev) => ({
         ...prev,
@@ -900,13 +897,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       return;
     }
-    if (id === ANIME4K_ID) {
-      setAnime4KInstalled(true);
-      showToast(t('toast.extInstalled', { name }));
-      return;
-    }
+    // The browser preview: 画面增强's Anime4K part comes with it.
     setExtensions((prev) => {
-      const next = prev.map((e) => (e.id === id ? { ...e, installed: true, enabled: true } : e));
+      const next = prev.map((e) => (e.id === id ? { ...e, installed: true, enabled: true, ...(e.enhance ? { enhance: { ...e.enhance, anime4kInstalled: true } } : {}) } : e));
       persistExtensions(next);
       return next;
     });
@@ -915,8 +908,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const uninstallExtension = (id: string) => {
     const target = extensions.find((e) => e.id === id);
     if (target?.kind === 'builtin') return;
-    const name = id === ANIME4K_ID ? 'Anime4K' : (target ? extLabel(target.id, target.name) : '');
-    if ((id === ANIME4K_ID || target?.kind === 'download') && isDesktop) {
+    const name = target ? extLabel(target.id, target.name) : '';
+    if (target?.kind === 'download' && isDesktop) {
       desktopBridge
         .extensionUninstall(id)
         .then((list) => {
@@ -926,13 +919,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .catch((err) => showToast(errorMessage(err)));
       return;
     }
-    if (id === ANIME4K_ID) {
-      setAnime4KInstalled(false);
-      showToast(t('toast.extUninstalled', { name }));
-      return;
-    }
     setExtensions((prev) => {
-      const next = prev.map((e) => (e.id === id ? { ...e, installed: false, enabled: false } : e));
+      const next = prev.map((e) => (e.id === id ? { ...e, installed: false, enabled: false, ...(e.enhance ? { enhance: { ...e.enhance, anime4kInstalled: false } } : {}) } : e));
       persistExtensions(next);
       return next;
     });
@@ -1068,8 +1056,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
     );
   };
+  const accountSignIn = async (loc: LocalProfile, remoteId: string, pass: string, mode: '' | 'merge' | 'new') => {
+    if (!isDesktop) {
+      // Preview: ?signin=ask plays a PC that already has data.
+      if (mode === 'new') return accountAddFromCloud(loc, remoteId, pass);
+      const r = MOCK_REMOTE_ACCOUNTS.find((x) => x.id === remoteId);
+      if (r?.hasPassword && pass !== 'password') return pass ? '账户密码不正确' : '请输入这个账户的密码';
+      if (mode === '' && previewParams.get('signin') === 'ask') return 'ask';
+      setProfiles((prev) => prev.map((x) => (x.id === activeProfileId ? { ...x, ...loc, username: r?.username, name: r?.name ?? x.name, initials: (r?.name ?? '?').slice(0, 1), emoji: r?.emoji, avatar: '', signature: r?.signature, syncEnabled: true, syncTarget: loc.syncHost ?? '', syncId: remoteId, lastSynced: '2026-12-18 08:00', loginRemote: r?.hasPassword, loginSync: r?.hasPassword } : x)));
+      setSettings((prev) => ({ ...prev, accountEnabled: true }));
+      return '';
+    }
+    let ask = false;
+    const reason = await accountOpReason(
+      async () => {
+        const st = await desktopBridge.accountSignIn(loc, remoteId, pass, mode);
+        ask = Boolean(st.ask);
+        return st;
+      },
+      (st) => {
+        if (ask) return;
+        // Go synced before answering: the account's records are in the reply.
+        setServers(st.servers || []);
+        setShortcuts(st.shortcuts || []);
+        setPins(st.pins || []);
+        setFavoriteIdList(st.favoriteIds || []);
+        setHistory(st.history || []);
+        const p = st.profiles.find((x) => x.id === st.activeProfileId);
+        if (p) showToast(t('toast.signedIn', { name: profileNameLabel(p.name) }));
+      },
+    );
+    if (!reason && !ask && mode !== 'new') {
+      // The same account with new servers: index them (a new account comes with account-switched).
+      void desktopBridge
+        .scanAllSources()
+        .then((m) => m && setMedia(m))
+        .catch(() => {});
+    }
+    return reason || (ask ? 'ask' : '');
+  };
 
-  const persistProfiles = (next: LocalProfile[], activeId = activeProfileId) => {
+  const persistProfiles =(next: LocalProfile[], activeId = activeProfileId) => {
     if (isDesktop) void desktopBridge.saveProfiles(next, activeId).catch(() => {});
   };
   const updateProfile = (id: string, patch: Partial<LocalProfile>) => {
@@ -1437,6 +1464,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     accountCloudEnable,
     accountCloudDisable,
     accountAddFromCloud,
+    accountSignIn,
     accountListRemote,
     updateProfileSync,
     updateProfile,

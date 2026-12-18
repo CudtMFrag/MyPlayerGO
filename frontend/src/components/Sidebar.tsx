@@ -306,6 +306,25 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
           }}
         />
         {item('settings', t('nav.settings'), 'settings')}
+        {/* No account made yet: 登录, whose menu creates one or signs in. */}
+        {!settings.accountEnabled && (
+          <div className={collapsed ? 'flex justify-center' : ''}>
+            <button
+              ref={profileBtn}
+              type="button"
+              data-glide="profile"
+              data-tip={collapsed ? t('account.signInShort') : undefined}
+              data-tip-side="right"
+              onClick={() => setProfileOpen((v) => !v)}
+              className={`app-no-drag relative z-[1] flex items-center gap-3 rounded-[11px] text-left ${collapsed ? 'h-10 w-10 justify-center rounded-full' : 'h-11 w-full px-2.5'}`}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: 'var(--ctl-base)', color: 'var(--ink-2)' }}>
+                <Icon name="user" size={16} still />
+              </span>
+              {!collapsed && <span className="t-base min-w-0 flex-1 truncate font-medium">{t('account.signInShort')}</span>}
+            </button>
+          </div>
+        )}
         {settings.accountEnabled && (
         <div className={collapsed ? 'flex justify-center' : ''}>
           <button
@@ -373,6 +392,25 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
         <div className="t-xs px-2.5 pt-1.5 pb-1 font-semibold" style={{ color: 'var(--ink-3)' }}>
           {t('account.title')}
         </div>
+        {!settings.accountEnabled &&
+          ([
+            ['create', 'user', t('settings.account.create')],
+            ['signin', 'cloud', t('account.signIn')],
+          ] as const).map(([mode, icon, label]) => (
+            <MenuItem
+              key={mode}
+              leading={<Icon name={icon} size={15} />}
+              onClick={() => {
+                setProfileOpen(false);
+                localStorage.setItem('mpg.settings.section', 'account');
+                setNav('settings');
+                setAccountSheet(mode);
+              }}
+            >
+              {label}
+            </MenuItem>
+          ))}
+        {settings.accountEnabled && <>
         {profiles.map((p) => (
           <MenuItem
             key={p.id}
@@ -411,6 +449,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
         >
           {t('account.accountAndSync')}
         </MenuItem>
+        </>}
       </Popover>
     </aside>
   );

@@ -22,6 +22,9 @@ import (
 //     stays here and the cloud file stays as it is.
 //   - 从云端添加 (AccountAddFromCloud): an account of the folder is
 //     downloaded as a new account on this PC, never merged into another.
+//   - 登录云端账户 (AccountSignIn): on a fresh install the empty default
+//     account becomes the cloud account; with data of its own the page asks
+//     first (合并到这个账户, or 添加为新账户 = 从云端添加).
 
 const (
 	cloudNew   = "new"
@@ -199,40 +202,9 @@ func (a *AppAPI) AccountAddFromCloud(loc store.LocalProfile, remoteID, pass stri
 		return a.GetState(), err
 	}
 	loc = cloudLocation(loc)
-	if loc.SyncHost == "" {
-		return a.GetState(), errors.New(i18n.T("svc.err.syncHostRequired"))
-	}
-	list, err := remoteAccounts(syncServer(loc), true)
+	r, key, err := a.cloudAccountFor(loc, remoteID, pass)
 	if err != nil {
-		return a.GetState(), errors.New(i18n.T("svc.err.syncFailed", errText(err)))
-	}
-	var r *remoteEntry
-	for i := range list {
-		if list[i].ID == remoteID && list[i].ok {
-			r = &list[i]
-		}
-	}
-	if r == nil {
-		return a.GetState(), errors.New(i18n.T("svc.err.cloudAccountGone"))
-	}
-	if r.doc.Version > accountVersion {
-		return a.GetState(), errors.New(i18n.T("svc.err.syncFileNewer"))
-	}
-	for _, p := range a.store.Snapshot().Profiles {
-		if p.SyncEnabled && p.SyncID == remoteID && sameFolder(p, loc) {
-			return a.GetState(), errors.New(i18n.T("svc.err.accountAlreadyHere", p.Name))
-		}
-	}
-	var key loginKeyFile
-	if r.doc.Logins != nil {
-		if pass == "" {
-			return a.GetState(), errors.New(i18n.T("svc.err.accountPassRequired"))
-		}
-		master, err := openHeader(r.doc.Logins, pass)
-		if err != nil {
-			return a.GetState(), err
-		}
-		key = loginKeyFile{Header: r.doc.Logins, Key: base64.RawStdEncoding.EncodeToString(master), Seen: true}
+		return a.GetState(), err
 	}
 
 	p := loc
@@ -265,4 +237,183 @@ func (a *AppAPI) AccountAddFromCloud(loc store.LocalProfile, remoteID, pass stri
 		_, _ = a.syncAccount(cur)
 	}
 	return a.GetState(), nil
+}
+
+// cloudAccountFor finds remoteID in loc's folder (loc cleaned already) for
+// adding it here, and opens its 账户密码 when it has one: the key file this
+// PC then keeps. A wrong password, an account already here or a file of a
+// newer version fail before anything changes.
+func (a *AppAPI) cloudAccountFor(loc store.LocalProfile, remoteID, pass string) (*remoteEntry, loginKeyFile, error) {
+	if loc.SyncHost == "" {
+		return nil, loginKeyFile{}, errors.New(i18n.T("svc.err.syncHostRequired"))
+	}
+	list, err := remoteAccounts(syncServer(loc), true)
+	if err != nil {
+		return nil, loginKeyFile{}, errors.New(i18n.T("svc.err.syncFailed", errText(err)))
+	}
+	var r *remoteEntry
+	for i := range list {
+		if list[i].ID == remoteID && list[i].ok {
+			r = &list[i]
+		}
+	}
+	if r == nil {
+		return nil, loginKeyFile{}, errors.New(i18n.T("svc.err.cloudAccountGone"))
+	}
+	if r.doc.Version > accountVersion {
+		return nil, loginKeyFile{}, errors.New(i18n.T("svc.err.syncFileNewer"))
+	}
+	for _, p := range a.store.Snapshot().Profiles {
+		if p.SyncEnabled && p.SyncID == remoteID && sameFolder(p, loc) {
+			return nil, loginKeyFile{}, errors.New(i18n.T("svc.err.accountAlreadyHere", p.Name))
+		}
+	}
+	var key loginKeyFile
+	if r.doc.Logins != nil {
+		if pass == "" {
+			return nil, loginKeyFile{}, errors.New(i18n.T("svc.err.accountPassRequired"))
+		}
+		master, err := openHeader(r.doc.Logins, pass)
+		if err != nil {
+			return nil, loginKeyFile{}, err
+		}
+		key = loginKeyFile{Header: r.doc.Logins, Key: base64.RawStdEncoding.EncodeToString(master), Seen: true}
+	}
+	return r, key, nil
+}
+
+/* ---------- 登录云端账户 ---------- */
+
+// SignInResult is what 登录云端账户 did: the state, or Ask when the active
+// account has data of its own (nothing changed; the page asks 合并到这个账户
+// or 添加为新账户 and signs in again with "merge" or "new").
+type SignInResult struct {
+	BackendStatePayload
+	Ask bool `json:"ask,omitempty"`
+}
+
+// AccountSignIn signs this PC in to an account of loc's folder. mode "":
+// when the active account is still empty (a fresh install), it becomes the
+// cloud account (its identity, and every item from the cloud), so the PC
+// has one account rather than an empty one beside the signed-in one; when
+// it has data, nothing changes and Ask is set. "merge": the active account
+// joins the cloud account, records merged item by item (as 合并). "new":
+// added as another account (从云端添加), which is also what a cloud account
+// being active means. A wrong 账户密码 fails before anything else.
+func (a *AppAPI) AccountSignIn(loc store.LocalProfile, remoteID, pass, mode string) (SignInResult, error) {
+	fail := func(err error) (SignInResult, error) { return SignInResult{BackendStatePayload: a.GetState()}, err }
+	if err := a.accountsWritable(); err != nil {
+		return fail(err)
+	}
+	prof, ok := a.activeProfile()
+	if !ok {
+		return fail(errors.New(i18n.T("svc.err.accountNotFound")))
+	}
+	if mode != "" && mode != cloudMerge && mode != cloudNew {
+		return fail(errors.New("bad mode"))
+	}
+	if mode == cloudNew || prof.SyncID != "" || (prof.SyncEnabled && prof.SyncHost != "") {
+		st, err := a.AccountAddFromCloud(loc, remoteID, pass)
+		return SignInResult{BackendStatePayload: st}, err
+	}
+	loc = cloudLocation(loc)
+	r, key, err := a.cloudAccountFor(loc, remoteID, pass)
+	if err != nil {
+		return fail(err)
+	}
+	empty := a.accountEmpty()
+	if mode == "" && !empty {
+		return SignInResult{BackendStatePayload: a.GetState(), Ask: true}, nil
+	}
+	if err := a.joinCloudAccount(prof.ID, loc, r, key, empty); err != nil {
+		return fail(err)
+	}
+	return SignInResult{BackendStatePayload: a.GetState()}, nil
+}
+
+// joinCloudAccount makes the local account id the cloud account r (its
+// folder, ID, username and password key), then syncs: as an account that
+// joins, the cloud's profile wins and items merge by time, this account's
+// counting as older than any change in the cloud. adopt (the account was
+// empty) also takes the cloud's identity at once and forgets this PC's
+// ledger, so the cloud's copy of every item wins.
+func (a *AppAPI) joinCloudAccount(id string, loc store.LocalProfile, r *remoteEntry, key loginKeyFile, adopt bool) error {
+	s := a.acct()
+	s.mu.Lock()
+	err := a.writeLoginKeyFile(key)
+	if err == nil {
+		s.retarget(a.store.AccountDir())
+		if adopt {
+			if e := os.Remove(s.path); e != nil && !os.IsNotExist(e) {
+				err = e
+			}
+		} else if led, ok := loadLedger(s.path); ok {
+			if _, had := led.Sections[loginsSection]; had {
+				delete(led.Sections, loginsSection)
+				err = led.save(s.path)
+			}
+		}
+	}
+	if err == nil {
+		err = a.store.Update(func(st *store.State) {
+			for i := range st.Profiles {
+				p := &st.Profiles[i]
+				if p.ID != id {
+					continue
+				}
+				p.SyncScheme, p.SyncHost, p.SyncPort, p.SyncPath = loc.SyncScheme, loc.SyncHost, loc.SyncPort, loc.SyncPath
+				p.SyncUser, p.SyncPassword, p.SyncSkipTLS = loc.SyncUser, loc.SyncPassword, loc.SyncSkipTLS
+				p.SyncEnabled, p.SyncTarget, p.SyncID, p.Username = true, syncTargetOf(loc), r.ID, store.UsernameFromName(r.Username)
+				p.LastSynced, p.SyncError = "未启用", ""
+				p.LoginSync, p.LoginRemote = key.Key != "", r.doc.Logins != nil
+				if adopt && strings.TrimSpace(r.Name) != "" {
+					p.Name, p.Emoji, p.Avatar, p.Signature = r.Name, r.Emoji, r.Avatar, cutSignature(r.Signature)
+					p.Initials = strings.ToUpper(string([]rune(strings.TrimSpace(r.Name))[0]))
+				}
+			}
+			st.Settings.AccountEnabled = true
+		})
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	a.settingsChanged("")
+	if p, ok := a.activeProfile(); ok && p.ID == id {
+		_, _ = a.syncAccount(p)
+	}
+	return nil
+}
+
+// signInKeptSettings may differ from the defaults in an empty account: a
+// first start's appearance and language (chosen before signing in), the
+// window frame and dismissed hints.
+var signInKeptSettings = map[string]bool{"app.theme": true, "app.accent": true, "app.motion": true, "app.language": true, "app.hiddenTips": true, "app.windowFrameMode": true}
+
+// accountEmpty: the active account holds nothing of its own yet: no
+// servers, folders, history, favourites, pins, tickets or IPTV playlists,
+// and its preferences are the defaults (but for signInKeptSettings).
+func (a *AppAPI) accountEmpty() bool {
+	st := a.store.Snapshot()
+	if len(st.Servers)+len(st.Shortcuts)+len(st.History)+len(st.FavoriteIDs)+len(st.Pins) > 0 {
+		return false
+	}
+	c := newSyncCtx(a)
+	for _, collect := range []func(*syncCtx) (map[string]localItem, bool){collectTickets, collectIptv} {
+		if items, ok := collect(c); !ok || len(items) > 0 {
+			return false
+		}
+	}
+	mine, _ := collectSettings(c)
+	def := map[string]localItem{}
+	d := store.DefaultState()
+	pickFields("app.", d.Settings, syncedAppSettings, def)
+	pickFields("sub.", d.DefaultSubtitleStyle, subtitleFields(), def)
+	pickFields("hdr.", d.DefaultHdrMap, syncedHdrSettings, def)
+	for k, v := range mine {
+		if !signInKeptSettings[k] && hashValue(v.V) != hashValue(def[k].V) {
+			return false
+		}
+	}
+	return true
 }

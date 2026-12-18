@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,8 +22,18 @@ import (
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/extcat"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/shaders"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 )
+
+func find(list []store.ExtensionItem, id string) store.ExtensionItem {
+	for _, e := range list {
+		if e.ID == id {
+			return e
+		}
+	}
+	return store.ExtensionItem{}
+}
 
 // fakeAnime4KZip is a release-shaped zip: every shader the chains need
 // plus one they don't.
@@ -59,7 +70,7 @@ func serveBytes(t *testing.T, data []byte, hits *atomic.Int32) *httptest.Server 
 }
 
 func testSource(u, sum string) extSource {
-	s := extSources[extAnime4K]
+	s := extSources[extEnhance]
 	s.URL, s.SHA256, s.Size = u, sum, 1000
 	return s
 }
@@ -87,7 +98,7 @@ func TestInstallExtensionVerifiesAndExtracts(t *testing.T) {
 	if len(es) != len(mpv.Anime4KFiles())+2 {
 		t.Fatalf("want %d files + licence + marker, got %d", len(mpv.Anime4KFiles()), len(es))
 	}
-	if m, ok := extcat.ReadMarker(dir); !ok || m.Version != "4.0.1" || m.SHA256 != sum {
+	if m, ok := extcat.ReadMarker(dir); !ok || m.ID != extEnhance || m.Version != "1.0.0" || m.SHA256 != sum {
 		t.Fatalf("marker: %+v %v", m, ok)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "Anime4K_Darken_HQ.glsl")); err == nil {
@@ -169,24 +180,15 @@ func TestExtensionInstallAndUninstallRPC(t *testing.T) {
 	data, sum := fakeAnime4KZip(t, "")
 	var hits atomic.Int32
 	srv := serveBytes(t, data, &hits)
-	old, oldClient := extSources[extAnime4K], extClient
+	old, oldClient := extSources[extEnhance], extClient
 	src := old
 	src.URL, src.SHA256 = srv.URL, sum
-	extSources[extAnime4K] = src
+	extSources[extEnhance] = src
 	extClient = srv.Client
-	t.Cleanup(func() { extSources[extAnime4K], extClient = old, oldClient })
+	t.Cleanup(func() { extSources[extEnhance], extClient = old, oldClient })
 
 	a := newTestAPI(t)
 	a.syncExtensions()
-	find := func(list []store.ExtensionItem, id string) store.ExtensionItem {
-		for _, e := range list {
-			if e.ID == id {
-				return e
-			}
-		}
-		t.Fatalf("%s not listed", id)
-		return store.ExtensionItem{}
-	}
 	parts := func(list []store.ExtensionItem) store.EnhanceFeatures {
 		e := find(list, extEnhance)
 		if e.Enhance == nil {
@@ -194,8 +196,12 @@ func TestExtensionInstallAndUninstallRPC(t *testing.T) {
 		}
 		return *e.Enhance
 	}
-	if e := find(a.store.Snapshot().Extensions, extEnhance); !e.Installed || e.Kind != "builtin" || e.Enhance.Anime4KInstalled {
+	// Not installed until downloaded; nothing of it applies meanwhile.
+	if e := find(a.store.Snapshot().Extensions, extEnhance); e.Installed || e.Kind != "download" || e.Enhance.Anime4KInstalled {
 		t.Fatalf("fresh: %+v %+v", e, e.Enhance)
+	}
+	if f := enhanceOn(a.store.Snapshot().Extensions); f != (store.EnhanceFeatures{}) {
+		t.Fatalf("not installed, parts on: %+v", f)
 	}
 	// Switched off before the download: installing switches the part on.
 	exts0 := a.store.Snapshot().Extensions
@@ -209,12 +215,16 @@ func TestExtensionInstallAndUninstallRPC(t *testing.T) {
 	if err := a.SaveExtensions(exts0); err != nil {
 		t.Fatal(err)
 	}
+	// The id of builds up to 0.0.2 installs 画面增强.
 	list, err := a.ExtensionInstall(extAnime4K)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f := parts(list); !f.Anime4KInstalled || !f.Anime4K {
 		t.Fatalf("after install: %+v", f)
+	}
+	if e := find(list, extEnhance); !e.Installed || !e.Enabled || e.Version != "1.0.0" {
+		t.Fatalf("after install: %+v", e)
 	}
 	if hits.Load() != 1 || a.ExtensionStatus(extAnime4K).Phase != "" {
 		t.Fatalf("hits %d, status %+v", hits.Load(), a.ExtensionStatus(extAnime4K))
@@ -241,17 +251,11 @@ func TestExtensionInstallAndUninstallRPC(t *testing.T) {
 	}
 	find(a.store.Snapshot().Extensions, extEnhance)
 
-	if _, err := a.ExtensionUninstall(extEnhance); err == nil {
-		t.Fatal("built-in can't be uninstalled")
-	}
-	if _, err := a.ExtensionInstall(extEnhance); err == nil {
-		t.Fatal("built-in has nothing to download")
-	}
-	list, err = a.ExtensionUninstall(extAnime4K)
+	list, err = a.ExtensionUninstall(extEnhance)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parts(list).Anime4KInstalled || mpv.Anime4KInstalled(a.store.PortableRoot) {
+	if parts(list).Anime4KInstalled || find(list, extEnhance).Installed || mpv.Anime4KInstalled(a.store.PortableRoot) {
 		t.Fatal("uninstall should remove the files")
 	}
 	if es, _ := os.ReadDir(filepath.Join(a.store.PortableRoot, "data", "extensions")); len(es) != 0 {
@@ -288,7 +292,13 @@ func TestGateEnhance(t *testing.T) {
 			ext = &exts[i]
 		}
 	}
-	// Defaults: parts on, Anime4K not downloaded.
+	// Not installed: nothing passes.
+	if g := gateEnhance(full, exts, root); g != (mpv.Enhance{}) {
+		t.Fatalf("not installed: %+v", g)
+	}
+	// Installed as the list says, the shaders missing on disk: the other
+	// parts pass.
+	ext.Installed = true
 	g := gateEnhance(full, exts, root)
 	if g.Anime4K != "" || g.Anime4KHQ || !g.SdrToHdr || g.HdrCurve != "spline" || !g.NvidiaVSR {
 		t.Fatalf("defaults: %+v", g)
@@ -364,7 +374,7 @@ func TestInstallRealAnime4KZip(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := serveBytes(t, data, nil)
-	src := extSources[extAnime4K]
+	src := extSources[extEnhance]
 	if int64(len(data)) != src.Size {
 		t.Fatalf("size %d, pinned %d", len(data), src.Size)
 	}
@@ -573,6 +583,110 @@ func TestExtensionInstallWithoutCatalog(t *testing.T) {
 	}
 	if c := a.ExtensionCatalog(false); len(c.Items) != 1 || c.Items[0].Compatible {
 		t.Fatalf("incompatible entry: %+v", c)
+	}
+}
+
+// hdrZip is an HDR 分析 package stamped with abi.
+func hdrZip(t *testing.T, abi int) ([]byte, string) {
+	return zipOf(t, map[string]string{
+		shaders.HDRAnalysisFile:  "//!HOOK MAIN\n// analysis\n",
+		shaders.HDRAnalysisStamp: fmt.Sprintf(`{"abi": %d}`, abi),
+		"LICENSE.txt":            "GPL",
+	})
+}
+
+func TestHDRAnalysisExtensionABI(t *testing.T) {
+	want := shaders.HDRAnalysisABI
+	zOK, sumOK := hdrZip(t, want)
+	zOld, sumOld := hdrZip(t, want+1)
+	entry := func(v string, z []byte, sum, url string, abi int) extcat.Entry {
+		return extcat.Entry{ID: extHDR, Version: v, Category: "pro", Size: int64(len(z)), SHA256: sum, URL: url, ABI: abi}
+	}
+	zips := map[string][]byte{"hdr-analysis-3.2.0.zip": zOK, "hdr-analysis-9.0.0.zip": zOld}
+	oldClient := extClient
+	t.Cleanup(func() { extClient = oldClient })
+	a := newTestAPI(t)
+	dir := mpv.HDRAnalysisDir(a.store.DataDir)
+
+	// A catalogue whose version needs another ABI: refused, not offered.
+	srv := catalogServer(t, zips, []extcat.Entry{entry("9.0.0", zOld, sumOld, "hdr-analysis-9.0.0.zip", want+1)}, nil)
+	useCatalog(t, srv.URL+"/rel/extensions.json")
+	extClient = srv.Client
+	a.syncExtensions()
+	if e := find(a.store.Snapshot().Extensions, extHDR); e.Installed || e.Kind != "download" {
+		t.Fatalf("fresh: %+v", e)
+	}
+	if c := a.ExtensionCatalog(false); len(c.Items) != 1 || c.Items[0].Compatible {
+		t.Fatalf("other ABI offered: %+v", c)
+	}
+	if _, err := a.ExtensionInstall(extHDR); err == nil {
+		t.Fatal("a shader of another ABI must not install")
+	}
+
+	// The fitting one installs and is ready to load.
+	srv2 := catalogServer(t, zips, []extcat.Entry{entry("3.2.0", zOK, sumOK, "hdr-analysis-3.2.0.zip", want)}, nil)
+	useCatalog(t, srv2.URL+"/rel/extensions.json")
+	extClient = srv2.Client
+	list, err := a.ExtensionInstall(extHDR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := find(list, extHDR); !e.Installed || e.Outdated || e.Version != "3.2.0" || mpv.HDRAnalysisState(dir) != "ok" {
+		t.Fatalf("installed: %+v, %q", e, mpv.HDRAnalysisState(dir))
+	}
+
+	// A copy of another ABI on disk (the app was updated): installed but
+	// outdated, and the catalogue's fitting version is its update.
+	_ = os.WriteFile(filepath.Join(dir, shaders.HDRAnalysisStamp), []byte(fmt.Sprintf(`{"abi": %d}`, want+1)), 0o644)
+	a.syncExtensions()
+	if e := find(a.store.Snapshot().Extensions, extHDR); !e.Installed || !e.Outdated {
+		t.Fatalf("outdated: %+v", e)
+	}
+	if c := a.ExtensionCatalog(true); len(c.Items) != 1 || !c.Items[0].Newer || !c.Items[0].Compatible {
+		t.Fatalf("update offered: %+v", c)
+	}
+	if _, err := a.ExtensionInstall(extHDR); err != nil {
+		t.Fatal(err)
+	}
+	if e := find(a.store.Snapshot().Extensions, extHDR); e.Outdated || mpv.HDRAnalysisState(dir) != "ok" {
+		t.Fatalf("after the update: %+v", e)
+	}
+	if _, err := a.ExtensionUninstall(extHDR); err != nil {
+		t.Fatal(err)
+	}
+	if e := find(a.store.Snapshot().Extensions, extHDR); e.Installed || mpv.HDRAnalysisState(dir) != "" {
+		t.Fatalf("uninstalled: %+v", e)
+	}
+}
+
+func TestOLEDPresetExtension(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "build", "extensions", "oled-preset", mpv.HdrPresetFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, sum := zipOf(t, map[string]string{mpv.HdrPresetFile: string(raw)})
+	srv := catalogServer(t, map[string][]byte{"oled-preset-1.0.0.zip": z}, []extcat.Entry{{ID: extOLED, Version: "1.0.0", Size: int64(len(z)), SHA256: sum, URL: "oled-preset-1.0.0.zip"}}, nil)
+	useCatalog(t, srv.URL+"/rel/extensions.json")
+	oldClient := extClient
+	extClient = srv.Client
+	t.Cleanup(func() { extClient = oldClient })
+	a := newTestAPI(t)
+	a.syncExtensions()
+	if len(a.HdrPresets()) != 0 {
+		t.Fatal("no preset before the download")
+	}
+	if _, err := a.ExtensionInstall(extOLED); err != nil {
+		t.Fatal(err)
+	}
+	ps := a.HdrPresets()
+	if len(ps) != 1 || ps[0].Hdr.Preset != ps[0].ID || ps[0].Hdr.TargetPeak < 600 || ps[0].Hdr.Algorithm == "" || !find(a.store.Snapshot().Extensions, extOLED).Installed {
+		t.Fatalf("presets: %+v", ps)
+	}
+	if _, err := a.ExtensionUninstall(extOLED); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.HdrPresets()) != 0 {
+		t.Fatal("preset left after uninstall")
 	}
 }
 

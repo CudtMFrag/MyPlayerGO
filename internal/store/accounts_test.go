@@ -143,8 +143,14 @@ func assertRecords(t *testing.T, got State, want State) {
 	if !reflect.DeepEqual(got.Shortcuts, want.Shortcuts) || !reflect.DeepEqual(got.History, want.History) || !reflect.DeepEqual(got.FavoriteIDs, want.FavoriteIDs) || !reflect.DeepEqual(got.Pins, want.Pins) || !reflect.DeepEqual(got.FontFolders, want.FontFolders) {
 		t.Errorf("records changed: %+v", got)
 	}
-	if !reflect.DeepEqual(got.Settings, want.Settings) {
-		t.Errorf("settings changed:\n got %+v\nwant %+v", got.Settings, want.Settings)
+	// The data of an earlier version has been through the 引导 (settled when
+	// the main process opens it; a read-only open leaves it).
+	wantSettings := want.Settings
+	if wantSettings.Onboarding == "" && got.Settings.Onboarding == "done" {
+		wantSettings.Onboarding = "done"
+	}
+	if !reflect.DeepEqual(got.Settings, wantSettings) {
+		t.Errorf("settings changed:\n got %+v\nwant %+v", got.Settings, wantSettings)
 	}
 	if got.DefaultSubtitleStyle != want.DefaultSubtitleStyle || got.DefaultHdrMap != want.DefaultHdrMap {
 		t.Errorf("subtitle/HDR changed")
@@ -264,6 +270,49 @@ func TestMigrateFreshFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "accounts", "prof-local", "state.json")); err != nil {
 		t.Errorf("default account file missing")
+	}
+}
+
+// The first-launch 引导 shows on a fresh data folder only: never after an
+// upgrade from a version that already had data (in either layout), and once
+// done it stays done; a read-only player never settles it.
+func TestOnboardingFirstLaunchOnly(t *testing.T) {
+	dir := t.TempDir()
+	if got := NewManagerAt(dir, dir).Snapshot().Settings.Onboarding; got != "pending" {
+		t.Errorf("fresh folder: %q, want pending", got)
+	}
+	// Still pending on the next launch (closed before finishing it).
+	m := NewManagerAt(dir, dir)
+	if got := m.Snapshot().Settings.Onboarding; got != "pending" {
+		t.Errorf("second launch: %q, want pending", got)
+	}
+	_ = m.Update(func(s *State) { s.Settings.Onboarding = "done" })
+	if got := NewManagerAt(dir, dir).Snapshot().Settings.Onboarding; got != "done" {
+		t.Errorf("after finishing: %q", got)
+	}
+
+	// An earlier version's single state file (with data): done.
+	legacy, _ := legacyDir(t)
+	if got := NewManagerAt(legacy, legacy).Snapshot().Settings.Onboarding; got != "done" {
+		t.Errorf("upgrade from the single-file layout: %q, want done", got)
+	}
+	// An earlier version's accounts layout (no onboarding field): done.
+	acc := t.TempDir()
+	m = NewManagerAt(acc, acc)
+	_ = m.Update(func(s *State) { s.Settings.Onboarding = "" })
+	raw, _ := os.ReadFile(filepath.Join(acc, "state.json"))
+	if bytes.Contains(raw, []byte(`"onboarding"`)) {
+		t.Fatalf("an empty onboarding was written: %s", raw)
+	}
+	ro := OpenManager(acc, acc, true)
+	if got := ro.Snapshot().Settings.Onboarding; got != "" {
+		t.Errorf("a read-only open settled it: %q", got)
+	}
+	if after, _ := os.ReadFile(filepath.Join(acc, "state.json")); !bytes.Equal(after, raw) {
+		t.Errorf("a read-only open wrote the state")
+	}
+	if got := NewManagerAt(acc, acc).Snapshot().Settings.Onboarding; got != "done" {
+		t.Errorf("upgrade from the accounts layout: %q, want done", got)
 	}
 }
 

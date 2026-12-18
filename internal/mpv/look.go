@@ -704,8 +704,19 @@ func toneCurve(mode string) (curve string, knee, contrast float64) {
 	return "bt.2390", 1.0, 0
 }
 
-func hdrArgs(h store.HdrToneMappingSettings) []string {
-	curve, knee, contrast := toneCurve(h.ToneMode)
+// presetCurve is the curve of h: its preset's own curve and contrast
+// recovery while that preset is installed (presetOn), else its look's.
+func presetCurve(h store.HdrToneMappingSettings, presetOn bool) (curve string, knee, contrast float64) {
+	if presetOn && knownCurve(h.Algorithm) {
+		return h.Algorithm, 1.0, max(0, min(1, h.ContrastRecovery))
+	}
+	return toneCurve(h.ToneMode)
+}
+
+// hdrArgs are mpv's start options for h. A preset's display peak is left
+// to applyTone, which knows whether the display is HDR.
+func hdrArgs(h store.HdrToneMappingSettings, presetOn bool) []string {
+	curve, knee, contrast := presetCurve(h, presetOn)
 	gamut := h.GamutMode
 	if gamut == "" {
 		gamut = "perceptual"
@@ -723,7 +734,7 @@ func hdrArgs(h store.HdrToneMappingSettings) []string {
 	}
 	// The display's peak is left to mpv ("auto"): a fixed value above 203
 	// nits makes it treat an SDR display as HDR and dims SDR films.
-	if h.TargetPeak > 0 {
+	if h.TargetPeak > 0 && !presetOn {
 		args = append(args, fmt.Sprintf("--target-peak=%d", h.TargetPeak))
 	}
 	return args
@@ -756,7 +767,8 @@ func (c *Controller) ApplyHdrMap(hdr store.HdrToneMappingSettings) error {
 		gamut = "perceptual"
 	}
 	_ = c.send("set_property", "gamut-mapping-mode", gamut)
-	if hdr.TargetPeak > 0 {
+	// A preset's peak is applyTone's (HDR displays only).
+	if hdr.TargetPeak > 0 && !hdrPresetInstalled(c.dataDir(), hdr.Preset) {
 		_ = c.send("set_property", "target-peak", hdr.TargetPeak)
 	} else {
 		_ = c.send("set_property", "target-peak", "auto")
@@ -784,6 +796,9 @@ const (
 //     light above it is cut, and what is left is mapped onto the display
 //     with the look's curve.
 //   - 明亮 / 动态: the shader's lift on top (HDR films only).
+//   - a mapping preset (OLED 暗室) while installed: its own curve and
+//     contrast recovery over the film's whole range, and on an HDR display
+//     its display peak.
 func (c *Controller) applyTone() {
 	c.mu.Lock()
 	h := c.hdr
@@ -796,14 +811,24 @@ func (c *Controller) applyTone() {
 	if tpeak <= 0 {
 		tpeak = 203
 	}
-	curve, knee, contrast := toneCurve(h.ToneMode)
+	presetOn := hdrPresetInstalled(c.dataDir(), h.Preset)
+	curve, knee, contrast := presetCurve(h, presetOn)
 	clip := 0
 	if h.ClipPeak <= 0 {
-		if targetHDR {
+		if targetHDR && !presetOn {
 			curve = "clip"
 		}
 	} else if src <= 0 || float64(h.ClipPeak) < src {
 		clip = h.ClipPeak
+	}
+	// The display's peak: a preset's on an HDR display, the setting's
+	// (never a preset's elsewhere), else mpv's own.
+	var peakOpt any = "auto"
+	switch {
+	case presetOn && targetHDR && h.TargetPeak > 0:
+		peakOpt = h.TargetPeak
+	case !presetOn && h.TargetPeak > 0:
+		peakOpt = h.TargetPeak
 	}
 	gain, dyn := 1.0, 0.0
 	switch h.ToneMode {
@@ -817,7 +842,7 @@ func (c *Controller) applyTone() {
 	if targetHDR {
 		pq = 1
 	}
-	key := fmt.Sprintf("%s|%.2f|%.2f|%d|%v|%.2f|%v|%.0f", curve, knee, contrast, clip, on, gain, dyn, tpeak)
+	key := fmt.Sprintf("%s|%.2f|%.2f|%d|%v|%.2f|%v|%.0f|%v|%v", curve, knee, contrast, clip, on, gain, dyn, tpeak, presetOn, peakOpt)
 	c.mu.Lock()
 	if key == c.toneSent {
 		c.mu.Unlock()
@@ -828,6 +853,7 @@ func (c *Controller) applyTone() {
 	c.mu.Unlock()
 
 	_ = c.send("set_property", "tone-mapping", curve)
+	_ = c.send("set_property", "target-peak", peakOpt)
 	_ = c.send("set_property", "tone-mapping-knee-offset", knee)
 	_ = c.send("set_property", "hdr-contrast-recovery", contrast)
 	if clip != prevClip {
@@ -855,7 +881,8 @@ func (c *Controller) applyTone() {
 /* ---------- MyPlayerGO's shaders ---------- */
 
 // syncShaders sets the shader list: the A/B split (not with an analysis
-// view), the tone lift, HDR 分析 while any of its parts is on, and the
+// view), the tone lift, HDR 分析 while any of its parts is on (and its
+// extension is installed and fits this build), and the
 // island blur. The tone lift and the island blur never leave it. The list
 // is sent only when it changes: each change rebuilds mpv's pipeline (and
 // restarts its HDR peak detection), so switching HDR 分析's parts, which
@@ -880,8 +907,8 @@ func (c *Controller) syncShaders() {
 	}
 	// After the tone lift, so the views and overlays show the picture as
 	// it is displayed and the lift doesn't brighten the overlays.
-	if analysis && sp.Analysis != "" {
-		list = append(list, sp.Analysis)
+	if ha := c.analysisShader(); analysis && ha != "" {
+		list = append(list, ha)
 	}
 	if sp.IslandBlur != "" {
 		list = append(list, sp.IslandBlur)

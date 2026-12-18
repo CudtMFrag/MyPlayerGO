@@ -6,10 +6,11 @@ import { useTicker, type PlayerController } from './usePlayer';
 import { trackMeta, trackName } from './tracks';
 import { setStatsOpen, useStatsOpen } from './popupLayer';
 import { ANALYSIS_RATES, analysisOn, anyOverlay, NO_OVERLAYS, saveRate, savedRate, setHdrAnalysis } from './hdrAnalysis';
+import { ExtDownload, extState, HDR_ID, presetName, useExtensions, useHdrPresets } from './playerExt';
 import { desktopBridge } from '../../lib/bridge';
 import { Select } from '../ui/Select';
 import { dynamicRangeFull, primariesFull, trackFullParts, transferFull, videoCodecFull } from '../../lib/mediaNames';
-import type { AnalysisMode, AnalysisOverlays, AssOverrideScope, GamutMappingMode, ToneMode } from '../../types/app';
+import type { AnalysisMode, AnalysisOverlays, AssOverrideScope, GamutMappingMode, HdrPreset, ToneMode } from '../../types/app';
 import { LIFT_DYNAMIC, curvePoints, modeLift, pq, type ToneSetup } from './toneCurve';
 import { t, useLocale, useT, type MessageKey } from '../../i18n';
 
@@ -434,11 +435,16 @@ export const PicturePanel: React.FC<{ ctl: PlayerController; maxH: number }> = (
   const mode: ToneMode = h.toneMode || 'standard';
   const hdrFilm = /pq|hlg/i.test(s.transfer || '') || (s.doviProfile ?? 0) > 0;
   const setup: ToneSetup = { mode, clipPeak: h.clipPeak || 0, displayPeak: s.targetPeak || 1000, displayHdr: Boolean(s.targetHdr), srcPeak: s.srcPeak || 0 };
+  // A mapping preset in force (installed): its curve replaces the look's.
+  const presets = useHdrPresets();
+  const preset = presets.find((p) => p.id === h.preset);
   const clipHint =
     (h.clipPeak || 0) === 0
-      ? setup.displayHdr
-        ? tr('player.hdr.clipAutoHdr')
-        : tr('player.hdr.clipAutoSdr')
+      ? preset
+        ? tr('player.hdr.clipPresetHint')
+        : setup.displayHdr
+          ? tr('player.hdr.clipAutoHdr')
+          : tr('player.hdr.clipAutoSdr')
       : tr('player.hdr.clipFixed', { nits: h.clipPeak });
   const modeInfo = TONE_MODES.find((m) => m.value === mode);
   return (
@@ -451,11 +457,11 @@ export const PicturePanel: React.FC<{ ctl: PlayerController; maxH: number }> = (
       <div className="scroll-area min-h-0 flex-1 space-y-4 px-3 pb-3" style={{ scrollbarGutter: 'auto' }}>
         <Group title={tr('player.hdr.groupToneMap')} action={hdrFilm ? undefined : <span className="t-xs text-white/45">{tr('player.hdr.notHdrInactive')}</span>}>
           <Plate className={hdrFilm ? undefined : 'pointer-events-none opacity-40'}>
-            <Segmented<ToneMode> darkSurface stretch size="sm" value={mode} onChange={(toneMode) => ctl.patchHdr({ toneMode })} options={TONE_MODES.map((m) => ({ value: m.value, label: tr(m.labelKey) }))} />
+            <Segmented<ToneMode> darkSurface stretch size="sm" value={preset ? ('' as ToneMode) : mode} onChange={(toneMode) => ctl.patchHdr({ toneMode, ...NO_PRESET })} options={TONE_MODES.map((m) => ({ value: m.value, label: tr(m.labelKey) }))} />
             {/* Fixed heights for the hints: the card grows up from its button, so a hint one line longer moved the whole card. */}
             <div className="t-xs -mt-1 min-h-[58px] leading-[1.6] text-white/50">
-              {modeInfo ? tr(modeInfo.hintKey) : ''}
-              {(mode === 'standard' || mode === 'detail') && !(h.clipPeak > 0) && setup.displayHdr ? tr('player.hdr.clipAutoNote') : ''}
+              {preset ? tr('player.hdr.presetActive', { name: presetName(preset) }) : modeInfo ? tr(modeInfo.hintKey) : ''}
+              {!preset && (mode === 'standard' || mode === 'detail') && !(h.clipPeak > 0) && setup.displayHdr ? tr('player.hdr.clipAutoNote') : ''}
             </div>
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
@@ -467,13 +473,14 @@ export const PicturePanel: React.FC<{ ctl: PlayerController; maxH: number }> = (
                 stretch
                 size="sm"
                 value={String(h.clipPeak || 0)}
-                onChange={(v) => ctl.patchHdr({ clipPeak: Number(v) })}
+                onChange={(v) => ctl.patchHdr({ clipPeak: Number(v), ...NO_PRESET })}
                 options={CLIP_POINTS.map((p) => ({ value: String(p), label: p === 0 ? tr('player.hdr.clipAuto') : String(p) }))}
               />
               <div className="t-xs min-h-[39px] leading-[1.6] text-white/50">{clipHint}</div>
             </div>
           </Plate>
         </Group>
+        <HdrPresetGroup ctl={ctl} hdrFilm={hdrFilm} presets={presets} />
         <Group
           title={tr('player.hdr.toneCurve')}
           action={
@@ -528,6 +535,39 @@ export const PicturePanel: React.FC<{ ctl: PlayerController; maxH: number }> = (
     </div>
   );
 };
+/* ---------- 映射预设 ---------- */
+
+/** Leaving a preset: its display peak goes too (the UI sets no other). */
+const NO_PRESET = { preset: '', targetPeak: 0 };
+
+/** The mapping presets the extensions bring (OLED 暗室): shown only when one is installed. */
+const HdrPresetGroup: React.FC<{ ctl: PlayerController; hdrFilm: boolean; presets: HdrPreset[] }> = ({ ctl, hdrFilm, presets }) => {
+  const tr = useT();
+  if (presets.length === 0) return null;
+  const h = ctl.hdrMap;
+  const cur = presets.find((p) => p.id === h.preset);
+  return (
+    <Group title={tr('player.hdr.presetTitle')}>
+      <Plate className={hdrFilm ? undefined : 'pointer-events-none opacity-40'}>
+        <Segmented<string>
+          darkSurface
+          stretch
+          size="sm"
+          value={cur?.id ?? ''}
+          onChange={(id) => {
+            const p = presets.find((x) => x.id === id);
+            ctl.patchHdr(p ? { ...p.hdr, preset: p.id, splitCompare: h.splitCompare, splitPosition: h.splitPosition } : NO_PRESET);
+          }}
+          options={[{ value: '', label: tr('player.hdr.presetNone') }, ...presets.map((p) => ({ value: p.id, label: presetName(p) }))]}
+        />
+        <div className="t-xs -mt-1 leading-[1.6] text-white/50">
+          {cur ? tr('player.hdr.presetHint', { curve: cur.hdr.algorithm.toUpperCase(), peak: cur.hdr.targetPeak || tr('player.hdr.clipAuto') }) : tr('player.hdr.presetNoneHint')}
+        </div>
+      </Plate>
+    </Group>
+  );
+};
+
 /* ---------- HDR 分析 ---------- */
 
 const OVERLAY_CHOICES: { key: Exclude<keyof AnalysisOverlays, 'rate'>; labelKey: MessageKey }[] = [
@@ -539,6 +579,21 @@ const OVERLAY_CHOICES: { key: Exclude<keyof AnalysisOverlays, 'rate'>; labelKey:
 
 /** HDR 分析: one switch, then the picture view (one of) and the overlays (any of). */
 const HdrAnalysisGroup: React.FC<{ ctl: PlayerController }> = ({ ctl }) => {
+  const tr = useT();
+  const ext = useExtensions();
+  const st = extState(ext.list, HDR_ID);
+  if (st === 'missing' || st === 'outdated')
+    return (
+      <Group title={tr('player.hdr.analysisTitle')}>
+        <Plate>
+          <ExtDownload id={HDR_ID} update={st === 'outdated'} text={st === 'outdated' ? tr('player.hdr.analysisNeedUpdate') : tr('player.hdr.analysisNeedDownload')} />
+        </Plate>
+      </Group>
+    );
+  return <HdrAnalysisControls ctl={ctl} />;
+};
+
+const HdrAnalysisControls: React.FC<{ ctl: PlayerController }> = ({ ctl }) => {
   const tr = useT();
   const s = ctl.snap;
   const on = analysisOn(s);

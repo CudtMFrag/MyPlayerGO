@@ -19,8 +19,8 @@ type EnhanceCaps struct {
 	Adapters  []winx.GPUAdapter `json:"adapters"`
 	// Anime4K: the downloaded shaders are in place and mpv is there.
 	Anime4K bool `json:"anime4k"`
-	// Extensions are the 画质增强 entries of the extension list (the panel
-	// hides what is switched off and offers the Anime4K download).
+	// Extensions is the extension list (the player's panels hide what is
+	// switched off and offer the downloads of 画面增强 and HDR 分析).
 	Extensions []store.ExtensionItem `json:"extensions"`
 	// NvidiaVSR / NvidiaHDR: an NVIDIA RTX card renders (RTX Video Super
 	// Resolution and RTX Video HDR; the driver's own RTX Video switches
@@ -86,7 +86,7 @@ func enhanceCapsFor(ads []winx.GPUAdapter) EnhanceCaps {
 func (a *AppAPI) EnhanceCaps() EnhanceCaps {
 	c := enhanceCapsFor(gpuAdapters())
 	if a.store != nil {
-		c.Extensions = a.enhanceExtensions()
+		c.Extensions = a.store.Snapshot().Extensions
 	}
 	if a.mpv != nil {
 		c.Anime4K = a.mpv.Available() && a.mpv.Anime4KReady()

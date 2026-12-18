@@ -26,23 +26,26 @@ import (
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/extcat"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/shaders"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/update"
 )
 
 /*
- * Extensions (Settings › 扩展插件). None of the payloads ship with the app:
- * the downloadable ones (蓝光菜单's BD-J runtime, 画面增强's Anime4K
- * shaders) are fetched on request from the extension catalogue
- * (package extcat: one "extensions" release of the app's repository with
- * a zip per package and extensions.json), checked against the manifest's
- * SHA-256 and unpacked into <data>\extensions\<dir>, with a marker that
- * records the version (ExtensionCatalog says when a newer one is out).
- * Anime4K falls back to its official release when the catalogue can't be
- * read. 画面增强 and HDR 分析 are built in (HDR 分析's shader is written
- * by the app itself). A part that is switched off, missing, or whose
- * extension is off is taken out of every 画质增强 setup sent to mpv; a disc
- * without 蓝光菜单 plays its main feature directly (bluray.go).
+ * Extensions (Settings › 扩展插件). None ship with the app: 蓝光菜单 (the
+ * BD-J runtime), 画面增强 (Anime4K's shaders; installing it turns the
+ * whole feature on), HDR 分析 (its shader, stamped with the ABI this build
+ * expects) and the OLED 暗室 mapping preset are fetched on request from
+ * the extension catalogue (package extcat: one "extensions" release of the
+ * app's repository with a zip per package and extensions.json), checked
+ * against the manifest's SHA-256 and unpacked into <data>\extensions\<dir>,
+ * with a marker that records the version (ExtensionCatalog says when a
+ * newer one is out). 画面增强 falls back to Anime4K's official release
+ * when the catalogue can't be read. An HDR 分析 of another ABI counts as
+ * installed but outdated: mpv never loads it, the page offers its update.
+ * A part that is switched off, missing, or whose extension is off is taken
+ * out of every 画质增强 setup sent to mpv; a disc without 蓝光菜单 plays
+ * its main feature directly (bluray.go).
  *
  * A download reports its progress as ExtensionProgressEvent to every
  * window (ExtensionStatus answers a page that opens mid-download), and any
@@ -50,20 +53,25 @@ import (
  */
 
 const (
-	// extEnhance is 画面增强, the list entry.
+	// extEnhance is 画面增强: Anime4K's shaders, and with them the feature.
 	extEnhance = store.EnhanceExtensionID
-	// extAnime4K is the download of 画面增强's Anime4K part (not an entry
-	// of its own since schema 13): ExtensionInstall / ExtensionUninstall /
-	// ExtensionStatus and the progress events use it.
+	// extAnime4K is what builds up to 0.0.2 called 画面增强's download;
+	// a request for it is one for extEnhance.
 	extAnime4K = "ext-anime4k"
 	// extBDJ is 蓝光菜单 (libbluray's BD-J jars and a Java runtime).
 	extBDJ = "ext-bdj-menu"
-	// extHDR is HDR 分析.
-	extHDR = "ext-hdr-falsecolor"
+	// extHDR is HDR 分析 (its shader); extOLED the OLED 暗室 preset.
+	extHDR  = "ext-hdr-falsecolor"
+	extOLED = "ext-oled-preset"
 )
 
-// extParent is the entry a download belongs to when it is a part of one.
-var extParent = map[string]string{extAnime4K: extEnhance}
+// extID is the extension a request names (the old Anime4K id included).
+func extID(id string) string {
+	if id == extAnime4K {
+		return extEnhance
+	}
+	return id
+}
 
 // extSource is how a downloadable extension is fetched and laid out.
 type extSource struct {
@@ -90,22 +98,42 @@ type extSource struct {
 	Installed func(root string) bool
 	Valid     func(dir string) bool
 	Legacy    func(portableRoot string) string
+	// Outdated says an installed copy doesn't fit this build (nil: never);
+	// ABI is the catalogue entry's ABI this build takes (0: any).
+	Outdated func(root string) bool
+	ABI      int
 }
 
 // extSources are the downloadable extensions (tests swap the URL).
 var extSources = map[string]extSource{
-	extAnime4K: {
-		ID:        extAnime4K,
+	extEnhance: {
+		ID:        extEnhance,
 		URL:       mpv.Anime4KUpstreamURL,
 		SHA256:    mpv.Anime4KUpstreamSHA256,
 		Size:      mpv.Anime4KUpstreamSize,
 		MaxSize:   16 << 20,
-		Version:   "4.0.1",
+		Version:   "1.0.0",
 		Files:     mpv.Anime4KFiles(),
 		Notes:     map[string]string{"LICENSE.txt": mpv.Anime4KLicense},
 		Dir:       mpv.Anime4KDir,
 		Installed: mpv.Anime4KInstalled,
 		Valid:     mpv.Anime4KValid,
+	},
+	extHDR: {
+		ID:        extHDR,
+		Version:   "3.2.0",
+		Dir:       mpv.HDRAnalysisDir,
+		Installed: func(root string) bool { return mpv.HDRAnalysisValid(mpv.HDRAnalysisDir(root)) },
+		Valid:     mpv.HDRAnalysisValid,
+		Outdated:  func(root string) bool { return mpv.HDRAnalysisState(mpv.HDRAnalysisDir(root)) == "outdated" },
+		ABI:       shaders.HDRAnalysisABI,
+	},
+	extOLED: {
+		ID:        extOLED,
+		Version:   "1.0.0",
+		Dir:       func(root string) string { return mpv.HdrPresetDir(root, "oled-preset") },
+		Installed: func(root string) bool { return mpv.HdrPresetValid(mpv.HdrPresetDir(root, "oled-preset")) },
+		Valid:     mpv.HdrPresetValid,
 	},
 	extBDJ: {
 		ID:        extBDJ,
@@ -116,9 +144,6 @@ var extSources = map[string]extSource{
 		Legacy:    mpv.LegacyBDJDir,
 	},
 }
-
-// extBuiltin are the entries that come with the app (a switch at most).
-var extBuiltin = map[string]bool{extEnhance: true, extHDR: true, "ext-oled-preset": true}
 
 // ExtensionProgress is a download's state. Phase: "download", "verify",
 // "extract", "done", "error" ("" when nothing runs).
@@ -161,6 +186,7 @@ var enhWant = struct {
 // and puts it in place; it returns the updated list. Progress arrives as
 // ExtensionProgressEvent.
 func (a *AppAPI) ExtensionInstall(id string) ([]store.ExtensionItem, error) {
+	id = extID(id)
 	base, ok := extSources[id]
 	if !ok {
 		return nil, errors.New(i18n.T("ext.err.noDownload"))
@@ -229,6 +255,7 @@ func (a *AppAPI) ExtensionInstall(id string) ([]store.ExtensionItem, error) {
 // ExtensionUninstall removes a downloaded extension's files (the bundled
 // copy of an older build too); it returns the updated list.
 func (a *AppAPI) ExtensionUninstall(id string) ([]store.ExtensionItem, error) {
+	id = extID(id)
 	src, ok := extSources[id]
 	if !ok {
 		return nil, errors.New(i18n.T("ext.err.builtin"))
@@ -253,11 +280,12 @@ func (a *AppAPI) ExtensionUninstall(id string) ([]store.ExtensionItem, error) {
 	for _, d := range dirs {
 		if err := removeDir(d); err != nil {
 			a.syncExtensions()
-			a.emitExtensions()
+			a.extensionsChanged()
 			return nil, errors.New(i18n.T("ext.err.delete", err))
 		}
 	}
-	a.emitExtensions()
+	// HDR 分析 and a preset leave mpv with their files.
+	a.extensionsChanged()
 	return a.store.Snapshot().Extensions, nil
 }
 
@@ -306,9 +334,10 @@ func (a *AppAPI) ExtensionCatalog(refresh bool) ExtCatalog {
 		if _, ok := extSources[e.ID]; !ok {
 			continue
 		}
-		it := ExtCatalogItem{ID: e.ID, Version: e.Version, Size: e.Size, MinApp: e.MinApp, Compatible: appSatisfies(e.MinApp)}
+		it := ExtCatalogItem{ID: e.ID, Version: e.Version, Size: e.Size, MinApp: e.MinApp, Compatible: extCompatible(e)}
 		if cur := out.Installed[e.ID]; cur != "" && it.Compatible {
-			it.Newer = update.Newer(e.Version, cur)
+			// An outdated copy takes any version that fits this build.
+			it.Newer = update.Newer(e.Version, cur) || a.extOutdated(e.ID)
 		}
 		out.Items = append(out.Items, it)
 	}
@@ -317,6 +346,7 @@ func (a *AppAPI) ExtensionCatalog(refresh bool) ExtCatalog {
 
 // ExtensionStatus is the download of id in flight (Phase "" for none).
 func (a *AppAPI) ExtensionStatus(id string) ExtensionProgress {
+	id = extID(id)
 	extJobs.Lock()
 	defer extJobs.Unlock()
 	if j, ok := extJobs.m[id]; ok {
@@ -327,19 +357,19 @@ func (a *AppAPI) ExtensionStatus(id string) ExtensionProgress {
 
 /* ---------- The list ---------- */
 
-// setExtInstalled marks the download id installed or not: its own entry,
-// or the part of the entry it belongs to (installing switches it on).
+// setExtInstalled marks the download id installed or not (installing
+// switches it on; 画面增强's Anime4K part follows it).
 func setExtInstalled(exts []store.ExtensionItem, id string, on bool) {
-	parent := extParent[id]
 	for i := range exts {
 		e := &exts[i]
-		switch {
-		case e.ID == id:
-			e.Installed = on
-			if on {
-				e.Enabled = true
-			}
-		case e.ID == parent && id == extAnime4K:
+		if e.ID != id {
+			continue
+		}
+		e.Installed = on
+		if on {
+			e.Enabled, e.Outdated = true, false
+		}
+		if id == extEnhance {
 			f := enhanceParts(e)
 			f.Anime4KInstalled = on
 			if on {
@@ -384,36 +414,52 @@ func (a *AppAPI) extInstalledVersion(id string) string {
 	if !ok || !a.extInstalled(id) {
 		return ""
 	}
-	if m, ok := extcat.ReadMarker(src.Dir(a.store.DataDir)); ok && src.Installed(a.store.DataDir) {
+	// A marker of another id: 画面增强's folder downloaded as ext-anime4k.
+	if m, ok := extcat.ReadMarker(src.Dir(a.store.DataDir)); ok && m.ID == id && src.Installed(a.store.DataDir) {
 		return m.Version
 	}
 	return src.Version
 }
 
-// syncExtensions makes the list agree with the disk: a downloadable
-// extension (or part) is installed when its files are there, at the
-// version its marker records; the built-in entries get their kind.
+// extOutdated says the installed id doesn't fit this build.
+func (a *AppAPI) extOutdated(id string) bool {
+	src, ok := extSources[id]
+	return ok && src.Outdated != nil && src.Outdated(a.store.DataDir)
+}
+
+// extCompatible says this build can use the catalogue's entry: its
+// minimum app version, and the ABI of a package loaded as it is.
+func extCompatible(e extcat.Entry) bool {
+	if !appSatisfies(e.MinApp) {
+		return false
+	}
+	src, ok := extSources[e.ID]
+	return !ok || src.ABI == 0 || e.ABI == src.ABI
+}
+
+// syncExtensions makes the list agree with the disk: an extension is
+// installed when its files are there, at the version its marker records,
+// and outdated when they don't fit this build (画面增强's Anime4K part
+// follows it).
 func (a *AppAPI) syncExtensions() {
-	a4k := a.extInstalled(extAnime4K)
 	installed := map[string]bool{}
+	outdated := map[string]bool{}
 	versions := map[string]string{}
 	for id := range extSources {
 		installed[id], versions[id] = a.extInstalled(id), a.extInstalledVersion(id)
+		outdated[id] = installed[id] && a.extOutdated(id)
 	}
 	fix := func(e *store.ExtensionItem) bool {
 		changed := false
 		if _, ok := extSources[e.ID]; ok {
-			if e.Installed != installed[e.ID] || e.Kind != "download" {
-				e.Installed, e.Kind, changed = installed[e.ID], "download", true
+			if e.Installed != installed[e.ID] || e.Kind != "download" || e.Outdated != outdated[e.ID] {
+				e.Installed, e.Kind, e.Outdated, changed = installed[e.ID], "download", outdated[e.ID], true
 			}
 			if v := versions[e.ID]; v != "" && e.Version != v {
 				e.Version, changed = v, true
 			}
 		}
-		if extBuiltin[e.ID] && (!e.Installed || e.Kind != "builtin") {
-			e.Installed, e.Kind, changed = true, "builtin", true
-		}
-		if e.ID == extEnhance && (e.Enhance == nil || e.Enhance.Anime4KInstalled != a4k) {
+		if a4k := installed[extEnhance]; e.ID == extEnhance && (e.Enhance == nil || e.Enhance.Anime4KInstalled != a4k) {
 			enhanceParts(e).Anime4KInstalled, changed = a4k, true
 		}
 		return changed
@@ -445,7 +491,7 @@ func (a *AppAPI) saveExtensions(exts []store.ExtensionItem) error {
 		seen[e.ID] = true
 	}
 	for _, e := range prev {
-		if (extSources[e.ID].Dir != nil || extBuiltin[e.ID]) && !seen[e.ID] {
+		if extSources[e.ID].Dir != nil && !seen[e.ID] {
 			exts = append(exts, e)
 		}
 	}
@@ -497,20 +543,13 @@ func gateEnhance(e mpv.Enhance, exts []store.ExtensionItem, root string) mpv.Enh
 	return e
 }
 
-// enhanceExtensions are the 画质增强 entries of the list.
-func (a *AppAPI) enhanceExtensions() []store.ExtensionItem {
-	var out []store.ExtensionItem
-	for _, e := range a.store.Snapshot().Extensions {
-		if e.ID == extEnhance {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
-// extensionsChanged re-applies the 画质增强 setup and tells the windows.
+// extensionsChanged re-applies the 画质增强 setup, HDR 分析's shader and
+// the HDR look (a preset may have come or gone) and tells the windows.
 func (a *AppAPI) extensionsChanged() {
 	a.reapplyEnhance()
+	if a.mpv != nil {
+		a.mpv.RefreshHdr()
+	}
 	a.emitExtensions()
 }
 
@@ -602,6 +641,9 @@ func extDownloadSource(ctx context.Context, id string, base extSource) (extSourc
 	if e := m.Find(id); e != nil {
 		if !appSatisfies(e.MinApp) {
 			return base, errors.New(i18n.T("ext.err.needApp", e.MinApp))
+		}
+		if !extCompatible(*e) {
+			return base, errors.New(i18n.T("ext.err.incompatible"))
 		}
 		src := base
 		src.URL, src.SHA256, src.Size, src.MaxSize, src.Version = e.URL, e.SHA256, e.Size, e.Size, e.Version

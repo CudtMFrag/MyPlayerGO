@@ -2,12 +2,14 @@
 // extensions.json, the assets of the "extensions" release
 // (scripts/build-extensions.ps1 runs it; see scripts/README.md).
 //
-//	go run ./build/tools/extpack -out dist/extensions -bdj <runtime folder> [-anime4k <folder>|download] [-only ext-bdj-menu] [-v ext-bdj-menu=1.5.2] [-min-app 0.0.1]
+//	go run ./build/tools/extpack -out dist/extensions -bdj <runtime folder> [-anime4k <folder>|download] [-presets build/extensions] [-only ext-bdj-menu] [-v ext-bdj-menu=1.5.2] [-min-app 0.0.1]
 //
 // A zip holds what goes into <data>\extensions\<dir>: the BD-J runtime
-// folder as it is (libbluray's jars and jre\), Anime4K's shaders with
-// LICENSE.txt. Packages left out with -only keep their entry from the
-// manifest already in -out.
+// folder as it is (libbluray's jars and jre\); 画面增强's Anime4K shaders
+// with LICENSE.txt; HDR 分析's shader, generated from internal/shaders,
+// with its ABI stamp; the OLED 暗室 preset's preset.json from -presets.
+// Packages left out with -only keep their entry from the manifest already
+// in -out (as does the ext-anime4k entry builds up to 0.0.2 download).
 package main
 
 import (
@@ -31,6 +33,7 @@ import (
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/extcat"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/shaders"
 )
 
 type multi []string
@@ -42,19 +45,20 @@ func main() {
 	out := flag.String("out", filepath.Join("dist", "extensions"), "output folder")
 	bdj := flag.String("bdj", "", "the BD-J runtime folder (libbluray-j2se-*.jar and jre\\)")
 	a4k := flag.String("anime4k", "download", "a folder with Anime4K's shaders, or \"download\" (the official release, checked)")
+	presets := flag.String("presets", filepath.Join("build", "extensions"), "the folder of the HDR mapping presets (<dir>/preset.json)")
 	only := flag.String("only", "", "comma-separated package ids to build (default: all)")
 	minApp := flag.String("min-app", "", "oldest app version the built packages need")
 	var versions multi
 	flag.Var(&versions, "v", "id=version, to publish a package version other than the app's (repeatable)")
 	flag.Parse()
 
-	if err := run(*out, *bdj, *a4k, *only, *minApp, versions); err != nil {
+	if err := run(*out, *bdj, *a4k, *presets, *only, *minApp, versions); err != nil {
 		fmt.Fprintln(os.Stderr, "extpack:", err)
 		os.Exit(1)
 	}
 }
 
-func run(out, bdj, a4k, only, minApp string, versions []string) error {
+func run(out, bdj, a4k, presets, only, minApp string, versions []string) error {
 	ver := map[string]string{}
 	for _, v := range versions {
 		id, n, ok := strings.Cut(v, "=")
@@ -92,7 +96,7 @@ func run(out, bdj, a4k, only, minApp string, versions []string) error {
 		if ver[p.ID] != "" {
 			v = ver[p.ID]
 		}
-		files, err := sources(p, bdj, a4k)
+		files, err := sources(p, bdj, a4k, presets)
 		if err != nil {
 			return fmt.Errorf("%s: %w", p.ID, err)
 		}
@@ -103,6 +107,9 @@ func run(out, bdj, a4k, only, minApp string, versions []string) error {
 			return fmt.Errorf("%s: %w", p.ID, err)
 		}
 		e := extcat.Entry{ID: p.ID, Version: v, Category: p.Category, Size: size, SHA256: sum, URL: name, MinApp: minApp}
+		if p.ID == "ext-hdr-falsecolor" {
+			e.ABI = shaders.HDRAnalysisABI
+		}
 		man.Extensions = slices.DeleteFunc(man.Extensions, func(x extcat.Entry) bool { return x.ID == p.ID })
 		man.Extensions = append(man.Extensions, e)
 		fmt.Printf("%-14s %-8s %8.1f MB  %s\n", p.ID, v, float64(size)/(1<<20), name)
@@ -128,7 +135,7 @@ type file struct {
 	data []byte
 }
 
-func sources(p extcat.Package, bdj, a4k string) ([]file, error) {
+func sources(p extcat.Package, bdj, a4k, presets string) ([]file, error) {
 	switch p.ID {
 	case "ext-bdj-menu":
 		if bdj == "" {
@@ -138,7 +145,7 @@ func sources(p extcat.Package, bdj, a4k string) ([]file, error) {
 			return nil, fmt.Errorf("%s is not a BD-J runtime (libbluray-j2se-*.jar and jre\\bin\\server\\jvm.dll)", bdj)
 		}
 		return walk(bdj)
-	case "ext-anime4k":
+	case "ext-enhance":
 		if a4k != "download" {
 			if !mpv.Anime4KValid(a4k) {
 				return nil, fmt.Errorf("%s lacks Anime4K's shaders", a4k)
@@ -150,9 +157,38 @@ func sources(p extcat.Package, bdj, a4k string) ([]file, error) {
 			return append(list, file{name: "LICENSE.txt", data: []byte(mpv.Anime4KLicense)}), nil
 		}
 		return anime4kUpstream()
+	case "ext-hdr-falsecolor":
+		stamp, err := json.MarshalIndent(mpv.HDRAnalysisStamp{ABI: shaders.HDRAnalysisABI}, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		return []file{
+			{name: shaders.HDRAnalysisFile, data: []byte(shaders.HDRAnalysisGLSL())},
+			{name: shaders.HDRAnalysisStamp, data: append(stamp, '\n')},
+			{name: "LICENSE.txt", data: []byte(hdrAnalysisLicense)},
+		}, nil
+	case "ext-oled-preset":
+		dir := filepath.Join(presets, p.Dir)
+		if !mpv.HdrPresetValid(dir) {
+			return nil, fmt.Errorf("%s has no valid %s", dir, mpv.HdrPresetFile)
+		}
+		return []file{{name: mpv.HdrPresetFile, path: filepath.Join(dir, mpv.HdrPresetFile)}}, nil
 	}
 	return nil, errors.New("no source for this package")
 }
+
+// hdrAnalysisLicense goes beside HDR 分析's shader (part of MyPlayerGO).
+const hdrAnalysisLicense = `HDR analysis shader for MyPlayerGO
+https://github.com/WhiteBr1ck/MyPlayerGO
+
+Copyright (C) 2026 WhiteBr1ck
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option)
+any later version. See LICENSE in the MyPlayerGO repository for the full
+text.
+`
 
 // walk lists a folder's files (the marker of an installed copy left out).
 func walk(root string) ([]file, error) {

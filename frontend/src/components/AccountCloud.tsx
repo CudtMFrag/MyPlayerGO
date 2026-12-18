@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppStore';
 import { useT } from '../i18n';
 import { Sheet } from './ui/Overlay';
@@ -215,6 +215,155 @@ export const RemoteAccountRow: React.FC<{ r: RemoteAccount; selected?: boolean; 
     )}
   </button>
 );
+
+/**
+ * 登录云端账户: the WebDAV folder, 查找账户, an account picked (its 账户密码
+ * when it has one), 登录. On a fresh install this PC's empty account becomes
+ * it; when this PC already has records, Go changes nothing and the sheet
+ * asks: 合并到这个账户 or 添加为新账户. onDone follows a sign-in.
+ */
+export const SignInSheet: React.FC<{ open: boolean; onClose: () => void; onDone?: () => void }> = ({ open, onClose, onDone }) => {
+  const t = useT();
+  const { activeProfile, profiles, accountSignIn, switchingAccount } = useApp();
+  const finder = useCloudFinder(open, activeProfile);
+  const [picked, setPicked] = useState('');
+  const [pass, setPass] = useState('');
+  const [error, setError] = useState('');
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState<'' | 'sign' | 'merge' | 'new'>('');
+
+  useEffect(() => {
+    setPicked('');
+    setPass('');
+    setError('');
+    setAsk(false);
+  }, [finder.result, open]);
+
+  const account = finder.remote.find((r) => r.id === picked);
+  const ready = Boolean(account) && (!account?.hasPassword || pass !== '');
+  // What a pick or the question adds at the bottom scrolls into view.
+  const tail = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!picked && !ask) return;
+    const id = window.setTimeout(() => tail.current?.scrollIntoView({ block: 'nearest', behavior: document.documentElement.dataset.motion === 'reduced' ? 'auto' : 'smooth' }), 60);
+    return () => window.clearTimeout(id);
+  }, [picked, ask]);
+  const run = async (mode: '' | 'merge' | 'new') => {
+    if (!account) return;
+    setBusy(mode || 'sign');
+    setError('');
+    const r = await accountSignIn(finder.loc, account.id, pass, mode);
+    setBusy('');
+    if (r === 'ask') setAsk(true);
+    else if (r) setError(r);
+    else {
+      onClose();
+      onDone?.();
+    }
+  };
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      width={560}
+      title={t('account.signIn')}
+      footer={
+        <>
+          <FinderTestButton finder={finder} label={t('account.findAccounts')} />
+          <div className="flex-1" />
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          {!ask && (
+            <Button variant="primary" loading={busy === 'sign'} disabled={!ready || switchingAccount} onClick={() => void run('')}>
+              {t('account.signInBtn')}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className="space-y-4 pt-1">
+        <SyncLocationFields finder={finder} />
+        {finder.result?.ok && (
+          <section className="anim-pop space-y-2">
+            <span className="t-xs block font-semibold tracking-[0.03em]" style={{ color: 'var(--ink-3)' }}>
+              {t('account.pickAccount')}
+            </span>
+            {finder.remote.length === 0 ? (
+              <div className="t-sm" style={{ color: 'var(--ink-3)' }}>
+                {t('account.noRemoteAccounts')}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {finder.remote.map((r) => {
+                  const here = profiles.some((p) => p.syncEnabled && p.syncId === r.id);
+                  return (
+                    <RemoteAccountRow
+                      key={r.id}
+                      r={r}
+                      selected={picked === r.id}
+                      disabledNote={here ? t('account.alreadyHere') : undefined}
+                      onClick={() => {
+                        setPicked(r.id);
+                        setPass('');
+                        setError('');
+                        setAsk(false);
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            )}
+            {account?.hasPassword && !ask && (
+              <form
+                className="pt-1"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (ready) void run('');
+                }}
+              >
+                <PasswordField
+                  data-autofocus
+                  label={t('settings.account.password')}
+                  value={pass}
+                  invalid={Boolean(error)}
+                  onChange={(e) => {
+                    setPass(e.target.value);
+                    setError('');
+                  }}
+                />
+                <button type="submit" className="hidden" />
+              </form>
+            )}
+          </section>
+        )}
+        {ask && account && (
+          <div className="anim-pop space-y-3 rounded-[14px] px-4 py-3.5" style={{ background: 'var(--ctl-base)' }}>
+            <div className="flex items-center gap-3">
+              <AccountAvatar profile={{ name: account.name, emoji: account.emoji, avatar: account.avatar, initials: account.name.slice(0, 1) }} size={36} />
+              <div className="t-base min-w-0 flex-1 font-medium">{t('account.signInAsk')}</div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button loading={busy === 'new'} disabled={busy !== ''} onClick={() => void run('new')}>
+                {t('account.addAsNew')}
+              </Button>
+              <Button variant="primary" loading={busy === 'merge'} disabled={busy !== ''} onClick={() => void run('merge')}>
+                {t('account.mergeHere')}
+              </Button>
+            </div>
+          </div>
+        )}
+        {error && (
+          <div className="t-xs" style={{ color: 'var(--err)', userSelect: 'text' }}>
+            {error}
+          </div>
+        )}
+        <div ref={tail} />
+      </div>
+    </Sheet>
+  );
+};
 
 /**
  * 开启云同步 (a local account) or 更改位置 (a cloud one): the WebDAV folder,

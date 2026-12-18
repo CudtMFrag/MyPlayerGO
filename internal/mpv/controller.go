@@ -644,7 +644,7 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 		levelArg(),
 	}
 	args = append(args, subtitleArgs(st.DefaultSubtitleStyle, st.Settings.FallbackFont)...)
-	args = append(args, hdrArgs(st.DefaultHdrMap)...)
+	args = append(args, hdrArgs(st.DefaultHdrMap, hdrPresetInstalled(c.dataDir(), st.DefaultHdrMap.Preset))...)
 	// The tone lift and the island blur stay loaded for the whole session:
 	// loading a shader rebuilds mpv's pipeline (and restarts its HDR peak
 	// measurement), which showed as the picture settling again after

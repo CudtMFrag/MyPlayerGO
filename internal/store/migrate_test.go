@@ -64,8 +64,9 @@ func TestMigrate11To13(t *testing.T) {
 	if ids["ext-bdj-menu"].Enabled {
 		t.Fatal("existing entries must stay as they were")
 	}
+	// A download since 15: installed once the app finds its files.
 	e := ids[EnhanceExtensionID]
-	if e.Enhance == nil || e.Kind != "builtin" || !e.Enabled || !e.Installed || e.Category != "quality" {
+	if e.Enhance == nil || e.Kind != "download" || !e.Enabled || e.Installed || e.Category != "quality" {
 		t.Fatalf("enhance: %+v", e)
 	}
 	if f := *e.Enhance; !f.Anime4K || f.Anime4KInstalled || !f.SdrToHdr || !f.HdrToSdr || f.RTX {
@@ -139,6 +140,38 @@ func TestLoadDoesNotLeakDefaultEnhance(t *testing.T) {
 	}
 }
 
+func TestMigrate15NothingBuiltIn(t *testing.T) {
+	st := DefaultState()
+	st.SchemaVersion = 14
+	st.Extensions = []ExtensionItem{
+		{ID: "ext-bdj-menu", Name: "蓝光菜单", Category: "interact", Version: "1.5.1", Installed: true, Enabled: false, Kind: "download"},
+		{ID: "ext-hdr-falsecolor", Name: "HDR 分析", Category: "pro", Version: "3.1.0", Size: "内置", Installed: true, Enabled: true, Kind: "builtin"},
+		{ID: "ext-oled-preset", Category: "quality", Version: "1.2.0", Size: "8 KB", Author: "CineLab", Installed: true, Enabled: true, Kind: "builtin"},
+		{ID: EnhanceExtensionID, Category: "quality", Size: "内置", Installed: true, Enabled: false, Kind: "builtin", Enhance: &EnhanceFeatures{Anime4K: true, Anime4KInstalled: true}},
+		{ID: "ext-mine", Name: "mine", Category: "font", Installed: true, Kind: "builtin"},
+	}
+	migrateState(&st)
+	ids := extByID(t, st.Extensions)
+	for _, id := range []string{"ext-hdr-falsecolor", "ext-oled-preset", EnhanceExtensionID} {
+		if e := ids[id]; e.Kind != "download" || e.Installed || e.Size == "内置" || e.Size == "" {
+			t.Errorf("%s: %+v", id, e)
+		}
+	}
+	if o := ids["ext-oled-preset"]; o.Version != "1.0.0" || o.Author == "CineLab" {
+		t.Errorf("oled: %+v", o)
+	}
+	// The switches stay; 蓝光菜单 and unknown entries are left alone.
+	if e := ids[EnhanceExtensionID]; e.Enabled || e.Enhance == nil || !e.Enhance.Anime4K {
+		t.Errorf("enhance: %+v", e)
+	}
+	if b := ids["ext-bdj-menu"]; !b.Installed || b.Enabled {
+		t.Errorf("bdj: %+v", b)
+	}
+	if m := ids["ext-mine"]; m.Kind != "builtin" || !m.Installed {
+		t.Errorf("mine: %+v", m)
+	}
+}
+
 func TestDefaultStateHasEnhanceExtension(t *testing.T) {
 	ids := extByID(t, DefaultState().Extensions)
 	e, ok := ids[EnhanceExtensionID]
@@ -175,7 +208,8 @@ func TestMigrate14Extensions(t *testing.T) {
 	if b := ids["ext-bdj-menu"]; b.Name != "蓝光菜单" || b.Kind != "download" || b.Enabled {
 		t.Fatalf("bdj: %+v", b)
 	}
-	if h := ids["ext-hdr-falsecolor"]; h.Kind != "builtin" || h.Size != "内置" {
+	// 14 made it built in, 15 a download.
+	if h := ids["ext-hdr-falsecolor"]; h.Kind != "download" || h.Installed || h.Size == "内置" {
 		t.Fatalf("hdr: %+v", h)
 	}
 	if st.Settings.UpdateCheckDays != DefaultUpdateCheckDays {

@@ -37,10 +37,9 @@ mp.add_key_binding('f', 'myplayergo-toggle-falsecolor', function()
 end)
 `
 
+// Paths are the files the app writes at launch. HDR 分析's shader is not
+// one of them: it comes as an extension (HDRAnalysisFile).
 type Paths struct {
-	// Analysis is the HDR 分析 shader (false colour, gamut warning and
-	// the measuring overlays in one file, switched by its params).
-	Analysis     string
 	SplitCompare string
 	IslandBlur   string
 	ToneAdjust   string
@@ -261,15 +260,15 @@ func EnsureRuntimeAssets(portableRoot string) (Paths, error) {
 	}
 
 	p := Paths{
-		Analysis:     filepath.Join(shaderDir, "hdr-analysis.glsl"),
 		SplitCompare: filepath.Join(shaderDir, "hdr-split-compare.glsl"),
 		IslandBlur:   filepath.Join(shaderDir, "island-blur.glsl"),
 		ToneAdjust:   filepath.Join(shaderDir, "tone-adjust.glsl"),
 		KeysScript:   filepath.Join(scriptDir, "myplayergo-keys.lua"),
 	}
 
-	_ = os.WriteFile(p.Analysis, []byte(hdrAnalysisGLSL()), 0o644)
-	// The analysis views used to be separate files.
+	// Earlier builds wrote HDR 分析's shader here (now an extension), and
+	// before that its views as separate files.
+	_ = os.Remove(filepath.Join(shaderDir, HDRAnalysisFile))
 	_ = os.Remove(filepath.Join(shaderDir, "hdr-false-color.glsl"))
 	_ = os.Remove(filepath.Join(shaderDir, "hdr-gamut-warning.glsl"))
 	_ = os.WriteFile(p.SplitCompare, []byte(splitCompareGLSL), 0o644)

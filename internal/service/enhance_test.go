@@ -55,7 +55,9 @@ func TestGPUAdaptersEnumerates(t *testing.T) {
 func TestEnhanceCapsListsExtensions(t *testing.T) {
 	a := newTestAPI(t)
 	c := a.EnhanceCaps()
-	if len(c.Extensions) != 1 || c.Extensions[0].ID != extEnhance || c.Extensions[0].Enhance == nil || c.Anime4K {
+	// The whole list (the player offers 画面增强's and HDR 分析's downloads).
+	e := find(c.Extensions, extEnhance)
+	if len(c.Extensions) != len(a.store.Snapshot().Extensions) || e.Enhance == nil || e.Installed || find(c.Extensions, extHDR).ID == "" || c.Anime4K {
 		t.Fatalf("caps: %+v, anime4k=%v", c.Extensions, c.Anime4K)
 	}
 }

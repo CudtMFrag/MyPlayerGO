@@ -30,7 +30,7 @@ func TestHdrAnalysisShader(t *testing.T) {
 	if d := at(0.6, 0.1); d <= 0.05 {
 		t.Errorf("(0.6, 0.1) is %.4f from the locus, want well outside", d)
 	}
-	src := hdrAnalysisGLSL()
+	src := HDRAnalysisGLSL()
 	for _, want := range []string{"//!TEXTURE MPGHAFONT", "//!BUFFER MPGHA", "//!WHEN haFC", "//!WHEN haGW", "//!HOOK MAIN"} {
 		if !strings.Contains(src, want) {
 			t.Errorf("shader lacks %q", want)

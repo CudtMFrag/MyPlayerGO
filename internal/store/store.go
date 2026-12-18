@@ -73,6 +73,9 @@ type ExtensionItem struct {
 	// Kind is "builtin" (part of the app: a switch only) or "download"
 	// (fetched on request, can be removed); empty for the older entries.
 	Kind string `json:"kind,omitempty"`
+	// Outdated: the installed copy doesn't fit this build (HDR 分析's
+	// shader of another ABI) and isn't used until it is updated.
+	Outdated bool `json:"outdated,omitempty"`
 	// Enhance holds the parts of 画面增强 (ext-enhance); nil elsewhere.
 	Enhance *EnhanceFeatures `json:"enhance,omitempty"`
 }
@@ -92,10 +95,11 @@ type EnhanceFeatures struct {
 // schema 12 in schema 13.
 const EnhanceExtensionID = "ext-enhance"
 
-// EnhanceExtension is the 画面增强 entry with its defaults.
+// EnhanceExtension is the 画面增强 entry with its defaults (a download:
+// whether it is installed follows the disk).
 func EnhanceExtension() ExtensionItem {
 	return ExtensionItem{
-		ID: EnhanceExtensionID, Name: "画面增强", Category: "quality", Version: "1.0.0", Size: "内置", Author: "Anime4K / libplacebo / NVIDIA", Installed: true, Enabled: true, Tag: "超分 / HDR", Kind: "builtin",
+		ID: EnhanceExtensionID, Name: "画面增强", Category: "quality", Version: "1.0.0", Size: "0.3 MB", Author: "Anime4K / libplacebo / NVIDIA", Installed: false, Enabled: true, Tag: "超分 / HDR", Kind: "download",
 		Enhance: &EnhanceFeatures{Anime4K: true, SdrToHdr: true, HdrToSdr: true, RTX: true},
 	}
 }
@@ -229,6 +233,11 @@ type HdrToneMappingSettings struct {
 	// ClipPeak (nits) is where the source's highlights are clipped before
 	// mapping: 0 follows the display ("clip"), else 1000/2000/4000/10000.
 	ClipPeak int `json:"clipPeak"`
+	// Preset is the mapping preset these settings came from (an extension,
+	// e.g. OLED 暗室): while it is installed, Algorithm, ContrastRecovery
+	// and TargetPeak (on an HDR display) apply as it set them. "" for the
+	// looks above, which use neither.
+	Preset string `json:"preset,omitempty"`
 }
 
 type SoftwareSettings struct {
@@ -275,6 +284,10 @@ type SoftwareSettings struct {
 	HiddenTips []string `json:"hiddenTips"`
 	// AccountEnabled shows the account (avatar, name, sync); off by default.
 	AccountEnabled bool `json:"accountEnabled"`
+	// Onboarding is the first-launch 引导 on this PC: "pending" (a fresh
+	// data folder: show it), "done", or "" in files of earlier versions
+	// (settled when the state opens: done, as they already have data).
+	Onboarding string `json:"onboarding,omitempty"`
 	// AudioLangs and SubLangs are the preferred track languages, in order
 	// ("zh-Hans", "en"...; "orig" is the film's own language).
 	AudioLangs []string `json:"audioLangs"`
@@ -470,25 +483,25 @@ func DefaultState() State {
 				ID:        "ext-hdr-falsecolor",
 				Name:      "HDR 分析",
 				Category:  "pro",
-				Version:   "3.1.0",
-				Size:      "内置",
-				Author:    "MyPlayerGO Lab",
-				Installed: true,
+				Version:   "3.2.0",
+				Size:      "0.2 MB",
+				Author:    "MyPlayerGO",
+				Installed: false,
 				Enabled:   true,
 				Tag:       "GLSL Hook",
-				Kind:      "builtin",
+				Kind:      "download",
 			},
 			{
 				ID:        "ext-oled-preset",
 				Name:      "OLED 暗室 HDR 映射预设",
 				Category:  "quality",
-				Version:   "1.2.0",
-				Size:      "8 KB",
-				Author:    "CineLab",
-				Installed: true,
+				Version:   "1.0.0",
+				Size:      "1 KB",
+				Author:    "MyPlayerGO",
+				Installed: false,
 				Enabled:   true,
-				Tag:       "BT.2446a",
-				Kind:      "builtin",
+				Tag:       "BT.2390",
+				Kind:      "download",
 			},
 			EnhanceExtension(),
 		},
@@ -587,7 +600,9 @@ func DefaultState() State {
 //	14: extensions download on demand: categories become 画质 / 交互 /
 //	    专业 / 字体 (quality, interact, pro, font), 蓝光菜单运行时 is
 //	    蓝光菜单 (a download), HDR 分析 is built in; 检查频率 of updates.
-const currentSchema = 14
+//	15: nothing is built in: 画面增强, HDR 分析 and the OLED preset are
+//	    downloads too (installed when their files are in the data folder).
+const currentSchema = 15
 
 func defaultSubtitleStyle() SubtitleStyleSettings {
 	return SubtitleStyleSettings{
@@ -741,6 +756,9 @@ func migrateState(st *State) {
 	if st.SchemaVersion < 14 {
 		migrateExtensions14(st)
 	}
+	if st.SchemaVersion < 15 {
+		migrateExtensions15(st)
+	}
 	if !slices.Contains(UpdateCheckDayChoices, st.Settings.UpdateCheckDays) {
 		st.Settings.UpdateCheckDays = DefaultUpdateCheckDays
 	}
@@ -862,6 +880,25 @@ func migrateExtensions14(st *State) {
 	}
 }
 
+// migrateExtensions15 makes the built-in entries downloads: not installed
+// until the app finds their files (the extension list follows the disk at
+// launch), with their package's details.
+func migrateExtensions15(st *State) {
+	defaults := map[string]ExtensionItem{}
+	for _, e := range DefaultState().Extensions {
+		defaults[e.ID] = e
+	}
+	for i := range st.Extensions {
+		e := &st.Extensions[i]
+		d, ok := defaults[e.ID]
+		if !ok || e.ID == "ext-bdj-menu" {
+			continue
+		}
+		e.Kind, e.Installed = "download", false
+		e.Version, e.Size, e.Author, e.Tag, e.Category = d.Version, d.Size, d.Author, d.Tag, d.Category
+	}
+}
+
 // langsFromLabel reads the single preferred language of earlier versions.
 func langsFromLabel(label string, fallback []string) []string {
 	switch label {
@@ -903,11 +940,34 @@ func OpenManager(portableRoot, dataDir string, readOnly bool) *Manager {
 		state:        DefaultState(),
 		ReadOnly:     readOnly,
 	}
+	// A data folder without state is a first launch on this PC.
+	_, statErr := os.Stat(m.StatePath)
+	_, acctErr := os.Stat(m.accountsPath())
+	firstRun := os.IsNotExist(statErr) && os.IsNotExist(acctErr)
 	if !readOnly {
 		m.MigrateErr = m.migrateToAccounts()
 	}
 	m.load()
+	if !readOnly {
+		m.settleOnboarding(firstRun)
+	}
 	return m
+}
+
+// settleOnboarding decides once whether the first-launch 引导 shows: on a
+// first launch it is pending; a state from an earlier version (which
+// already has data) never shows it.
+func (m *Manager) settleOnboarding(firstRun bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state.Settings.Onboarding != "" {
+		return
+	}
+	m.state.Settings.Onboarding = "done"
+	if firstRun {
+		m.state.Settings.Onboarding = "pending"
+	}
+	_ = m.saveLocked()
 }
 
 func (m *Manager) load() {

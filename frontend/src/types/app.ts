@@ -491,6 +491,8 @@ export interface ExtensionItem {
   tag: string;
   /** builtin: part of the app, a switch only. download: fetched on request, can be removed. */
   kind?: 'builtin' | 'download';
+  /** The installed copy doesn't fit this build (HDR 分析's shader): not used until updated. */
+  outdated?: boolean;
   /** 画面增强 (ext-enhance) only: its parts' switches. */
   enhance?: EnhanceFeatures | null;
 }
@@ -628,6 +630,16 @@ export interface HdrToneMappingSettings {
   toneMode: ToneMode;
   /** Where the film's highlights are cut before mapping, in nits; 0 follows the display. */
   clipPeak: number;
+  /** The mapping preset (an extension) these settings came from: its curve, contrast recovery and display peak apply while it is installed. */
+  preset?: string;
+}
+
+/** An HDR mapping preset an extension brings (HdrPresets). */
+export interface HdrPreset {
+  id: string;
+  name: string;
+  nameEn?: string;
+  hdr: HdrToneMappingSettings;
 }
 
 export type ToneMode = 'standard' | 'detail' | 'bright' | 'dynamic';
@@ -668,6 +680,8 @@ export interface SoftwareSettings {
   hiddenTips: string[];
   /** Shows the account (avatar, name, sync); off by default. */
   accountEnabled: boolean;
+  /** The first-launch 引导 on this PC: 'pending' shows it (Go settles it when the state opens). */
+  onboarding?: 'pending' | 'done' | '';
   /** Preferred track languages, in order ("orig": the film's own). */
   audioLangs: string[];
   subLangs: string[];
@@ -1020,7 +1034,7 @@ export interface EnhanceCaps {
   /** Why the hardware features are off, when they are. */
   hwNote: string;
   current: EnhanceSettings;
-  /** The 画质增强 entries of the extension list. */
+  /** The extension list (the player's panels offer the downloads of 画面增强 and HDR 分析). */
   extensions: ExtensionItem[] | null;
 }
 

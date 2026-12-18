@@ -1396,6 +1396,101 @@ h1 .copy-name-btn { width: 32px; height: 32px; }
 }
 .emoji-pick:hover { transform: scale(1.1); }
 .emoji-pick[data-on] { box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 3.5px var(--accent); }
+/* The account sheet's avatar: a button that opens its picker. */
+.avatar-pick {
+  position: relative;
+  display: inline-flex;
+  border-radius: 9999px;
+  transition: transform var(--dur-3) var(--ease-spring);
+}
+.avatar-pick:hover { transform: scale(1.04); }
+.avatar-pick:active { transform: scale(0.97); transition-duration: 90ms; }
+.avatar-pick:focus-visible, .avatar-pick[data-on] { box-shadow: 0 0 0 3px var(--bg-raised), 0 0 0 5px var(--accent-ring); }
+/* ---------- First-launch 引导 (Onboarding.tsx) ---------- */
+.onb {
+  background: var(--bg-window);
+  color: var(--ink-1);
+  animation: fade-in var(--dur-4) var(--ease-out) both;
+}
+.onb[data-state="closed"] { animation: onb-out var(--dur-4) var(--ease-out) both; pointer-events: none; }
+@keyframes onb-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(1.015); }
+}
+@keyframes onb-step-in {
+  from { opacity: 0; transform: translate3d(calc(var(--onb-dir, 1) * 28px), 0, 0); }
+  to { opacity: 1; transform: none; }
+}
+.onb-step { --onb-dir: 1; animation: onb-step-in var(--dur-4) var(--ease-out) both; }
+.onb-step[data-dir="-1"] { --onb-dir: -1; }
+.onb-title { font-size: var(--text-xl); line-height: var(--lh-xl); font-weight: 650; letter-spacing: -0.01em; }
+.onb-lede { margin-top: 10px; font-size: 15px; line-height: 22px; color: var(--ink-2); }
+.onb-card {
+  width: 420px;
+  max-width: 100%;
+  border-radius: 16px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-raised);
+}
+.onb-choice {
+  border-radius: 16px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-raised);
+  transition: transform var(--dur-3) var(--ease-spring), box-shadow var(--dur-2) var(--ease-out);
+}
+.onb-choice:hover { transform: translateY(-2px); }
+.onb-choice:active { transform: scale(0.985); transition-duration: 90ms; }
+.onb-choice:focus-visible { box-shadow: var(--shadow-raised), 0 0 0 2px var(--accent-ring); }
+.onb-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--line-strong);
+  transition: width var(--dur-3) var(--ease-out), background-color var(--dur-3) var(--ease-out);
+}
+.onb-dot[data-past] { background: var(--ink-3); }
+.onb-dot[data-on] { width: 22px; background: var(--ink-1); }
+.onb-done { animation: pop-in var(--dur-4) var(--ease-spring) both; animation-delay: 80ms; }
+/* 外观: three small app windows (light, dark, both halves for 跟随系统). */
+.onb-theme { border-radius: 14px; }
+.onb-theme-art {
+  position: relative;
+  display: block;
+  width: 148px;
+  height: 100px;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 0 0 0.5px var(--line-strong), 0 6px 16px -10px rgba(0, 0, 0, 0.35);
+  transition: box-shadow var(--dur-2) var(--ease-out), transform var(--dur-3) var(--ease-spring);
+}
+.onb-theme:hover .onb-theme-art { transform: translateY(-2px); }
+.onb-theme[data-on] .onb-theme-art { box-shadow: 0 0 0 2.5px var(--bg-window), 0 0 0 4.5px var(--accent); }
+.onb-theme:focus-visible .onb-theme-art { box-shadow: 0 0 0 2.5px var(--bg-window), 0 0 0 4.5px var(--accent-ring); }
+.onb-win { position: absolute; inset: 0; display: block; padding: 14px 12px 0 46px; }
+.onb-win[data-tone="light"] { background: #f1f1f3; --onb-side: #e2e2e6; --onb-bar: #d2d2d8; --onb-bar2: #c4c4cc; }
+.onb-win[data-tone="dark"] { background: #1b1c20; --onb-side: #26272d; --onb-bar: #34353c; --onb-bar2: #43444c; }
+.onb-win i { position: absolute; left: 0; top: 0; bottom: 0; width: 36px; background: var(--onb-side); }
+.onb-win b { display: block; height: 8px; margin-bottom: 8px; border-radius: 4px; background: var(--onb-bar); }
+.onb-win b:first-of-type { width: 60%; height: 10px; background: var(--onb-bar2); }
+.onb-win b:last-of-type { width: 80%; height: 34px; border-radius: 6px; }
+.onb-theme-art[data-theme-art="light"] .onb-win[data-tone="dark"],
+.onb-theme-art[data-theme-art="dark"] .onb-win[data-tone="light"] { display: none; }
+.onb-theme-art[data-theme-art="system"] .onb-win[data-tone="dark"] { clip-path: inset(0 0 0 50%); }
+
+.avatar-pick-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: var(--ink-1);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-nav);
+}
 /* Status dot that shows the latency on hover. */
 .status-dot {
   position: relative;

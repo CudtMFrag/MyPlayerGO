@@ -161,6 +161,7 @@ var zhCN = map[string]string{
 	"ext.err.notPublished":  "扩展暂未发布，请稍后再试",
 	"ext.err.catalog":       "无法读取扩展列表：%v",
 	"ext.err.needApp":       "需要 MyPlayerGO %s 或更新的版本",
+	"ext.err.incompatible":  "扩展目录里的版本不适用于这个版本的 MyPlayerGO",
 	"ext.err.badZipPath":    "压缩包里有不安全的路径",
 	"svc.disc.menuMissing":  "未安装蓝光菜单，已直接播放正片。可在 设置 › 扩展插件 下载",
 	"svc.disc.menuOff":      "蓝光菜单已关闭，已直接播放正片",

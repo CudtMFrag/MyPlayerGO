@@ -43,18 +43,25 @@ const (
 )
 
 // Package is a downloadable extension: its install folder under
-// <data>\extensions and the version build/tools/extpack packs.
+// <data>\extensions and the version build/tools/extpack packs. Asset names
+// its zip when the id without "ext-" doesn't.
 type Package struct {
 	ID       string
 	Dir      string
 	Version  string
 	Category string
+	Asset    string
 }
 
-// Packages are the extensions the catalogue may carry.
+// Packages are the extensions the catalogue may carry. 画面增强
+// (ext-enhance) is Anime4K's shaders: installing it turns the feature on.
+// Builds up to 0.0.2 downloaded those as ext-anime4k, an entry the
+// manifest keeps for them.
 var Packages = []Package{
 	{ID: "ext-bdj-menu", Dir: "bdj", Version: "1.5.1", Category: CatInteract},
-	{ID: "ext-anime4k", Dir: "anime4k", Version: "4.0.1", Category: CatQuality},
+	{ID: "ext-enhance", Dir: "anime4k", Version: "1.0.0", Category: CatQuality},
+	{ID: "ext-hdr-falsecolor", Dir: "hdr-analysis", Version: "3.2.0", Category: CatPro, Asset: "hdr-analysis"},
+	{ID: "ext-oled-preset", Dir: "oled-preset", Version: "1.0.0", Category: CatQuality},
 }
 
 // PackageByID finds a package.
@@ -69,7 +76,11 @@ func PackageByID(id string) (Package, bool) {
 
 // ZipName is a package's asset name: "bdj-menu-1.5.1.zip".
 func ZipName(id, version string) string {
-	return strings.TrimPrefix(id, "ext-") + "-" + version + ".zip"
+	name := strings.TrimPrefix(id, "ext-")
+	if p, ok := PackageByID(id); ok && p.Asset != "" {
+		name = p.Asset
+	}
+	return name + "-" + version + ".zip"
 }
 
 // FeedURL is the manifest's address: MPG_EXTENSIONS_FEED (tests), else the
@@ -99,6 +110,9 @@ type Entry struct {
 	URL      string `json:"url"`
 	// MinApp is the oldest app version that can use it ("" any).
 	MinApp string `json:"minApp,omitempty"`
+	// ABI is the interface version of a package the app loads as it is
+	// (HDR 分析's shader): only a build expecting the same one can use it.
+	ABI int `json:"abi,omitempty"`
 }
 
 // Find returns the entry of id, or nil.

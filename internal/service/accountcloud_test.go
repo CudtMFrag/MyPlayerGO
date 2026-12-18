@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
 )
@@ -303,5 +304,159 @@ func TestUsernameMigrationKeepsSyncFile(t *testing.T) {
 	}
 	if files := accountFiles(t, dav); len(files) != 1 || files[0] != file {
 		t.Errorf("file renamed by the second PC: %v", files)
+	}
+}
+
+// newFreshPC is a first launch: a new data folder, nothing chosen yet (the
+// default account is unnamed and accounts are hidden).
+func newFreshPC(t *testing.T) *testPC {
+	dir := t.TempDir()
+	st := store.NewManagerAt(dir, dir)
+	gw, err := vfs.StartGateway(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &testPC{a: &AppAPI{store: st, gateway: gw, mpv: mpv.NewController(dir, st, nil)}}
+}
+
+// aliceInCloud is a cloud account with records, settings and an 账户密码.
+func aliceInCloud(t *testing.T, port int, pass string) *testPC {
+	pcA := newTestPC(t, "Alice", port)
+	_ = pcA.a.store.Update(func(s *store.State) {
+		s.Servers = []store.MountServer{vfs.NormalizeServer(store.MountServer{ID: "srv-a1", Name: "NAS", Protocol: "SMB", Host: "nas", Path: "movies", Username: "nasuser", Password: "smb-secret"})}
+		s.History = []store.HistoryEntry{{MediaID: "a", Title: "A", Path: `D:\from-cloud.mkv`, ServerID: "local", PlayedAt: 1000}}
+		s.FavoriteIDs = []string{"fav-cloud"}
+		s.Settings.Theme, s.Settings.SeekForwardSec = "dark", 30
+		s.Profiles[0].Signature = "周末电影院"
+	})
+	pcA.sync(t)
+	if pass != "" {
+		pcA.run(func(a *AppAPI) {
+			if _, err := a.AccountPasswordSet("", pass); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	return pcA
+}
+
+// 登录云端账户 on a fresh install: the empty default account becomes the
+// cloud account (one account, its identity, servers with their logins,
+// records and settings: the cloud's win over the appearance picked during
+// the 引导); a wrong password changes nothing; the cloud keeps one file.
+func TestSignInFreshInstallBecomesAccount(t *testing.T) {
+	cheapLogins(t)
+	dav, port := testDav(t)
+	const pass = "correct horse battery"
+	aliceInCloud(t, port, pass)
+
+	pc := newFreshPC(t)
+	_ = pc.a.store.Update(func(s *store.State) { s.Settings.Theme, s.Settings.Language = "light", "en-US" })
+	pc.run(func(a *AppAPI) {
+		home := a.store.ActiveAccountID()
+		if !a.accountEmpty() {
+			t.Fatalf("a fresh install with an appearance picked is not empty")
+		}
+		id := remoteIDOf(t, a, port, "Alice")
+		for _, wrong := range []string{"", "not the password"} {
+			if res, err := a.AccountSignIn(davLoc(port), id, wrong, ""); err == nil || res.Ask {
+				t.Errorf("signed in with password %q: %v", wrong, err)
+			}
+		}
+		if p, _ := a.activeProfile(); p.SyncID != "" || p.SyncEnabled || a.store.Snapshot().Settings.AccountEnabled {
+			t.Fatalf("a refused sign-in changed the account: %+v", p)
+		}
+		res, err := a.AccountSignIn(davLoc(port), id, pass, "")
+		if err != nil || res.Ask {
+			t.Fatalf("sign-in: ask %v, %v", res.Ask, err)
+		}
+		if len(res.Profiles) != 1 || res.ActiveProfileID != home {
+			t.Fatalf("not one account: active %s %+v", res.ActiveProfileID, res.Profiles)
+		}
+		p, _ := a.activeProfile()
+		if p.SyncID != id || p.Username != "Alice" || p.Name != "Alice" || p.Emoji != "🦦" || p.Signature != "周末电影院" || !p.SyncEnabled || p.SyncError != "" || !p.LoginSync {
+			t.Errorf("signed-in account: %+v", p)
+		}
+		st := a.store.Snapshot()
+		nas, ok := serverByHost(st, "nas")
+		if !ok || nas.Password != "smb-secret" || nas.Username != "nasuser" || len(st.Servers) != 1 {
+			t.Errorf("servers: %+v", st.Servers)
+		}
+		if h := historyPaths(st); !h[`D:\from-cloud.mkv`] || len(st.FavoriteIDs) != 1 {
+			t.Errorf("records: %v %v", h, st.FavoriteIDs)
+		}
+		if st.Settings.Theme != "dark" || st.Settings.SeekForwardSec != 30 || !st.Settings.AccountEnabled {
+			t.Errorf("settings: theme %q seek %d accounts %v", st.Settings.Theme, st.Settings.SeekForwardSec, st.Settings.AccountEnabled)
+		}
+		if ents, _ := os.ReadDir(filepath.Join(a.store.DataDir, "accounts")); len(ents) != 2 { // accounts.json + the one folder
+			t.Errorf("account folders: %d", len(ents))
+		}
+	})
+	if files := accountFiles(t, dav); len(files) != 1 {
+		t.Errorf("cloud files after signing in: %v", files)
+	}
+}
+
+// 登录云端账户 with data here: nothing changes until the page has asked;
+// 合并到这个账户 joins the cloud account (both sides end with both
+// records), 添加为新账户 adds it beside the local one. A changed setting
+// counts as data too.
+func TestSignInWithLocalDataAsks(t *testing.T) {
+	dav, port := testDav(t)
+	pcA := aliceInCloud(t, port, "")
+
+	pcL := newFreshPC(t)
+	_ = pcL.a.store.Update(func(s *store.State) {
+		s.History = []store.HistoryEntry{{MediaID: "l", Title: "L", Path: `D:\from-local.mkv`, ServerID: "local", PlayedAt: 2000}}
+	})
+	pcL.run(func(a *AppAPI) {
+		home := a.store.ActiveAccountID()
+		id := remoteIDOf(t, a, port, "Alice")
+		res, err := a.AccountSignIn(davLoc(port), id, "", "")
+		if err != nil || !res.Ask {
+			t.Fatalf("with local data: ask %v, %v", res.Ask, err)
+		}
+		if p, _ := a.activeProfile(); p.SyncID != "" || p.SyncEnabled || len(a.store.Snapshot().Profiles) != 1 {
+			t.Fatalf("asking changed the account: %+v", p)
+		}
+		res, err = a.AccountSignIn(davLoc(port), id, "", cloudMerge)
+		if err != nil || res.Ask {
+			t.Fatalf("merge: %v", err)
+		}
+		p, _ := a.activeProfile()
+		if len(res.Profiles) != 1 || p.ID != home || p.SyncID != id || p.Name != "Alice" || p.SyncError != "" {
+			t.Errorf("merged account: %+v", res.Profiles)
+		}
+		if h := historyPaths(a.store.Snapshot()); !h[`D:\from-cloud.mkv`] || !h[`D:\from-local.mkv`] {
+			t.Errorf("local after merging: %v", h)
+		}
+	})
+	pcA.sync(t)
+	if h := historyPaths(pcA.a.store.Snapshot()); !h[`D:\from-local.mkv`] {
+		t.Errorf("cloud side after merging: %v", h)
+	}
+
+	pcN := newFreshPC(t)
+	_ = pcN.a.store.Update(func(s *store.State) { s.Settings.SeekForwardSec = 15 })
+	pcN.run(func(a *AppAPI) {
+		home := a.store.ActiveAccountID()
+		id := remoteIDOf(t, a, port, "Alice")
+		if res, err := a.AccountSignIn(davLoc(port), id, "", ""); err != nil || !res.Ask {
+			t.Fatalf("a changed setting didn't ask: %v %v", res.Ask, err)
+		}
+		res, err := a.AccountSignIn(davLoc(port), id, "", cloudNew)
+		if err != nil || res.Ask {
+			t.Fatalf("new: %v", err)
+		}
+		if len(res.Profiles) != 2 || res.ActiveProfileID == home || !historyPaths(a.store.Snapshot())[`D:\from-cloud.mkv`] {
+			t.Errorf("added as a new account: %s %+v", res.ActiveProfileID, res.Profiles)
+		}
+		st, _ := a.AccountSwitch(home)
+		if len(st.History) != 0 || st.Settings.SeekForwardSec != 15 {
+			t.Errorf("the local account changed: %+v %d", st.History, st.Settings.SeekForwardSec)
+		}
+	})
+	if files := accountFiles(t, dav); len(files) != 1 {
+		t.Errorf("cloud files: %v", files)
 	}
 }

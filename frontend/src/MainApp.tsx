@@ -27,6 +27,7 @@ import { MediaInfoSheet, SpeedTestSheet } from './components/ToolSheets';
 import { MatchSheet } from './components/MatchSheet';
 import { TicketHost } from './components/ticket/TicketSheet';
 import { AgentHost } from './components/AgentHost';
+import { OnboardingHost } from './components/Onboarding';
 import { t, useT } from './i18n';
 import type { HomeStyle, MountServer } from './types/app';
 
@@ -407,6 +408,7 @@ const Shell: React.FC = () => {
       <AgentHost />
       <NativeMenuGuard />
       <AddShortcutModal open={addShortcutOpen} onClose={() => setAddShortcutOpen(false)} />
+      <OnboardingHost />
       <DropGuide />
       <TooltipLayer />
       <Toast message={toast} />
