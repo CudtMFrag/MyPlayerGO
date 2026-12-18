@@ -39,11 +39,11 @@ MyPlayerGO 通过 GitHub Releases 分发和自动更新。每个版本只需上�
 - `MyPlayerGO-Setup-<版本>.exe`：安装包，同时也是自动更新下载的文件
 - `MyPlayerGO-Setup-<版本>.exe.sha256`：校验值（GitHub 也会为附件生成 SHA-256，两者都会被读取）
 
-已安装的 MyPlayerGO 会自动检查 `https://api.github.com/repos/WhiteBr1ck/MyPlayerGO/releases/latest`（设置 › 关于 › 自动检查更新，默认打开）：按「检查频率」每天、每 3 天（默认）或每周一次。上次检查的时间记在 `%LOCALAPPDATA%\MyPlayerGO\updates\last-check.json`，重启后不会重新计时；从没检查过时在启动约 20 秒后检查，检查失败一小时后重试。关闭自动检查时也不会自动下载，「检查更新」按钮始终可用。发现新版本后会在后台下载（支持断点续传），校验 SHA-256，然后显示「重启并更新」。点击后应用退出，显示一个进度条，安装包静默安装到原目录（无需管理员权限），然后自动启动新版本。用户不点击的话，退出应用时也会静默安装，下次打开就是新版本。
+已安装的 MyPlayerGO 会自动检查 `https://api.github.com/repos/WhiteBr1ck/MyPlayerGO/releases/latest`（设置 › 关于 › 自动检查更新，默认打开）：按「检查频率」每天、每 3 天（默认）或每周一次。上次检查的时间记在 `%LOCALAPPDATA%\MyPlayerGO\updates\last-check.json`，重启后不会重新计时；从没检查过时在启动约 20 秒后检查，检查失败一小时后重试。关闭自动检查时也不会自动下载。自动检查发现新版本后会在后台下载（「自动下载更新」，支持断点续传），校验 SHA-256，然后显示「重启并更新」。「检查更新」按钮始终可用，但只提示：发现新版本时弹出版本号和更新内容，用户点「下载并安装」才下载，下载校验完成后直接重启安装。安装时应用退出，显示一个进度条，安装包静默安装到原目录（无需管理员权限），然后自动启动新版本。用户不点击的话，退出应用时也会静默安装，下次打开就是新版本。
 
 ## 版本号
 
-版本号只写在仓库根目录的 `VERSION` 文件里，格式为 `x.y.z`（预发布版本可写 `x.y.z-beta.1`）。构建时通过 `-ldflags -X .../internal/buildinfo.Version` 写入程序，安装包的文件名和版本信息也从这里读取。不带版本号直接 `go build` 得到的是开发版本（显示为“开发版本”），不会自动检查更新。
+版本号只写在仓库根目录的 `VERSION` 文件里，格式为 `x.y.z`（预发布版本可写 `x.y.z-beta.1`）。对外一律写成 `v0.0.1` 这种形式：Release 标题、标签、更新说明和应用里显示的版本都带 `v`；只有 `VERSION` 文件和安装包文件名不带。构建时通过 `-ldflags -X .../internal/buildinfo.Version` 写入程序，安装包的文件名和版本信息也从这里读取。不带版本号直接 `go build` 得到的是开发版本（显示为“开发版本”），不会自动检查更新。
 
 ## 构建
 
@@ -70,13 +70,39 @@ Set-Content -NoNewline VERSION 0.2.0
 
 ```powershell
 $v = (Get-Content -Raw VERSION).Trim()
-gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "MyPlayerGO $v" --notes-file notes.md "dist/MyPlayerGO-Setup-$v.exe" "dist/MyPlayerGO-Setup-$v.exe.sha256"
+gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "v$v" --notes-file notes.md "dist/MyPlayerGO-Setup-$v.exe" "dist/MyPlayerGO-Setup-$v.exe.sha256"
 ```
 
 - 标签必须是 `v` 加上 `VERSION` 里的版本号，附件名里的版本号必须与标签一致，否则客户端不会把它当作这个版本的安装包。
-- `notes.md` 是更新说明（Markdown），会显示在应用的「更新内容」里。
+- `notes.md` 是更新说明（Markdown），会显示在应用的「更新内容」里。写法见下面的「更新说明」。
 - 不要勾选 pre-release：`releases/latest` 只返回正式版本。草稿版本也不会被检查到。
 - 已发布版本的附件不要替换。需要修正就发布一个新的版本号。
+
+### 更新说明
+
+简洁、中英双语。先写一两句概括，再按「新功能 / 改进 / 修复」（英文 Features / Improvements / Bug Fixes）分组，每条以加粗的模块名开头，一句话说清楚。两种语言各写一份，用注释标记，应用只显示界面语言那一份（GitHub 上两份都显示，注释不可见）：
+
+```markdown
+<!-- lang:zh -->
+首次启动有了引导。
+
+## 新功能
+- **引导** 首次启动时一步步设置外观、账户和媒体服务器
+
+## 修复
+- **账户** 关闭账户窗口时不再闪出云同步窗口
+
+---
+
+<!-- lang:en -->
+A first-launch guide.
+
+## Features
+- **onboarding** A short guide sets up appearance, accounts and media servers on first launch
+
+## Bug Fixes
+- **accounts** Closing the account sheet no longer flashes the cloud sync sheet
+```
 
 ## 扩展插件
 
@@ -88,6 +114,8 @@ gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "MyPl
 | 画面增强 | `ext-enhance` | `enhance-<版本>.zip` | Anime4K 着色器和 LICENSE.txt；装上后 Anime4K、SDR 转 HDR、HDR 转 SDR 调整、RTX 才可用 | `anime4k` | 画质 |
 | HDR 分析 | `ext-hdr-falsecolor` | `hdr-analysis-<版本>.zip` | 由 `internal/shaders` 生成的 `hdr-analysis.glsl`、ABI 标记 `hdr-analysis.json` 和 LICENSE.txt | `hdr-analysis` | 专业 |
 | OLED 暗室 HDR 映射预设 | `ext-oled-preset` | `oled-preset-<版本>.zip` | `preset.json`（源文件在 `build/extensions/oled-preset/`） | `oled-preset` | 画质 |
+
+扩展的版本号是两位：`1.0`、`1.1`、`2.0`，从 `1.0` 开始，界面上显示为 `v1.0`。用旧的三位编号装过的扩展算作 `1.0`。
 
 HDR 分析的着色器和应用代码互相依赖：`internal/shaders/hdr_analysis.go` 里的 `HDRAnalysisABI` 是两边约定的版本号，打包时写进 `hdr-analysis.json` 和清单的 `abi` 字段。应用只加载 ABI 和自己一致的着色器；不一致时显示「需要更新」，并且只接受清单里 ABI 一致的版本。改了着色器的参数或应用依赖的行为就把 `HDRAnalysisABI` 加一，重新打包 HDR 分析（`-Only ext-hdr-falsecolor`，配合 `-SetVersion` 换版本号），和新版应用一起发布。
 
@@ -108,26 +136,26 @@ HDR 分析的着色器和应用代码互相依赖：`internal/shaders/hdr_analys
 生成 `dist\extensions\extensions.json` 和各个 zip。蓝光菜单默认取自 `dist\MyPlayerGO-Portable\data\extensions\bdj`，没有时取旧的 `runtime\bdj`（也可以 `-BdjSource <文件夹>`，文件夹里要有 `libbluray-j2se-*.jar` 和 `jre\`）；画面增强的 Anime4K 着色器取自便携版已下载的副本，没有时从官方 Release 下载并校验；HDR 分析的着色器由 extpack 当场生成；OLED 预设取自 `build/extensions/oled-preset/preset.json`（`-PresetSource` 可换目录）。在便携版里卸载蓝光菜单会删掉这些文件，所以先构建一次，把 zip 留好。
 
 - `-Only ext-bdj-menu`：只重新打包某个扩展，其他条目保留清单里原来的内容
-- `-SetVersion ext-bdj-menu=1.5.2`：以新版本号发布（换了 JRE 或 jar 时），不需要发布新版应用
-- `-MinApp 0.1.0`：需要更新版本的应用才能使用时填写
+- `-SetVersion ext-bdj-menu=1.1`：以新版本号发布（换了 JRE 或 jar 时），不需要发布新版应用
+- `-MinApp 0.0.4`：需要更新版本的应用才能使用时填写
 
 ### 发布扩展
 
 第一次（创建 Release，pre-release，不会成为 latest）：
 
 ```powershell
-gh release create extensions --repo WhiteBr1ck/MyPlayerGO --target main --prerelease --title "MyPlayerGO 扩展" --notes "MyPlayerGO 的扩展插件，由应用内的 设置 › 扩展插件 下载。" dist/extensions/extensions.json dist/extensions/bdj-menu-1.5.1.zip dist/extensions/enhance-1.0.0.zip dist/extensions/hdr-analysis-3.2.0.zip dist/extensions/oled-preset-1.0.0.zip
+gh release create extensions --repo WhiteBr1ck/MyPlayerGO --target main --prerelease --title "MyPlayerGO 扩展" --notes "MyPlayerGO 的扩展插件，由应用内的 设置 › 扩展插件 下载。" dist/extensions/extensions.json dist/extensions/bdj-menu-1.0.zip dist/extensions/enhance-1.0.zip dist/extensions/hdr-analysis-1.0.zip dist/extensions/oled-preset-1.0.zip
 ```
 
 之后更新某个扩展：先上传新的 zip（文件名带新版本号），最后覆盖清单：
 
 ```powershell
-gh release upload extensions --repo WhiteBr1ck/MyPlayerGO dist/extensions/bdj-menu-1.5.2.zip
+gh release upload extensions --repo WhiteBr1ck/MyPlayerGO dist/extensions/bdj-menu-1.1.zip
 gh release upload extensions --repo WhiteBr1ck/MyPlayerGO --clobber dist/extensions/extensions.json
 ```
 
 - 顺序很重要：清单最后上传，客户端看到新清单时 zip 已经在了。
-- 旧版本的 zip 可以过几天再删（`gh release delete-asset extensions bdj-menu-1.5.1.zip --repo WhiteBr1ck/MyPlayerGO`）。
+- 旧版本的 zip 可以过几天再删（`gh release delete-asset extensions bdj-menu-1.0.zip --repo WhiteBr1ck/MyPlayerGO`）。
 - 不要把这个 Release 改成正式版或设为 latest。
 
 ### 测试扩展下载

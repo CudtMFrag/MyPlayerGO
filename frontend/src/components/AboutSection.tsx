@@ -2,14 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppStore';
 import { errorMessage, isMyGoDesktop, onDesktopEvent } from '../lib/bridge';
 import { formatBytes } from '../lib/servers';
-import { appApi, mpvVersionLabel, plainNotes, previewAppInfo, REPO_URL, useUpdateState, type AppInfo, type DataDirProgress, type UpdateState } from '../lib/appUpdate';
+import { appApi, mpvVersionLabel, noteBlocks, previewAppInfo, REPO_URL, useUpdateState, vLabel, type AppInfo, type DataDirProgress, type UpdateState } from '../lib/appUpdate';
 import { Button, SettingGroup, SettingRow, Switch } from './ui/Primitives';
 import { Icon, type IconName } from './icons/Icon';
 import { Sheet } from './ui/Overlay';
 import { Select } from './ui/Select';
 import { BrandMark } from './Sidebar';
 import { openOnboarding } from './Onboarding';
-import { useT } from '../i18n';
+import { useLocale, useT } from '../i18n';
 
 /** A settings row whose description can hold more than text (a path, a progress bar). */
 const Row: React.FC<{ icon: IconName; label: string; desc?: React.ReactNode; searchDesc?: string; control?: React.ReactNode; last?: boolean }> = ({ icon, label, desc, searchDesc, control, last }) => (
@@ -49,14 +49,25 @@ const UpdateRow: React.FC<{ st: UpdateState | null; info: AppInfo | null; onNote
       .catch((e) => showToast(errorMessage(e)));
   };
   const phase = st?.phase ?? 'idle';
-  const v = st?.version ?? '';
+  const v = vLabel(st?.version);
+  // 检查更新 only reports: a newer version opens its notes, with 下载并安装.
+  const check = () => {
+    if (!desktop) return;
+    void appApi
+      .updateCheck()
+      .then((s) => {
+        setSt(s);
+        if (s.phase === 'available' || s.phase === 'ready') onNotes();
+      })
+      .catch((e) => showToast(errorMessage(e)));
+  };
   const notesBtn = st?.notes ? (
     <Button size="sm" variant="ghost" onClick={onNotes}>
       {tr('settings.about.notes')}
     </Button>
   ) : null;
   const checkBtn = (
-    <Button size="sm" loading={phase === 'checking'} disabled={phase === 'checking'} onClick={run(appApi.updateCheck)}>
+    <Button size="sm" loading={phase === 'checking'} disabled={phase === 'checking'} onClick={check}>
       {tr('settings.about.checkUpdateLabel')}
     </Button>
   );
@@ -79,8 +90,8 @@ const UpdateRow: React.FC<{ st: UpdateState | null; info: AppInfo | null; onNote
         <>
           {notesBtn}
           {st?.installable ? (
-            <Button size="sm" variant="primary" onClick={run(appApi.updateDownload)}>
-              {tr('settings.about.download')}
+            <Button size="sm" variant="primary" onClick={run(appApi.updateInstall)}>
+              {tr('settings.about.downloadInstall')}
             </Button>
           ) : (
             <Button size="sm" variant="primary" glyph="arrow-up-right" onClick={run(() => appApi.openExternal(st?.pageUrl || REPO_URL + '/releases/latest'))}>
@@ -99,6 +110,7 @@ const UpdateRow: React.FC<{ st: UpdateState | null; info: AppInfo | null; onNote
           <Bar value={frac} running />
           <div className="t-xs t-num mt-1.5" style={{ color: 'var(--ink-3)' }}>
             {tr('settings.about.progress', { done: formatBytes(st?.bytes || 0), total: formatBytes(st?.total || 0), speed: formatBytes(st?.speed || 0) })}
+            {st?.installAfter ? tr('settings.about.installAfter') : ''}
           </div>
         </>
       );
@@ -130,7 +142,7 @@ const UpdateRow: React.FC<{ st: UpdateState | null; info: AppInfo | null; onNote
       );
       break;
   }
-  return <Row icon="download" label={label} searchDesc={info ? tr('settings.about.version', { version: info.version }) : undefined} desc={desc} control={control} />;
+  return <Row icon="download" label={label} searchDesc={info ? tr('settings.about.version', { version: vLabel(info.version) }) : undefined} desc={desc} control={control} />;
 };
 
 type MoveAsk = { kind: 'move' | 'import'; path: string; folder: string };
@@ -138,6 +150,7 @@ type MoveAsk = { kind: 'move' | 'import'; path: string; folder: string };
 export const AboutSection: React.FC = () => {
   const tr = useT();
   const { showToast, settings, updateSettings } = useApp();
+  const locale = useLocale();
   const desktop = isMyGoDesktop();
   const autoCheck = !settings.updateCheckOff;
   const checkDays = ([1, 3, 7].includes(settings.updateCheckDays) ? String(settings.updateCheckDays) : '3') as '1' | '3' | '7';
@@ -160,7 +173,7 @@ export const AboutSection: React.FC = () => {
     return onDesktopEvent<DataDirProgress>('myplayergo:datadir', setProg);
   }, [desktop]);
 
-  const version = info ? (/^\d/.test(info.version) ? tr('settings.about.version', { version: info.version }) : tr('settings.about.devVersion')) : '';
+  const version = info ? (/^\d/.test(info.version) ? tr('settings.about.version', { version: vLabel(info.version) }) : tr('settings.about.devVersion')) : '';
   const open = (url: string) => () => desktop && void appApi.openExternal(url).catch((e) => showToast(errorMessage(e)));
 
   const pick = async (kind: 'move' | 'import') => {
@@ -186,6 +199,15 @@ export const AboutSection: React.FC = () => {
   };
   const busy = prog?.phase === 'copying' || prog?.phase === 'restarting';
   const a = shownAsk.current;
+  const notes = noteBlocks(st?.notes || '', locale === 'zh-CN' ? 'zh' : 'en');
+  // The notes sheet's buttons: close it, then act.
+  const notesAction = (fn: () => Promise<UpdateState | void>) => () => {
+    setNotesOpen(false);
+    if (!desktop) return;
+    void fn()
+      .then((s) => s && setSt(s))
+      .catch((e) => showToast(errorMessage(e)));
+  };
 
   return (
     <>
@@ -329,9 +351,64 @@ export const AboutSection: React.FC = () => {
         )}
       </SettingGroup>
 
-      <Sheet open={notesOpen} onClose={() => setNotesOpen(false)} width={520} title={tr('settings.about.notesTitle', { version: st?.version || '' })}>
-        <div className="t-base max-h-[50vh] overflow-y-auto whitespace-pre-wrap" style={{ color: 'var(--ink-1)', userSelect: 'text' }}>
-          {plainNotes(st?.notes || '')}
+      <Sheet
+        open={notesOpen}
+        onClose={() => setNotesOpen(false)}
+        width={520}
+        title={st?.phase === 'available' || st?.phase === 'ready' ? tr('settings.about.foundTitle', { version: vLabel(st?.version) }) : tr('settings.about.notesTitle', { version: vLabel(st?.version) })}
+        subtitle={st?.version ? tr('settings.about.foundFrom', { current: vLabel(st.current), version: vLabel(st.version) }) : undefined}
+        footer={
+          <>
+            <span className="flex-1" />
+            <Button onClick={() => setNotesOpen(false)}>{st?.phase === 'available' || st?.phase === 'ready' ? tr('settings.about.later') : tr('common.close')}</Button>
+            {st?.phase === 'available' &&
+              (st.installable ? (
+                <Button variant="primary" onClick={notesAction(appApi.updateInstall)}>
+                  {tr('settings.about.downloadInstall')}
+                </Button>
+              ) : (
+                <Button variant="primary" glyph="arrow-up-right" onClick={notesAction(() => appApi.openExternal(st.pageUrl || REPO_URL + '/releases/latest'))}>
+                  {tr('settings.about.goDownload')}
+                </Button>
+              ))}
+            {st?.phase === 'ready' && (
+              <Button variant="primary" onClick={notesAction(appApi.updateApply)}>
+                {tr('settings.about.restartUpdate')}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <div className="max-h-[50vh] overflow-y-auto pr-1" style={{ userSelect: 'text' }}>
+          {notes.length === 0 ? (
+            <div className="t-sm" style={{ color: 'var(--ink-3)' }}>
+              {tr('settings.about.noNotes')}
+            </div>
+          ) : (
+            notes.map((b, i) =>
+              b.kind === 'h' ? (
+                <div key={i} className="t-sm mb-1.5 mt-4 font-semibold first:mt-0" style={{ color: 'var(--ink-1)' }}>
+                  {b.text}
+                </div>
+              ) : b.kind === 'li' ? (
+                <div key={i} className="t-sm flex gap-2 py-0.5" style={{ color: 'var(--ink-2)' }}>
+                  <span aria-hidden style={{ color: 'var(--ink-3)' }}>•</span>
+                  <span className="min-w-0">
+                    {b.tag && (
+                      <span className="mr-1.5 font-semibold" style={{ color: 'var(--ink-1)' }}>
+                        {b.tag}
+                      </span>
+                    )}
+                    {b.text}
+                  </span>
+                </div>
+              ) : (
+                <div key={i} className="t-sm mb-2" style={{ color: 'var(--ink-2)' }}>
+                  {b.text}
+                </div>
+              ),
+            )
+          )}
         </div>
       </Sheet>
 

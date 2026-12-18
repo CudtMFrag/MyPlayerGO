@@ -645,7 +645,7 @@ func extDownloadSource(ctx context.Context, id string, base extSource) (extSourc
 	m, err := extCatalog(ctx, false)
 	if e := m.Find(id); e != nil {
 		if !appSatisfies(e.MinApp) {
-			return base, errors.New(i18n.T("ext.err.needApp", e.MinApp))
+			return base, errors.New(i18n.T("ext.err.needApp", "v"+strings.TrimPrefix(e.MinApp, "v")))
 		}
 		if !extCompatible(*e) {
 			return base, errors.New(i18n.T("ext.err.incompatible"))

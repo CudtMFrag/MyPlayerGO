@@ -30,7 +30,7 @@
 AppId={{C5EE5FB5-84B8-496B-96C0-D44F0DBD5F26}
 AppName=MyPlayerGO
 AppVersion={#AppVersion}
-AppVerName=MyPlayerGO {#AppVersion}
+AppVerName=MyPlayerGO v{#AppVersion}
 AppPublisher=WhiteBr1ck
 AppPublisherURL=https://github.com/WhiteBr1ck/MyPlayerGO
 AppSupportURL=https://github.com/WhiteBr1ck/MyPlayerGO/issues

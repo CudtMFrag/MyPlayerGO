@@ -26,10 +26,12 @@ import (
 // release builds only) every 检查频率 days (1, 3 by default, or 7; the last
 // check's time is kept in the update folder, so the rhythm survives
 // restarts; a first check waits for the start-up delay). 检查更新 works in
-// any build and whatever the settings. An installed build downloads the
-// installer of a newer version in the background (自动下载更新, on by
-// default, only with the automatic checks), resuming after a quit or a
-// broken connection, and checks its SHA-256. 重启并更新 hands it to the helper
+// any build and whatever the settings, and only reports what it found: the
+// user picks 下载并安装, which downloads the installer and installs it as
+// soon as it is verified. An automatic check downloads it in the background
+// instead (自动下载更新, on by default, only with the automatic checks).
+// Downloads resume after a quit or a broken connection, and the installer's
+// SHA-256 is checked. 重启并更新 (or 下载并安装) hands it to the helper
 // (update.StartApply), which installs it silently once the app has quit and
 // starts it again; a ready update the user did not apply is installed the
 // same way, without the restart, when the app quits.
@@ -54,6 +56,9 @@ type UpdateState struct {
 	Installable  bool  `json:"installable"`
 	AutoDownload bool  `json:"autoDownload"`
 	CheckedAt    int64 `json:"checkedAt"`
+	// InstallAfter: the download was asked for by 下载并安装, so the app
+	// restarts into the new version once it is verified.
+	InstallAfter bool `json:"installAfter,omitempty"`
 }
 
 // UpdateEvent carries every change of the update state to the pages.
@@ -248,6 +253,12 @@ func (u *updater) restore() {
 	}
 }
 
+func (u *updater) snapshot() UpdateState {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.st
+}
+
 func (u *updater) set(fn func(st *UpdateState)) UpdateState {
 	u.mu.Lock()
 	fn(&u.st)
@@ -279,7 +290,7 @@ func StartUpdater(a *AppAPI) {
 		time.Sleep(20 * time.Second)
 		for {
 			if u.due(time.Now()) {
-				u.check()
+				u.check(false)
 			}
 			time.Sleep(10 * time.Minute)
 		}
@@ -297,8 +308,9 @@ func (a *AppAPI) updatePrefsChanged(prev, next store.SoftwareSettings) {
 	a.updater().prefsChanged()
 }
 
-// check asks the feed for a newer version and, when allowed, downloads it.
-func (u *updater) check() UpdateState {
+// check asks the feed for a newer version. An automatic check downloads it
+// when 自动下载更新 allows; a manual one (检查更新) only reports it.
+func (u *updater) check(manual bool) UpdateState {
 	u.mu.Lock()
 	switch u.st.Phase {
 	case "downloading", "ready", "applying":
@@ -347,7 +359,7 @@ func (u *updater) check() UpdateState {
 		if rel.Asset != nil {
 			u.st.Total = rel.Asset.Size
 		}
-		start = u.st.Installable && u.st.AutoDownload
+		start = !manual && u.st.Installable && u.st.AutoDownload
 	}
 	st = u.st
 	u.mu.Unlock()
@@ -391,8 +403,9 @@ func (u *updater) download() UpdateState {
 		}
 		u.mu.Lock()
 		u.downloading = false
+		install := false
 		if err != nil {
-			u.st.Phase, u.st.Speed = "failed", 0
+			u.st.Phase, u.st.Speed, u.st.InstallAfter = "failed", 0, false
 			u.st.Error = i18n.T("svc.update.downloadFailed")
 			if errors.Is(err, update.ErrChecksum) {
 				u.st.Error = i18n.T("svc.update.checksumFailed")
@@ -407,10 +420,14 @@ func (u *updater) download() UpdateState {
 			_ = os.WriteFile(filepath.Join(u.dir, "ready.json"), raw, 0o644)
 			u.ready = &rf
 			u.st.Phase, u.st.Speed, u.st.Bytes = "ready", 0, rf.Size
+			install = u.st.InstallAfter
 		}
 		st := u.st
 		u.mu.Unlock()
 		UpdateEvent.Broadcast(st)
+		if install {
+			_ = u.apply()
+		}
 	}()
 	return st
 }
@@ -423,23 +440,32 @@ func (u *updater) apply() error {
 		u.mu.Unlock()
 		return errors.New(i18n.T("svc.update.notReady"))
 	}
-	u.st.Phase = "applying"
+	u.st.Phase, u.st.InstallAfter = "applying", false
 	st := u.st
 	u.mu.Unlock()
 	UpdateEvent.Broadcast(st)
-	if err := update.StartApply(rf.File, rf.SHA256, rf.Version, true, i18n.T("svc.update.installing", rf.Version)); err != nil {
+	if err := startApply(rf.File, rf.SHA256, rf.Version, true, i18n.T("svc.update.installing", "v"+rf.Version)); err != nil {
 		u.set(func(st *UpdateState) { st.Phase, st.Error = "failed", i18n.T("svc.update.installFailed") })
 		return err
 	}
 	noApplyOnQuit.Store(true)
 	go func() {
 		time.Sleep(150 * time.Millisecond)
-		MarkQuitting()
-		u.api.mpv.Stop()
-		mygo.App.Quit()
+		quitForUpdate(u.api)
 	}()
 	return nil
 }
+
+// startApply and quitForUpdate hand the installer to the helper and quit
+// (tests replace them).
+var (
+	startApply    = update.StartApply
+	quitForUpdate = func(a *AppAPI) {
+		MarkQuitting()
+		a.mpv.Stop()
+		mygo.App.Quit()
+	}
+)
 
 // applyOnQuit installs a ready update while the app quits, without
 // starting it again: the next launch is the new version.
@@ -465,8 +491,9 @@ func (a *AppAPI) UpdateGet() UpdateState {
 	return u.st
 }
 
-// UpdateCheck checks for a newer version now (检查更新).
-func (a *AppAPI) UpdateCheck() UpdateState { return a.updater().check() }
+// UpdateCheck checks for a newer version now (检查更新): it only reports
+// it, nothing is downloaded.
+func (a *AppAPI) UpdateCheck() UpdateState { return a.updater().check(true) }
 
 // UpdateDownload downloads the newer version (自动下载更新 off, or a retry).
 func (a *AppAPI) UpdateDownload() UpdateState {
@@ -475,9 +502,39 @@ func (a *AppAPI) UpdateDownload() UpdateState {
 	phase := u.st.Phase
 	u.mu.Unlock()
 	if phase == "failed" && u.rel == nil {
-		return u.check()
+		return u.check(true)
 	}
 	return u.download()
+}
+
+// UpdateInstall is 下载并安装: it downloads the newer version found by a
+// check (or takes the one already downloaded), then quits, installs it and
+// starts the new version.
+func (a *AppAPI) UpdateInstall() (UpdateState, error) { return a.updater().install() }
+
+func (u *updater) install() (UpdateState, error) {
+	u.mu.Lock()
+	phase, rel, ok := u.st.Phase, u.rel, u.st.Installable
+	if phase == "ready" {
+		u.mu.Unlock()
+		err := u.apply()
+		return u.snapshot(), err
+	}
+	if rel == nil || !ok {
+		st := u.st
+		u.mu.Unlock()
+		return st, errors.New(i18n.T("svc.update.notReady"))
+	}
+	u.st.InstallAfter = true
+	downloading := u.downloading
+	st := u.st
+	u.mu.Unlock()
+	if downloading {
+		// A background download is under way: it installs when it is done.
+		UpdateEvent.Broadcast(st)
+		return st, nil
+	}
+	return u.download(), nil
 }
 
 // UpdateApply quits, installs the downloaded version and starts it.

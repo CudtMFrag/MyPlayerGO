@@ -30,6 +30,8 @@ export interface UpdateState {
   installable: boolean;
   autoDownload: boolean;
   checkedAt: number;
+  /** The download was asked for by 下载并安装: the app restarts into the new version once it is verified. */
+  installAfter?: boolean;
 }
 
 /** A data move or import (myplayergo:datadir). */
@@ -52,6 +54,8 @@ export const appApi = {
   updateGet: () => call<UpdateState>('UpdateGet'),
   updateCheck: () => call<UpdateState>('UpdateCheck'),
   updateDownload: () => call<UpdateState>('UpdateDownload'),
+  /** 下载并安装: download the version a check found, then restart into it. */
+  updateInstall: () => call<UpdateState>('UpdateInstall'),
   updateApply: () => call<void>('UpdateApply'),
   dataDirOpen: () => call<void>('DataDirOpen'),
   /** Where data moved to folder would go (folder itself, or folder\MyPlayerGO when it isn't empty). */
@@ -70,7 +74,8 @@ function previewUpdate(): UpdateState {
     phase,
     current: '0.0.1',
     version: phase === 'latest' || phase === 'checking' || phase === 'unavailable' ? undefined : '0.0.2',
-    notes: '- 新增：安装版与自动更新\n- 改进：启动时不再闪白\n- 修复：若干播放问题',
+    notes:
+      '<!-- lang:zh -->\n首次启动有了引导。\n\n## 新功能\n- **引导** 首次启动时一步步完成外观、账户和媒体服务器的设置\n\n## 修复\n- **账户** 关闭账户窗口时不再闪出云同步窗口\n\n<!-- lang:en -->\nA first-launch guide.\n\n## Features\n- **onboarding** A short guide sets up appearance, accounts and media servers on first launch\n\n## Bug Fixes\n- **accounts** Closing the account sheet no longer flashes the cloud sync sheet',
     pageUrl: REPO_URL + '/releases',
     bytes: phase === 'downloading' ? 61_340_000 : 0,
     total: 152_800_000,
@@ -79,6 +84,7 @@ function previewUpdate(): UpdateState {
     installable: true,
     autoDownload: true,
     checkedAt: Date.now(),
+    installAfter: phase === 'downloading',
   };
 }
 
@@ -118,14 +124,50 @@ export function mpvVersionLabel(raw: string): string {
   return m ? `mpv ${m[1]}` : 'mpv';
 }
 
-/** Release notes in Markdown, as plain lines. */
-export function plainNotes(md: string): string {
-  return (md || '')
-    .replace(/\r\n/g, '\n')
-    .replace(/^#{1,6}\s*/gm, '')
-    .replace(/\*\*(.+?)\*\*/g, '$1')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/^\s*[-*]\s+/gm, '• ')
-    .trim();
+/** "0.0.3" → "v0.0.3": versions are written with a v everywhere. */
+export function vLabel(v?: string): string {
+  const s = (v || '').trim().replace(/^[vV]/, '');
+  return s ? `v${s}` : '';
+}
+
+/** A line of release notes: a heading, a paragraph, or a bullet with its optional bold tag ("**ui** Refreshed icons"). */
+export interface NoteBlock {
+  kind: 'h' | 'p' | 'li';
+  text: string;
+  tag?: string;
+}
+
+/**
+ * Release notes (Markdown) as blocks in the UI's language. A bilingual body
+ * marks its halves with <!-- lang:zh --> and <!-- lang:en --> (invisible on
+ * GitHub); without the marks the whole body is shown.
+ */
+export function noteBlocks(md: string, lang: 'zh' | 'en'): NoteBlock[] {
+  let body = (md || '').replace(/\r\n/g, '\n');
+  const parts = body.split(/<!--\s*lang:(zh|en)\s*-->/);
+  if (parts.length > 1) {
+    const half: Record<string, string> = {};
+    for (let i = 1; i < parts.length; i += 2) half[parts[i]] = (half[parts[i]] || '') + parts[i + 1];
+    body = half[lang] ?? half.zh ?? half.en ?? body;
+  }
+  body = body.replace(/<!--[\s\S]*?-->/g, '');
+  const inline = (x: string) => x.replace(/`([^`]+)`/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\*\*(.+?)\*\*/g, '$1').trim();
+  const out: NoteBlock[] = [];
+  for (const raw of body.split('\n')) {
+    const line = raw.trim();
+    if (!line || /^([-*_])\1{2,}$/.test(line)) continue;
+    const h = /^#{1,6}\s+(.*)$/.exec(line);
+    if (h) {
+      out.push({ kind: 'h', text: inline(h[1]) });
+      continue;
+    }
+    const li = /^[-*]\s+(.*)$/.exec(line);
+    if (li) {
+      const tagged = /^\*\*(.+?)\*\*\s+(.*)$/.exec(li[1]);
+      out.push(tagged ? { kind: 'li', tag: inline(tagged[1]), text: inline(tagged[2]) } : { kind: 'li', text: inline(li[1]) });
+      continue;
+    }
+    out.push({ kind: 'p', text: inline(line) });
+  }
+  return out;
 }

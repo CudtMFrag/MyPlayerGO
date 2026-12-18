@@ -1,13 +1,104 @@
 package service
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/buildinfo"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 )
+
+// 检查更新 only reports a newer version; an automatic check downloads it
+// (自动下载更新 on).
+func TestManualCheckOnlyReports(t *testing.T) {
+	payload := []byte("installer bytes")
+	sum := sha256.Sum256(payload)
+	var assetHits atomic.Int32
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	mux.HandleFunc("/latest", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"tag_name":"v9.0.0","body":"notes","html_url":"%s/page","assets":[{"name":"MyPlayerGO-Setup-9.0.0.exe","browser_download_url":"%s/setup.exe","size":%d,"digest":"sha256:%s"}]}`, srv.URL, srv.URL, len(payload), hex.EncodeToString(sum[:]))
+	})
+	mux.HandleFunc("/setup.exe", func(w http.ResponseWriter, _ *http.Request) {
+		assetHits.Add(1)
+		_, _ = w.Write(payload)
+	})
+	t.Setenv("MPG_UPDATE_FEED", srv.URL+"/latest")
+	oldVer := buildinfo.Version
+	buildinfo.Version = "0.0.3"
+	t.Cleanup(func() { buildinfo.Version = oldVer })
+
+	a := newTestAPI(t)
+	u := &updater{api: a, hc: srv.Client(), dir: t.TempDir(), canInstall: true}
+	u.st = UpdateState{Phase: "idle", Current: buildinfo.Version}
+	st := u.check(true)
+	if st.Phase != "available" || st.Version != "9.0.0" || !st.Installable || st.InstallAfter {
+		t.Fatalf("manual check: %+v", st)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if n := assetHits.Load(); n != 0 || u.phaseNow() != "available" {
+		t.Fatalf("manual check downloaded: %d hits, phase %s", n, u.phaseNow())
+	}
+
+	// 下载并安装: downloads, verifies, then hands the installer over and quits.
+	type applied struct {
+		file, version string
+		relaunch      bool
+	}
+	got := make(chan applied, 1)
+	quit := make(chan struct{}, 1)
+	oldStart, oldQuit := startApply, quitForUpdate
+	startApply = func(file, sha, version string, relaunch bool, _ string) error {
+		got <- applied{file, version, relaunch}
+		return nil
+	}
+	quitForUpdate = func(*AppAPI) { quit <- struct{}{} }
+	t.Cleanup(func() { startApply, quitForUpdate = oldStart, oldQuit; noApplyOnQuit.Store(false) })
+	if st, err := u.install(); err != nil || !st.InstallAfter || st.Phase != "downloading" {
+		t.Fatalf("install: %+v, %v", st, err)
+	}
+	select {
+	case ap := <-got:
+		if ap.version != "9.0.0" || !ap.relaunch || filepath.Base(ap.file) != "MyPlayerGO-Setup-9.0.0.exe" {
+			t.Fatalf("applied %+v", ap)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("not installed after the download: phase %s", u.phaseNow())
+	}
+	select {
+	case <-quit:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the app did not quit for the update")
+	}
+	if st := u.snapshot(); st.Phase != "applying" || st.InstallAfter {
+		t.Fatalf("after install: %+v", st)
+	}
+
+	// An automatic check with 自动下载更新 on downloads in the background.
+	u.ready, u.rel = nil, nil
+	assetHits.Store(0)
+	u.st.Phase = "idle"
+	u.check(false)
+	deadline := time.Now().Add(5 * time.Second)
+	for u.phaseNow() != "ready" && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if u.phaseNow() != "ready" || assetHits.Load() == 0 {
+		t.Fatalf("automatic check: phase %s, %d hits", u.phaseNow(), assetHits.Load())
+	}
+}
+
+// phaseNow is the phase, read under the lock.
+func (u *updater) phaseNow() string { return u.snapshot().Phase }
 
 func TestUpdateScheduleFollowsSettings(t *testing.T) {
 	a := newTestAPI(t)

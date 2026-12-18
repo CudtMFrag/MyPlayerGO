@@ -16,6 +16,7 @@ import { AccountSettings } from '../components/AccountSettings';
 import { findSettings, jumpToSetting, settingsQuery, SettingsFindResults, useCjkVersion, useHarvest, type FindEntry, type FindSection } from '../components/SettingsFind';
 import type { BDJStatus, EndAction, EnhanceFeatureKey, EnhanceFeatures, ExtensionCatalog, ExtensionCategory, ExtensionItem, ExtensionProgress, HomeStyle, ThemePreference } from '../types/app';
 import { AboutSection } from '../components/AboutSection';
+import { vLabel } from '../lib/appUpdate';
 import { AgentSettings } from '../components/AgentSettings';
 import { extDescLabel, extLabel, extSizeLabel, extTagLabel, LOCALE_OPTIONS, t, useT, type Locale, type MessageKey } from '../i18n';
 
@@ -1107,7 +1108,7 @@ const ExtensionList: React.FC<{ list: ExtensionItem[] }> = ({ list }) => {
             const o = offer(ext.id);
             const blocked = o && !o.compatible;
             return (
-              <ExtRow key={ext.id} ext={ext} last={idx === available.length - 1} sub={blocked ? tr('settings.lab.needApp', { version: o.minApp || '' }) : extDescLabel(ext.id) || extTagLabel(ext.tag)}>
+              <ExtRow key={ext.id} ext={ext} last={idx === available.length - 1} sub={blocked ? tr('settings.lab.needApp', { version: vLabel(o.minApp) }) : extDescLabel(ext.id) || extTagLabel(ext.tag)}>
                 <span className="t-xs t-num whitespace-nowrap" style={{ color: 'var(--ink-3)' }}>
                   {sizeOf(ext)}
                 </span>
@@ -1150,7 +1151,7 @@ const ExtensionList: React.FC<{ list: ExtensionItem[] }> = ({ list }) => {
                     variant="primary"
                     label={tr('settings.lab.update')}
                     disabled={stuck}
-                    tip={stuck ? tr('settings.lab.incompatible') : o ? tr('settings.lab.updateTitle', { version: o.version }) : undefined}
+                    tip={stuck ? tr('settings.lab.incompatible') : o ? tr('settings.lab.updateTitle', { version: vLabel(o.version) }) : undefined}
                     onClick={() => installExtension(ext.id)}
                   />
                 )}
