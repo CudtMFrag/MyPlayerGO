@@ -168,7 +168,9 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 	if root == "" {
 		return req, false, nil
 	}
-	req.DisplayPath = root
+	if !req.LocalCopy {
+		req.DisplayPath = root // a downloaded disc keeps its original address
+	}
 	discFS := vfs.LocalDiscFS{Root: root}
 	info, err := vfs.ReadDiscCached("local|"+root, discFS)
 	if err != nil {

@@ -16,7 +16,8 @@ import { AccountSettings } from '../components/AccountSettings';
 import { findSettings, jumpToSetting, settingsQuery, SettingsFindResults, useCjkVersion, useHarvest, type FindEntry, type FindSection } from '../components/SettingsFind';
 import type { BDJStatus, EndAction, EnhanceFeatureKey, EnhanceFeatures, ExtensionCatalog, ExtensionCategory, ExtensionItem, ExtensionProgress, HomeStyle, ThemePreference } from '../types/app';
 import { AboutSection } from '../components/AboutSection';
-import { vLabel } from '../lib/appUpdate';
+import { appApi, vLabel } from '../lib/appUpdate';
+import { downloadsApi, useDownloads } from '../lib/downloads';
 import { AgentSettings } from '../components/AgentSettings';
 import { extDescLabel, extLabel, extSizeLabel, extTagLabel, LOCALE_OPTIONS, t, useT, type Locale, type MessageKey } from '../i18n';
 
@@ -750,6 +751,84 @@ const ScreenshotSettings: React.FC = () => {
           />
         </>
       )}
+    </SettingGroup>
+  );
+};
+
+/** 下载: where downloads go, how many at once, a speed limit, pausing while
+ * something plays online, and deleting what was watched. */
+const DownloadSettings: React.FC = () => {
+  const tr = useT();
+  const { isDesktop, settings, updateSettings, showToast } = useApp();
+  const dl = useDownloads();
+  const dir = settings.downloadDir || dl.dir;
+  return (
+    <SettingGroup title={tr('downloads.settings.group')}>
+      <SettingRow
+        icon="folder"
+        label={tr('downloads.settings.dirLabel')}
+        description={dir || undefined}
+        mono
+        control={
+          <div className="flex items-center gap-2">
+            {settings.downloadDir && (
+              <Button size="sm" onClick={() => updateSettings({ downloadDir: '' })}>
+                {tr('common.restoreDefault')}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              onClick={async () => {
+                const d = isDesktop ? await appApi.pickFolder(tr('downloads.settings.pickTitle')).catch(() => '') : '';
+                if (d) updateSettings({ downloadDir: d });
+              }}
+            >
+              {tr('downloads.settings.change')}
+            </Button>
+            <Button size="sm" onClick={() => void downloadsApi.openDir().catch((e) => showToast(errorMessage(e)))}>
+              {tr('common.open')}
+            </Button>
+          </div>
+        }
+      />
+      <SettingRow
+        icon="layers"
+        label={tr('downloads.settings.concurrencyLabel')}
+        control={
+          <Select
+            ariaLabel={tr('downloads.settings.concurrencyLabel')}
+            width={160}
+            value={String(settings.downloadConcurrency || 2)}
+            options={[1, 2, 3].map((n) => ({ value: String(n), label: tr('downloads.settings.concurrencyN', { count: n }) }))}
+            onChange={(v) => updateSettings({ downloadConcurrency: Number(v) })}
+          />
+        }
+      />
+      <SettingRow
+        icon="gauge"
+        label={tr('downloads.settings.limitLabel')}
+        control={
+          <Select
+            ariaLabel={tr('downloads.settings.limitLabel')}
+            width={160}
+            value={String(settings.downloadLimitMBps || 0)}
+            options={[0, 2, 5, 10, 20].map((n) => ({ value: String(n), label: n ? tr('downloads.settings.limitN', { n }) : tr('downloads.settings.limitNone') }))}
+            onChange={(v) => updateSettings({ downloadLimitMBps: Number(v) })}
+          />
+        }
+      />
+      <SettingRow
+        icon="pause"
+        label={tr('downloads.settings.pauseWhilePlayingLabel')}
+        description={tr('downloads.settings.pauseWhilePlayingDesc')}
+        control={<Switch checked={!settings.downloadKeepWhilePlaying} onChange={(on) => updateSettings({ downloadKeepWhilePlaying: !on })} ariaLabel={tr('downloads.settings.pauseWhilePlayingLabel')} />}
+      />
+      <SettingRow
+        icon="trash"
+        label={tr('downloads.settings.deleteWatchedLabel')}
+        last
+        control={<Switch checked={settings.downloadDeleteWatched} onChange={(downloadDeleteWatched) => updateSettings({ downloadDeleteWatched })} ariaLabel={tr('downloads.settings.deleteWatchedLabel')} />}
+      />
     </SettingGroup>
   );
 };
@@ -1525,6 +1604,7 @@ export const SettingsView: React.FC = () => {
                 control={<Switch checked={settings.standaloneOnOpen} onChange={(standaloneOnOpen) => updateSettings({ standaloneOnOpen })} ariaLabel={tr('settings.general.standaloneAria')} />}
               />
             </SettingGroup>
+            <DownloadSettings />
             <ResetGroup scopes={['player', 'app', 'all']} onDone={onReset} />
           </>
         )}

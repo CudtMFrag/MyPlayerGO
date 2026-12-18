@@ -132,11 +132,11 @@ type LiveSnapshot struct {
 	// DiscHandoff: the menu's feature is being handed to direct playback
 	// (the pages say so while the disc reopens). DiscFromMenu: this direct
 	// playback came from the menu (its menu is a button away).
-	DiscHandoff  bool   `json:"discHandoff,omitempty"`
-	DiscFromMenu bool   `json:"discFromMenu,omitempty"`
+	DiscHandoff  bool `json:"discHandoff,omitempty"`
+	DiscFromMenu bool `json:"discFromMenu,omitempty"`
 	// DiscNotice says why a disc asked to open in its menu plays directly
 	// (the 蓝光菜单 extension is missing or off); the player shows it once.
-	DiscNotice string `json:"discNotice,omitempty"`
+	DiscNotice   string `json:"discNotice,omitempty"`
 	AnalysisMode string `json:"analysisMode"`
 	// AnalysisOverlays are HDR 分析's measuring overlays.
 	AnalysisOverlays AnalysisOverlays `json:"analysisOverlays"`
@@ -156,13 +156,13 @@ type LiveSnapshot struct {
 	// text file of our own conversion; text tracks inside the film can't.
 	SubStretchable bool `json:"subStretchable"`
 	// LogoURL is the title's logo, when the source has one.
-	LogoURL      string            `json:"logoUrl,omitempty"`
+	LogoURL string `json:"logoUrl,omitempty"`
 	// Audio: a music file (no picture; the pages show the turntable).
 	// Filled in by package service before the state reaches the pages.
-	Audio        bool              `json:"audio,omitempty"`
+	Audio bool `json:"audio,omitempty"`
 	// Live: an IPTV channel; ChannelID says which.
-	Live         bool              `json:"live,omitempty"`
-	ChannelID    string            `json:"channelId,omitempty"`
+	Live      bool   `json:"live,omitempty"`
+	ChannelID string `json:"channelId,omitempty"`
 	// AudioLevel is the output's RMS level in dBFS (-90..0) while playing,
 	// nil otherwise (see audiolevel.go).
 	AudioLevel   *float64          `json:"audioLevel,omitempty"`
@@ -190,6 +190,9 @@ type PlayRequest struct {
 	// DisplayPath is the stable address recorded in history (smb://…, a
 	// WebDAV URL) when Path is a gateway URL of this run.
 	DisplayPath string `json:"displayPath,omitempty"`
+	// LocalCopy: Path is the finished download of DisplayPath (set by
+	// service.PlayMedia).
+	LocalCopy bool `json:"-"`
 	// BlurayMenu opens a Blu-ray disc in full interactive menu mode (HDMV/BD-J).
 	BlurayMenu bool `json:"blurayMenu,omitempty"`
 	// ForceDirect overrides BlurayMenuEnabled and plays the main feature directly.
@@ -238,9 +241,9 @@ func liveFileOpts(req PlayRequest) []string {
 var liveNetOpts = []string{"curl-max-retries=10", "network-timeout=20"}
 
 type Controller struct {
-	mu           sync.Mutex
+	mu sync.Mutex
 	// muteNext: the next launch starts muted (an agent's play with muted).
-	muteNext atomic.Bool
+	muteNext     atomic.Bool
 	portableRoot string
 	mpvExe       string
 	mpvVersion   string
@@ -299,10 +302,10 @@ type Controller struct {
 	converted map[string]string
 	// ownText: the stretched embedded text track is drawn by the controller
 	// (ownLine: the line on screen), see drawOwnText.
-	ownText bool
-	ownLine string
-	convBusy  map[string]bool
-	convMu    sync.Mutex
+	ownText  bool
+	ownLine  string
+	convBusy map[string]bool
+	convMu   sync.Mutex
 	// hdr is the HDR look in use; vfClip the clip point sent to mpv (a
 	// format filter capping the film's peak); target* what mpv maps to.
 	hdr         store.HdrToneMappingSettings

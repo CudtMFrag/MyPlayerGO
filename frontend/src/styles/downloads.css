@@ -1,0 +1,67 @@
+/* ---------- 下载 (DownloadControls, DownloadsView) ---------- */
+
+/* A progress ring: a faint track, the bar in the accent (white on glass). */
+.dl-ring { display: block; flex-shrink: 0; pointer-events: none; overflow: visible; }
+.dl-ring-track { stroke: currentColor; opacity: 0.2; }
+.dl-ring-bar { stroke: var(--dl-ring, var(--ink-1)); transition: stroke-dashoffset 420ms var(--ease-out), stroke var(--dur-2) var(--ease-out); }
+.dl-ring[data-phase="paused"] .dl-ring-bar { stroke: currentColor; opacity: 0.55; }
+.dl-ring[data-phase="failed"] .dl-ring-bar { stroke: var(--err); }
+.dl-ring-spin { animation: dl-spin 1.1s linear infinite; }
+@keyframes dl-spin { to { transform: rotate(360deg); } }
+[data-motion="reduced"] .dl-ring-spin { animation: none; }
+
+.btn-round.detail-glass { --dl-ring: #fff; }
+.dl-btn[data-phase="done"],
+.dl-btn[data-phase="downloading"] { color: var(--ink-1); }
+.dl-btn[data-phase="failed"] { color: var(--err); }
+.btn-round.detail-glass.dl-btn[data-phase] { color: #fff; }
+.btn-round.detail-glass.dl-btn[data-phase="failed"] { color: #ff8a8a; }
+
+/* A card's corner mark, the size of its quality chips. */
+.dl-mark {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: #fff;
+  background: rgba(12, 13, 16, 0.58);
+  backdrop-filter: blur(10px);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.18);
+  --dl-ring: #fff;
+}
+[data-blur="off"] .dl-mark { background: rgba(12, 13, 16, 0.82); }
+/* Media-server cards: the mark sits beside the watched / unwatched corner. */
+.dl-corners { position: absolute; top: 8px; right: 8px; display: flex; align-items: center; gap: 4px; }
+.dl-corners > .ms-corner { position: static; }
+.dl-corners > .dl-mark { width: 22px; height: 22px; }
+
+/* The sidebar entry's ring, the size of a server's status dot with its halo. */
+.dl-nav-ring { --dl-ring: var(--accent-ink); }
+.dl-nav-ring .dl-ring-track { stroke: var(--line-strong); opacity: 1; }
+
+/* Rows of unfinished tasks. */
+.dl-row { transition: background-color var(--dur-2) var(--ease-out); }
+.dl-row:hover { background: var(--row-hover); }
+.dl-bar { position: relative; height: 4px; overflow: hidden; border-radius: 9999px; background: var(--ctl-base); }
+.dl-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); transition: width 420ms var(--ease-out); }
+.dl-bar[data-phase="paused"] > span,
+.dl-bar[data-phase="queued"] > span { background: var(--ink-4); }
+.dl-bar[data-phase="failed"] > span { background: var(--err); }
+.dl-bar[data-phase="downloading"]::after {
+  content: ''; position: absolute; inset: 0; width: 40%; pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.5) 50%, transparent 100%);
+  animation: scrape-sweep 1.8s var(--ease-out) infinite;
+}
+[data-theme="dark"] .dl-bar[data-phase="downloading"]::after { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent); }
+[data-motion="reduced"] .dl-bar::after { animation: none; display: none; }
+
+/* The confirm sheet's share of the free space. */
+.dl-space { height: 6px; overflow: hidden; border-radius: 9999px; background: var(--ctl-base); }
+.dl-space > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.dl-space[data-short] > span { background: var(--err); }
+
+/* A task's small poster: the placeholder's mark scaled to it. */
+.dl-thumb .poster-mark { transform: scale(0.5); }

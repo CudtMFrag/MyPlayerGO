@@ -463,6 +463,8 @@ func (a *AppAPI) onPlayerClosed(w *mygo.Window) {
 		a.saveProgress(true)
 		a.ticketOnPlayerClosed()
 		a.mpv.Stop()
+		// Stop doesn't report an exit: tell the downloads playback is over.
+		a.downloadsObserve(mpv.LiveSnapshot{})
 		a.closeThumbBar()
 		a.emitNowPlaying(mpv.LiveSnapshot{})
 		if host != nil {
@@ -642,6 +644,7 @@ func (a *AppAPI) onMpvState(s mpv.LiveSnapshot, fast bool) {
 	a.thumbFromState(s)
 	a.ticketObserve(s)
 	a.skipObserve(s) // 跳过片头/片尾 (skip.go)
+	a.downloadsObserve(s)
 
 	// Prepare the scrub preview once the file plays.
 	if !s.Loading && s.Duration > 0 && s.Path != "" && !s.Audio && !s.Live {
@@ -742,6 +745,8 @@ func (a *AppAPI) PlayMedia(req mpv.PlayRequest) (mpv.LiveSnapshot, error) {
 	if a.spawnPlayer(req) {
 		return a.mpv.Snapshot(), nil
 	}
+	// A finished download plays from this PC (downloads.go).
+	req, _ = a.localCopy(req)
 	resolved, err := a.resolvePlayable(req)
 	if err != nil {
 		return mpv.LiveSnapshot{}, err
@@ -782,6 +787,7 @@ func (a *AppAPI) StopMpv() {
 		return
 	}
 	a.mpv.Stop()
+	a.downloadsObserve(mpv.LiveSnapshot{})
 }
 
 // GetMpvSnapshot returns the live state, for a player page that just loaded.
@@ -1167,7 +1173,6 @@ func (a *AppAPI) MpvSetIslandBlur(b mpv.IslandBlur) error {
 // MpvSetAspect sets how the picture fills the window (fit, fill, stretch,
 // original, or a ratio such as "16:9").
 func (a *AppAPI) MpvSetAspect(mode string) error { return a.mpv.SetAspect(mode) }
-
 
 // PlayerPreviewEnabled reports whether the playing file gets scrub previews.
 func (a *AppAPI) PlayerPreviewEnabled() bool {

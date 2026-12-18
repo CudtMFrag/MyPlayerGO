@@ -49,6 +49,7 @@ func changedState() State {
 	s.FallbackFont = "SimHei"
 	s.ScrapeProviders, s.SearchExclude, s.CacheSizeMb, s.ScrapeAuto = []string{"bangumi"}, []string{"Extras"}, 2048, false
 	s.BlurayMenuEnabled = true
+	s.DownloadDir, s.DownloadConcurrency, s.DownloadDeleteWatched = `D:\dl`, 3, true
 	s.TmdbKey, s.FileAssociation, s.AccountEnabled, s.JavaHomePath, s.HiddenTips = "secret-key", true, true, `C:\jdk`, []string{"tip"}
 	st.DefaultSubtitleStyle.FontSize, st.DefaultSubtitleStyle.TextColor = 60, "#FFFFFF"
 	st.DefaultHdrMap.ToneMode, st.DefaultHdrMap.ClipPeak = "bright", 4000
@@ -120,6 +121,9 @@ func TestResetScopes(t *testing.T) {
 			s := st.Settings
 			if !reflect.DeepEqual(s.ScrapeProviders, DefaultScrapeProviders) || len(s.SearchExclude) != 0 || s.CacheSizeMb != 512 || !s.ScrapeAuto {
 				t.Errorf("library not reset: %+v", s)
+			}
+			if s.DownloadDir != "" || s.DownloadConcurrency != 0 || s.DownloadDeleteWatched {
+				t.Errorf("library: downloads not reset: %+v", s)
 			}
 		},
 		"lab": func(t *testing.T, st State) {

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -51,11 +52,15 @@ type AppAPI struct {
 	standaloneApp bool
 	// instance: this process is an extra player (multiple players allowed).
 	instance bool
-	player        *playerShell
+	player   *playerShell
 
 	lastNowPlaying   NowPlaying
 	lastNowPlayingAt time.Time
 	frames           *frameThumbs
+
+	// dl is the download queue (downloads.go), made on first use.
+	dlOnce sync.Once
+	dl     atomic.Pointer[downloads]
 }
 
 func NewAppAPI(st *store.Manager, fi *fonts.Indexer, gw *vfs.Gateway, mc *mpv.Controller, standalone bool) *AppAPI {
@@ -73,6 +78,7 @@ func NewAppAPI(st *store.Manager, fi *fonts.Indexer, gw *vfs.Gateway, mc *mpv.Co
 	mc.OnState = api.onMpvState
 	mc.OnExit = func(lastTime, dur float64, req mpv.PlayRequest) {
 		api.recordHistory(req, lastTime, dur, true)
+		api.downloadsObserve(mpv.LiveSnapshot{}) // playback over: downloads carry on
 	}
 	mc.OnFileEnded = func(lastTime, dur float64, req mpv.PlayRequest, _ string) {
 		api.recordHistory(req, lastTime, dur, true)
@@ -671,7 +677,7 @@ func (a *AppAPI) MpvApplyHdrMap(h store.HdrToneMappingSettings) error {
 }
 
 // HdrPresets are the installed HDR mapping presets (extensions).
-func (a *AppAPI) HdrPresets() []mpv.HdrPreset { return mpv.HdrPresets(a.store.DataDir) }
+func (a *AppAPI) HdrPresets() []mpv.HdrPreset       { return mpv.HdrPresets(a.store.DataDir) }
 func (a *AppAPI) MpvSetAnalysisMode(m string) error { return a.mpv.SetAnalysisMode(m) }
 func (a *AppAPI) MpvSetAnalysisOverlays(o mpv.AnalysisOverlays) error {
 	return a.mpv.SetAnalysisOverlays(o)

@@ -473,6 +473,12 @@ func MediaServerToken(srv store.MountServer) (token, userID string, err error) {
 	return s.token, s.userID, err
 }
 
+// RefreshMediaServerToken signs in again (the token was refused).
+func RefreshMediaServerToken(srv store.MountServer) (string, error) {
+	s, err := mbAuth(srv, true)
+	return s.token, err
+}
+
 // ReportPlayback tells Jellyfin/Emby where playback stopped, so the
 // server's resume point and "watched" state follow MyPlayerGO.
 func ReportPlayback(srv store.MountServer, itemID string, positionSec float64, stopped bool) error {

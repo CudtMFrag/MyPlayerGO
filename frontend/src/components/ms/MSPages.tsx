@@ -10,6 +10,8 @@ import { Button, EmptyState, IconButton, Segmented } from '../ui/Primitives';
 import { StickyBack } from '../ui/StickyBack';
 import { TomatoMark } from '../icons/TomatoMark';
 import { MSTicketButton } from '../ticket/MSTicketButton';
+import { DownloadButton, SeasonDownloads } from '../DownloadControls';
+import { canDownload, msKey, requestFromMS } from '../../lib/downloads';
 import { useContextMenu } from '../ui/ContextMenu';
 import { PosterArt } from '../PosterArt';
 import { SectionHead, Shelf } from '../Shelf';
@@ -268,6 +270,7 @@ const ActionButtons: React.FC<{ item: MSItem; playLabel?: string; progress?: num
   const tr = useT();
   const actions = useMSActions();
   const menu = useContextMenu();
+  const { servers } = useApp();
   return (
     <div className="mt-6 flex items-center gap-2.5">
       <button type="button" className="resume-pill" onClick={() => void actions.play(item)} data-kubai-trigger>
@@ -281,6 +284,7 @@ const ActionButtons: React.FC<{ item: MSItem; playLabel?: string; progress?: num
       <IconButton icon="circle-check" label={item.played ? tr('ms.markUnplayed') : tr('ms.markPlayed')} size="lg" className="detail-glass" on={item.played} onClick={() => actions.setPlayed(item, !item.played)} />
       <IconButton icon="heart" label={item.favorite ? tr('detail.unfavorite') : tr('detail.favorite')} size="lg" className="detail-glass" on={item.favorite} onClick={() => actions.setFavorite(item, !item.favorite)} />
       {(item.type === 'Movie' || item.type === 'Episode') && <MSTicketButton item={item} />}
+      {item.media && canDownload(msKey(item), servers) && <DownloadButton k={msKey(item)} request={() => requestFromMS(item)} className="detail-glass" />}
       <IconButton glyph="more" label={tr('common.more')} size="lg" className="detail-glass" onClick={(e) => menu.openAt(e.currentTarget, () => actions.menu(item))} />
     </div>
   );
@@ -864,6 +868,8 @@ export const MSSeriesPage: React.FC<{ serverId: string; id: string; seed?: MSIte
   // The next episode's own streams make the series' badges.
   const nuDetail = useDetail(serverId, nextUp?.id || episodes[0]?.id || id, after);
   const features = useFeatures(nextUp || episodes[0] ? nuDetail : null);
+  const { servers } = useApp();
+  const downloadable = canDownload({ serverId, path: '' }, servers);
 
   if (!item) return <DetailSkeleton />;
   const nu = nextUp;
@@ -905,11 +911,16 @@ export const MSSeriesPage: React.FC<{ serverId: string; id: string; seed?: MSIte
                 {tr('detail.series.watchedOf', { done: episodes.filter((e) => e.played).length, total: current.childCount ?? 0 })}
               </span>
             )}
+            {downloadable && (
+              <div className="ml-auto">
+                <SeasonDownloads eps={episodes.filter((e) => e.media).map((e) => ({ k: msKey(e), req: () => requestFromMS(e), watched: e.played }))} />
+              </div>
+            )}
           </div>
           <div className="space-y-1.5">
             {epLoading && episodes.length === 0
               ? Array.from({ length: 4 }).map((_, i) => <div key={i} className="skeleton h-[118px] rounded-[16px]" />)
-              : episodes.map((ep, i) => <EpisodeRow key={ep.id} item={ep} index={i} />)}
+              : episodes.map((ep, i) => <EpisodeRow key={ep.id} item={ep} index={i} downloadable={downloadable} />)}
           </div>
         </section>
         <People serverId={serverId} d={d} />
@@ -920,7 +931,7 @@ export const MSSeriesPage: React.FC<{ serverId: string; id: string; seed?: MSIte
   );
 };
 
-const EpisodeRow: React.FC<{ item: MSItem; index: number }> = ({ item: raw, index }) => {
+const EpisodeRow: React.FC<{ item: MSItem; index: number; downloadable?: boolean }> = ({ item: raw, index, downloadable }) => {
   const tr = useT();
   const item = useMSItem(raw);
   const nav = useMSNav();
@@ -986,6 +997,11 @@ const EpisodeRow: React.FC<{ item: MSItem; index: number }> = ({ item: raw, inde
           </p>
         )}
       </div>
+      {downloadable && item.media && (
+        <div className="flex shrink-0 items-center pr-1">
+          <DownloadButton k={msKey(item)} request={() => requestFromMS(item)} size="sm" tone="ghost" tipSide="left" />
+        </div>
+      )}
     </div>
   );
 };

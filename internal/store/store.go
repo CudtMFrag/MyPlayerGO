@@ -128,7 +128,7 @@ type LocalProfile struct {
 	Signature string `json:"signature,omitempty"`
 	// Emoji is the avatar when there is no picture; Avatar is a picture as
 	// a data URL (small: the editor scales it down).
-	Emoji       string `json:"emoji,omitempty"`
+	Emoji  string `json:"emoji,omitempty"`
 	Avatar string `json:"avatar,omitempty"`
 	// SyncEnabled makes it a cloud account (云端账户, synced through the
 	// WebDAV folder below); off, a local one (本地账户).
@@ -370,7 +370,21 @@ type SoftwareSettings struct {
 	UpdateCheckOff    bool `json:"updateCheckOff,omitempty"`
 	UpdateCheckDays   int  `json:"updateCheckDays"`
 	UpdateDownloadOff bool `json:"updateDownloadOff,omitempty"`
+	// 下载 (this computer's, not synced): DownloadDir is where downloads go
+	// ("" = Videos\MyPlayerGO), DownloadConcurrency how many run at once
+	// (1-3, 0 = 2), DownloadLimitMBps the speed limit (0 = none).
+	// DownloadKeepWhilePlaying keeps them running while a remote source
+	// plays (they pause by default); DownloadDeleteWatched deletes a
+	// download once it has been watched to the end.
+	DownloadDir              string `json:"downloadDir,omitempty"`
+	DownloadConcurrency      int    `json:"downloadConcurrency,omitempty"`
+	DownloadLimitMBps        int    `json:"downloadLimitMBps,omitempty"`
+	DownloadKeepWhilePlaying bool   `json:"downloadKeepWhilePlaying,omitempty"`
+	DownloadDeleteWatched    bool   `json:"downloadDeleteWatched,omitempty"`
 }
+
+// DownloadLimitChoices are the speed limits offered (MB/s; 0 = none).
+var DownloadLimitChoices = []int{0, 2, 5, 10, 20}
 
 // UpdateCheckDayChoices are the 检查频率 choices; DefaultUpdateCheckDays
 // is the default.

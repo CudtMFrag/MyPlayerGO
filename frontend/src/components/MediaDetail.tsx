@@ -17,6 +17,8 @@ import type { ItemDetail, MediaItem, MSSource, MSStream, ProbeResult } from '../
 import { metaToDetail, useMeta, withMeta } from '../lib/meta';
 import { ticketable, useMakeTicket } from './ticket/TicketSheet';
 import { sourceFromItem } from './ticket/ticketModel';
+import { DownloadButton } from './DownloadControls';
+import { canDownload, requestFromItem } from '../lib/downloads';
 
 function runtime(sec: number): string {
   return formatRuntime(sec);
@@ -240,6 +242,7 @@ export const MediaDetail: React.FC<{ item: MediaItem; onBack: () => void }> = ({
             <IconButton icon="heart" label={fav ? t('detail.unfavorite') : t('detail.favorite')} size="lg" className="detail-glass" on={fav} onClick={() => toggleFavorite(item.id)} />
             <IconButton icon="info" label={t('detail.mediaInfo')} size="lg" className="detail-glass" onClick={() => openMediaInfo({ title: item.title, serverId: item.serverId, path: playablePath(item), display: item.path })} />
             {ticketable(rawItem.path) && <IconButton icon="ticket" label={t('ticket.make')} size="lg" className="detail-glass" onClick={() => makeTicket(sourceFromItem(rawItem, history))} />}
+            {canDownload(rawItem, servers) && <DownloadButton k={rawItem} request={() => requestFromItem(item)} className="detail-glass" />}
             <IconButton glyph="more" label={t('common.more')} size="lg" className="detail-glass" onClick={(e) => menu.openAt(e.currentTarget, () => menus.media(rawItem))} />
           </div>
         </div>

@@ -28,6 +28,7 @@ var resetScopes = map[string][]string{
 		"frameThumbs", "cacheSizeMb", "prefetchThreads",
 		"scrapeEnabled", "scrapeAuto", "showScrapedTitle", "scrapeProviders", "scrapeLanguage", "scrapeRegion", "scraperSource", "writeNfo",
 		"searchIndexOff", "searchExclude", "searchOnlineOff", "searchHistoryOff",
+		"downloadDir", "downloadConcurrency", "downloadLimitMBps", "downloadKeepWhilePlaying", "downloadDeleteWatched",
 	},
 	"lab": {"blurayMenuEnabled", "discMenuKeep"},
 }

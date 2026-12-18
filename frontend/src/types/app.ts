@@ -5,6 +5,7 @@ export type MainNavId = 'home'
   | 'servers'
   | 'history'
   | 'favorites'
+  | 'downloads'
   | 'iptv'
   | 'search'
   | 'settings'
@@ -741,6 +742,16 @@ export interface SoftwareSettings {
   updateCheckOff?: boolean;
   updateCheckDays: number;
   updateDownloadOff?: boolean;
+  /** 下载: the folder ('' = the default, reported in DownloadsState.dir). */
+  downloadDir: string;
+  /** Downloads at once (0 = 2). */
+  downloadConcurrency: number;
+  /** Speed limit in MB/s (0 = none). */
+  downloadLimitMBps: number;
+  /** Downloads keep going while something plays online (off: they pause). */
+  downloadKeepWhilePlaying: boolean;
+  /** A download is deleted once it was watched to the end. */
+  downloadDeleteWatched: boolean;
 }
 
 export type EndAction = 'pause' | 'close' | 'loop';

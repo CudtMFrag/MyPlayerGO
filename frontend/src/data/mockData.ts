@@ -295,6 +295,11 @@ export const INITIAL_SOFTWARE_SETTINGS: SoftwareSettings = {
   scrapeRegion: '',
   blurayMenuEnabled: false,
   updateCheckDays: 3,
+  downloadDir: '',
+  downloadConcurrency: 0,
+  downloadLimitMBps: 0,
+  downloadKeepWhilePlaying: false,
+  downloadDeleteWatched: false,
 };
 
 export const INITIAL_FAVORITE_IDS: string[] = ['m-br2049', 'm-dune2', 'm-frieren'];

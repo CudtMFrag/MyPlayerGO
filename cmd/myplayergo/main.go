@@ -95,6 +95,7 @@ func main() {
 	if !instanceMode {
 		service.StartAgentAPI(api)
 		service.StartUpdater(api)
+		service.StartDownloads(api)
 		if layout.Installed {
 			syncFileAssociation(st)
 		}

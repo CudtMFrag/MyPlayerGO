@@ -29,6 +29,8 @@ import { AccountAvatar } from './Avatar';
 import { NowPlayingCard } from './NowPlayingCard';
 import { useContextMenu, type MenuEntry } from './ui/ContextMenu';
 import { useItemMenus } from './menus';
+import { DownloadRing } from './DownloadControls';
+import { downloadsSummary, useDownloadSelect } from '../lib/downloads';
 import type { MainNavId, MountServer } from '../types/app';
 import logoDark from '../assets/brand/logo-dark.png';
 import logoLight from '../assets/brand/logo-light.png';
@@ -45,6 +47,28 @@ export const BrandMark: React.FC<{ size?: number; tilt?: boolean }> = ({ size = 
     <img src={logoDark} alt="" draggable={false} className="brand-for-dark h-full w-full" />
   </span>
 );
+
+/** 下载's right side: a small ring of the progress while downloads run, else how many are done. */
+const DownloadsNavMark: React.FC = () => {
+  const t = useT();
+  const mark = useDownloadSelect((s) => {
+    const sum = downloadsSummary(s);
+    return sum.running ? `run:${Math.round(sum.progress * 60)}` : `done:${sum.done}`;
+  });
+  const [kind, n] = mark.split(':');
+  if (kind === 'run') {
+    return (
+      <span className="dl-nav-ring flex h-[13px] w-[13px] shrink-0 items-center justify-center" data-tip={t('downloads.downloadingTip', { pct: `${Math.floor((Number(n) / 60) * 100)}%` })} data-tip-side="right">
+        <DownloadRing size={13} stroke={2} progress={Number(n) / 60} phase="downloading" />
+      </span>
+    );
+  }
+  return Number(n) > 0 ? (
+    <span className="t-xs t-num" style={{ color: 'var(--ink-3)' }}>
+      {n}
+    </span>
+  ) : null;
+};
 
 export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
   const t = useT();
@@ -228,6 +252,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
             {item('servers', t('nav.servers'), 'server-rack', count(servers.length))}
             {item('history', t('nav.history'), 'history', count(history.length))}
             {item('favorites', t('nav.favorites'), 'heart', count(favoriteIds.size))}
+            {item('downloads', t('nav.downloads'), 'download', <DownloadsNavMark />)}
             {item('iptv', t('iptv.nav'), 'tv')}
             {/* 搜索 lives in the top bar (Ctrl K); restore this line to list it here again. */}
             {/* {item('search', t('nav.search'), 'search')} */}

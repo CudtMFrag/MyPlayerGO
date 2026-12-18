@@ -262,10 +262,12 @@ interface SettingRowProps {
   icon?: IconName;
   control: React.ReactNode;
   last?: boolean;
+  /** The description is a path or code (mono, broken anywhere). */
+  mono?: boolean;
 }
 
 /* data-setting / data-setting-desc / data-setting-icon / data-setting-group feed the settings search (SettingsView), which reads them from every section. */
-export const SettingRow: React.FC<SettingRowProps> = ({ label, meta, description, icon, control, last = false }) => (
+export const SettingRow: React.FC<SettingRowProps> = ({ label, meta, description, icon, control, last = false, mono = false }) => (
   <div className={`flex min-h-[56px] items-center justify-between gap-4 px-4 py-3 ${last ? '' : 'hairline-b'}`} data-setting={label} data-setting-desc={description || undefined} data-setting-icon={icon}>
     <div className="flex min-w-0 items-center gap-3">
       {icon && (
@@ -285,7 +287,7 @@ export const SettingRow: React.FC<SettingRowProps> = ({ label, meta, description
           )}
         </div>
         {description && (
-          <div className="t-xs mt-0.5" style={{ color: 'var(--ink-3)' }}>
+          <div className={`t-xs mt-0.5 ${mono ? 't-mono break-all' : ''}`} style={{ color: 'var(--ink-3)' }}>
             {description}
           </div>
         )}

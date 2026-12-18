@@ -5,6 +5,8 @@ import { PlayOrb } from '../MediaCard';
 import { useContextMenu } from '../ui/ContextMenu';
 import { fmtClock, msArt, msSubtitle, msTitle, routeFor, useMSActions, useMSItem, useMSNav } from './msCore';
 import { t, useT } from '../../i18n';
+import { DownloadMark } from '../DownloadControls';
+import { msKey } from '../../lib/downloads';
 import type { MSItem } from '../../types/app';
 
 const Badge: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -62,7 +64,14 @@ export const MSPosterCard: React.FC<{ item: MSItem; index?: number; subtitle?: s
           <PosterArt media={msArt(item)} className="media-art" />
         )}
         <div className="media-scrim pointer-events-none absolute inset-0" />
-        <Corner item={item} />
+        {item.media ? (
+          <div className="dl-corners">
+            <DownloadMark k={msKey(item)} />
+            <Corner item={item} />
+          </div>
+        ) : (
+          <Corner item={item} />
+        )}
         <button
           type="button"
           aria-label={item.favorite ? tr('detail.unfavorite') : tr('detail.favorite')}
@@ -115,7 +124,14 @@ export const MSThumbCard: React.FC<{ item: MSItem; index?: number; showTime?: bo
           <PosterArt media={msArt(item)} aspect="wide" className="media-art" />
         )}
         <div className="ms-thumb-scrim pointer-events-none absolute inset-0" />
-        <Corner item={item} />
+        {item.media ? (
+          <div className="dl-corners">
+            <DownloadMark k={msKey(item)} />
+            <Corner item={item} />
+          </div>
+        ) : (
+          <Corner item={item} />
+        )}
         {play && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <PlayOrb size={48} onPlay={play} />

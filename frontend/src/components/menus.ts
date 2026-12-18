@@ -5,6 +5,8 @@ import { playablePath, readablePath } from '../lib/servers';
 import { copyText, type MenuEntry } from './ui/ContextMenu';
 import type { MediaItem, MountServer, SidebarPin } from '../types/app';
 import { metaOf, openMatchPicker, rescrapeItems, resetMatch, scrapable } from '../lib/meta';
+import { canDownload, requestForFolder, requestFromItem } from '../lib/downloads';
+import { useDownloadActions } from './DownloadControls';
 
 /** A path on this PC (drive letter or UNC), which Explorer can show. */
 export function isLocalPath(p: string): boolean {
@@ -24,6 +26,7 @@ export function useItemMenus() {
   const t = useT();
   const app = useApp();
   const { playItem, toggleFavorite, favoriteIds, openMediaInfo, openSpeedTest, showToast, togglePin, isPinned, toggleHomeFolder, isHomeFolder, servers } = app;
+  const downloads = useDownloadActions();
 
   const copy = (text: string, what = t('menus.whatPath')) => void copyText(text).then(() => showToast(t('menus.copiedWhat', { what })));
 
@@ -85,6 +88,7 @@ export function useItemMenus() {
       { label: fav ? t('detail.unfavorite') : t('detail.favorite'), icon: 'heart', onSelect: () => toggleFavorite(item.id) },
       { label: t('detail.mediaInfo'), icon: 'info', kbd: 'I', onSelect: () => openMediaInfo({ title: item.title, serverId: item.serverId, path: playablePath(item), display: item.path }) },
       ...(remote ? [{ label: t('servers.speedTest'), icon: 'gauge' as const, onSelect: () => openSpeedTest({ label: item.title, serverId: item.serverId, path: playablePath(item), isFile: true }) }] : []),
+      ...(canDownload(item, servers) ? downloads.itemEntries(item, () => requestFromItem(item)) : []),
       ...(scrapable(item) ? scrapeEntries(item) : []),
       { type: 'sep' },
       { label: t('menus.copyPath'), icon: 'copy', onSelect: () => copy(readablePath(item.path)) },
@@ -114,6 +118,9 @@ export function useItemMenus() {
       { label: pinned ? t('menus.unpinFromSidebar') : t('menus.pinToSidebar'), icon: pinned ? 'pin-off' : 'pin', onSelect: () => togglePin({ kind: target.kind, serverId: target.serverId, path: target.path, name: target.name }) },
       ...(canHome ? [{ label: home ? t('menus.removeFromHome') : t('menus.addToHome'), icon: (home ? 'circle-check' : 'circle-plus') as 'circle-check', onSelect: () => toggleHomeFolder(target.serverId, target.path) }] : []),
       ...(srv && srv.protocol !== '本地' ? [{ label: t('servers.speedTest'), icon: 'gauge' as const, onSelect: () => openSpeedTest({ label: target.name, serverId: target.serverId, path: target.path, isFile: false }) }] : []),
+      ...(srv && (srv.protocol === 'SMB' || srv.protocol === 'WebDAV') && target.path !== '/'
+        ? [{ label: t('downloads.downloadFolder'), icon: 'download' as const, onSelect: () => void downloads.start([requestForFolder(target.serverId, target.path, target.name)]) }]
+        : []),
       ...(canScrape
         ? [
             { type: 'sep' } as MenuEntry,

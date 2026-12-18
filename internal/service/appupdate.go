@@ -299,6 +299,7 @@ func StartUpdater(a *AppAPI) {
 
 // updatePrefsChanged tells the updater the settings may have changed.
 func (a *AppAPI) updatePrefsChanged(prev, next store.SoftwareSettings) {
+	a.downloadPrefsChanged(prev, next) // the download settings too (downloads.go)
 	if prev.UpdateCheckOff == next.UpdateCheckOff && prev.UpdateDownloadOff == next.UpdateDownloadOff && prev.UpdateCheckDays == next.UpdateCheckDays {
 		return
 	}

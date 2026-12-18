@@ -13,6 +13,9 @@ import { CopyName, Overview } from './ms/MSPages';
 import { useImmersive } from './ms/msCore';
 import { showsScrapedTitle, useMeta, withMeta } from '../lib/meta';
 import { openLocalDetail, useLocalDetail } from '../lib/detail';
+import { DownloadButton, SeasonDownloads } from './DownloadControls';
+import { canDownload, requestFromItem } from '../lib/downloads';
+import { INITIAL_MEDIA } from '../data/mockData';
 import type { HistoryEntry, MediaItem, MetaView } from '../types/app';
 
 /*
@@ -130,6 +133,20 @@ function showTitle(g: LocalSeriesGroup): string {
 /** The show as a media item (for the placeholder artwork and the player). */
 function showItem(g: LocalSeriesGroup): MediaItem {
   return { ...withMeta(g.episodes[0].item, g.meta), title: showTitle(g), episodeLabel: undefined };
+}
+
+/** Browser preview (?localseries=1): a scraped series of eight episodes, three watched. */
+export function previewSeriesGroup(): LocalSeriesGroup {
+  const base = INITIAL_MEDIA.find((m) => m.id === 'm-frieren')!;
+  const names = ['魔法使的秘密', '真正的勇者', '南方勇者', '魂眠之地', '一级魔法使考试', '战斗的魔法使', '海市蜃楼', '迷宫的主人'];
+  const episodes = names.map((episodeTitle, i) => {
+    const n = 9 + i;
+    const code = `S01E${String(n).padStart(2, '0')}`;
+    const item: MediaItem = { ...base, id: `pv-frieren-${n}`, title: '葬送的芙莉莲', episodeLabel: code, serverId: 'srv-emby', path: `/Emby/Anime/Frieren/Season 1/Frieren.${code}.mkv`, progress: i < 3 ? 1 : i === 3 ? 0.4 : 0 };
+    const meta: MetaView = { key: item.path, source: 'tmdb', id: 209867, kind: 'tv', title: '葬送的芙莉莲', originalTitle: '葬送のフリーレン', year: 2023, overview: '打倒魔王的勇者一行人踏上归途，精灵魔法使芙莉莲开始了一段了解人类的旅程。', tagline: '', genres: ['动画', '奇幻'], rating: 8.9, runtimeMin: 24, cast: [], locked: false, season: 1, episode: n, episodeTitle };
+    return { item, meta };
+  });
+  return { key: 'tmdb|209867', meta: episodes[0].meta, episodes };
 }
 
 /* ---------- The card ---------- */
@@ -313,6 +330,8 @@ export const LocalSeriesPage: React.FC<{ group: LocalSeriesGroup; onBack: () => 
     if (!seasons.includes(season)) setSeason(seasons[0]);
   }, [seasons, season]);
   const shown = group.episodes.map((e, i) => ({ ...e, i })).filter((e) => (e.meta.season ?? 0) === season);
+  const { servers } = useApp();
+  const downloadable = canDownload(group.episodes[0].item, servers);
 
   useEffect(() => {
     if (episodeOpen) return;
@@ -427,10 +446,15 @@ export const LocalSeriesPage: React.FC<{ group: LocalSeriesGroup; onBack: () => 
             <span className="t-xs t-num ml-1" style={{ color: 'var(--ink-3)' }}>
               {t('detail.series.watchedOf', { done: shown.filter((e) => st.progress[e.i] >= DONE).length, total: shown.length })}
             </span>
+            {downloadable && (
+              <div className="ml-auto">
+                <SeasonDownloads eps={shown.map((e) => ({ k: e.item, req: () => requestFromItem(withMeta(e.item, e.meta)), watched: st.progress[e.i] >= DONE }))} />
+              </div>
+            )}
           </div>
           <div className="space-y-1.5">
             {shown.map((e, k) => (
-              <EpisodeRow key={e.item.path} item={e.item} seed={e.meta} progress={st.progress[e.i]} index={k} />
+              <EpisodeRow key={e.item.path} item={e.item} seed={e.meta} progress={st.progress[e.i]} index={k} downloadable={downloadable} />
             ))}
           </div>
         </section>
@@ -439,7 +463,7 @@ export const LocalSeriesPage: React.FC<{ group: LocalSeriesGroup; onBack: () => 
   );
 };
 
-const EpisodeRow: React.FC<{ item: MediaItem; seed: MetaView; progress: number; index: number }> = ({ item: raw, seed, progress, index }) => {
+const EpisodeRow: React.FC<{ item: MediaItem; seed: MetaView; progress: number; index: number; downloadable?: boolean }> = ({ item: raw, seed, progress, index, downloadable }) => {
   const t = useT();
   const { playItem } = useApp();
   const menu = useContextMenu();
@@ -510,6 +534,11 @@ const EpisodeRow: React.FC<{ item: MediaItem; seed: MetaView; progress: number; 
           </p>
         )}
       </div>
+      {downloadable && (
+        <div className="flex shrink-0 items-center pr-1">
+          <DownloadButton k={raw} request={() => requestFromItem(item)} size="sm" tone="ghost" tipSide="left" />
+        </div>
+      )}
     </div>
   );
 };

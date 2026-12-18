@@ -10,6 +10,7 @@ import { isLocalPath, useItemMenus } from './menus';
 import { useMeta, withMeta } from '../lib/meta';
 import { openLocalDetail } from '../lib/detail';
 import { useVerifiedHdr } from '../lib/facts';
+import { DownloadMark } from './DownloadControls';
 import type { MediaItem } from '../types/app';
 
 export function qualityChips(m: MediaItem): string[] {
@@ -171,13 +172,12 @@ export const PosterCard: React.FC<CardProps> = ({ item: rawItem, index = 0, onPl
       >
         <Art item={item} aspect="poster" />
         <div className="media-scrim pointer-events-none absolute inset-0" />
-        {chips.length > 0 && (
-          <div className="absolute top-2 left-2 flex gap-1">
-            {chips.map((c) => (
-              <Chip key={c}>{c}</Chip>
-            ))}
-          </div>
-        )}
+        <div className="absolute top-2 left-2 flex gap-1">
+          {chips.map((c) => (
+            <Chip key={c}>{c}</Chip>
+          ))}
+          <DownloadMark k={item} />
+        </div>
         <button
           type="button"
           aria-label={fav ? t('detail.unfavorite') : t('detail.favorite')}
@@ -227,6 +227,9 @@ export const WideCard: React.FC<CardProps & { remaining?: number }> = ({ item: r
       <div role="button" tabIndex={0} onClick={primary} onKeyDown={(e) => e.key === 'Enter' && primary()} className="media-frame relative aspect-video w-full overflow-hidden">
         <Art item={item} aspect="wide" bare />
         <div className="media-scrim pointer-events-none absolute inset-0" />
+        <div className="absolute top-2.5 left-2.5 flex">
+          <DownloadMark k={item} />
+        </div>
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <PlayOrb size={48} onPlay={onOpen ? play : undefined} />
         </div>

@@ -80,8 +80,12 @@ func init() {
 			},
 			example: map[string]any{"query": "Chapter Show", "season": 1, "episode": 1},
 			run:     agentPlayAction},
-		{name: "pause", group: "player", mutates: true, zh: "暂停。", en: "Pause.", run: func(s *agentServer, _ map[string]any) (any, error) { return s.withPlayer(func() error { return s.a.mpv.SetPause(true) }) }},
-		{name: "resume", group: "player", mutates: true, zh: "继续播放。", en: "Resume playback.", run: func(s *agentServer, _ map[string]any) (any, error) { return s.withPlayer(func() error { return s.a.mpv.SetPause(false) }) }},
+		{name: "pause", group: "player", mutates: true, zh: "暂停。", en: "Pause.", run: func(s *agentServer, _ map[string]any) (any, error) {
+			return s.withPlayer(func() error { return s.a.mpv.SetPause(true) })
+		}},
+		{name: "resume", group: "player", mutates: true, zh: "继续播放。", en: "Resume playback.", run: func(s *agentServer, _ map[string]any) (any, error) {
+			return s.withPlayer(func() error { return s.a.mpv.SetPause(false) })
+		}},
 		{name: "toggle_pause", group: "player", mutates: true, zh: "播放/暂停切换。", en: "Toggle play/pause.", run: func(s *agentServer, _ map[string]any) (any, error) { return s.withPlayer(s.a.mpv.TogglePause) }},
 		{name: "stop", group: "player", mutates: true, zh: "停止播放并关闭播放窗口（进度会保存）。", en: "Stop and close the player window (progress is saved).", run: func(s *agentServer, _ map[string]any) (any, error) {
 			if !s.a.mpv.IsRunning() {
@@ -185,7 +189,10 @@ func init() {
 		{name: "clear_search_index", group: "confirm", mutates: true, zh: "清空文件名搜索索引（需要用户确认；之后会重新建立）。", en: "Clear the file-name search index (the user confirms; it is rebuilt later).", confirm: agentClearIndexConfirm},
 		{name: "rescrape_all", group: "confirm", mutates: true, zh: "重新刮削所有已知文件（需要用户确认；用户手动编辑的信息保留）。", en: "Re-scrape every known file (the user confirms; the user's own edits stay).", confirm: agentRescrapeAllConfirm},
 		{name: "confirmation_status", group: "confirm", zh: "查询一个待确认操作：pending / confirmed / cancelled / expired，确认后附结果。", en: "State of a confirmation: pending / confirmed / cancelled / expired, with the result once confirmed.", params: []agentParam{{Name: "id", Type: "string", Required: true, Zh: "confirmId", En: "confirmId"}},
-			run: func(s *agentServer, p map[string]any) (any, error) { id, _ := pStr(p, "id"); return s.confirmStatus(id) }},
+			run: func(s *agentServer, p map[string]any) (any, error) {
+				id, _ := pStr(p, "id")
+				return s.confirmStatus(id)
+			}},
 	}
 }
 
@@ -1127,6 +1134,10 @@ var agentSettings = []agentSetting{
 	{Key: "updateCheckOff", Type: "bool"},
 	{Key: "updateCheckDays", Type: "int", Min: 1, Max: 7, Enum: []string{"1", "3", "7"}},
 	{Key: "updateDownloadOff", Type: "bool"},
+	{Key: "downloadConcurrency", Type: "int", Min: 1, Max: 3},
+	{Key: "downloadLimitMBps", Type: "int", Min: 0, Max: 20, Enum: []string{"0", "2", "5", "10", "20"}},
+	{Key: "downloadKeepWhilePlaying", Type: "bool"},
+	{Key: "downloadDeleteWatched", Type: "bool"},
 	{Key: "fallbackFont", Type: "string", Re: reName},
 	{Key: "subtitle.fontSize", Type: "int", Min: 16, Max: 96},
 	{Key: "subtitle.globalScale", Type: "int", Min: 50, Max: 200},

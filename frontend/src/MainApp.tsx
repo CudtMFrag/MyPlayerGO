@@ -9,6 +9,9 @@ import { ServersView } from './views/ServersView';
 import { BrowserView } from './views/BrowserView';
 import { HistoryView } from './views/HistoryView';
 import { FavoritesView } from './views/FavoritesView';
+import { DownloadsView } from './views/DownloadsView';
+import { DownloadConfirmHost } from './components/DownloadControls';
+import { LocalSeriesPage, previewSeriesGroup } from './components/LocalSeries';
 import { SearchView } from './views/SearchView';
 import { SearchBar, focusSearch } from './components/search/SearchBar';
 import { IptvView } from './views/IptvView';
@@ -108,6 +111,7 @@ const Header: React.FC = () => {
     if (nav === 'servers') return t('nav.servers');
     if (nav === 'history') return t('nav.history');
     if (nav === 'favorites') return t('nav.favorites');
+    if (nav === 'downloads') return t('nav.downloads');
     if (nav === 'iptv') return t('iptv.nav');
     if (nav === 'search') return t('nav.search');
     if (nav === 'settings') return t('nav.settings');
@@ -304,6 +308,8 @@ const ViewStage: React.FC<{ onOpenAddServer: () => void; onEditServer: (s: Mount
   else if (nav === 'servers') view = <ServersView onAdd={onOpenAddServer} onEdit={onEditServer} />;
   else if (nav === 'history') view = <HistoryView />;
   else if (nav === 'favorites') view = <FavoritesView />;
+  else if (nav === 'downloads') view = <DownloadsView />;
+  if (!isDesktop && new URLSearchParams(window.location.search).has('localseries')) view = <LocalSeriesPage group={previewSeriesGroup()} onBack={() => {}} />;
   else if (nav === 'iptv') view = <IptvView />;
   else if (nav === 'search') view = <SearchView />;
   else if (nav === 'settings') view = <SettingsView />;
@@ -404,6 +410,7 @@ const Shell: React.FC = () => {
       <MediaInfoSheet />
       <MatchSheet />
       <SpeedTestSheet />
+      <DownloadConfirmHost />
       <TicketHost />
       <AgentHost />
       <NativeMenuGuard />

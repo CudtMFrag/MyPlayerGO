@@ -4,6 +4,8 @@ import { desktopBridge, errorMessage } from '../../lib/bridge';
 import { playablePath } from '../../lib/servers';
 import { t, useT } from '../../i18n';
 import type { MenuEntry } from '../ui/ContextMenu';
+import { useDownloadActions } from '../DownloadControls';
+import { canDownload, msKey, requestFromMS } from '../../lib/downloads';
 import type { MediaItem, MSItem, MSQuery } from '../../types/app';
 
 /* ---------- Pages of a media server, stacked ---------- */
@@ -233,6 +235,7 @@ export function useMSActions() {
   const app = useApp();
   const tr = useT();
   const { playItem, showToast, openMediaInfo, openSpeedTest } = app;
+  const downloads = useDownloadActions();
 
   const play = useCallback(
     async (item: MSItem, opts?: { fromStart?: boolean }) => {
@@ -299,10 +302,11 @@ export function useMSActions() {
         entries.push({ type: 'sep' });
         entries.push({ label: tr('detail.mediaInfo'), icon: 'info', onSelect: () => openMediaInfo({ title: item.name, serverId: item.serverId, path: playablePath(m), display: m.path }) });
         entries.push({ label: tr('servers.speedTest'), icon: 'gauge', onSelect: () => openSpeedTest({ serverId: item.serverId, path: playablePath(m), isFile: true, label: item.name }) });
+        if (canDownload(msKey(item), app.servers)) entries.push(...downloads.itemEntries(msKey(item), () => requestFromMS(item)));
       }
       return entries;
     },
-    [play, setPlayed, setFavorite, openMediaInfo, openSpeedTest, tr],
+    [play, setPlayed, setFavorite, openMediaInfo, openSpeedTest, tr, downloads, app.servers],
   );
 
   return { play, setFavorite, setPlayed, menu };
