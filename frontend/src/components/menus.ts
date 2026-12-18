@@ -1,0 +1,144 @@
+import { useApp } from '../context/AppStore';
+import { useT } from '../i18n';
+import { desktopBridge, errorMessage } from '../lib/bridge';
+import { playablePath, readablePath } from '../lib/servers';
+import { copyText, type MenuEntry } from './ui/ContextMenu';
+import type { MediaItem, MountServer, SidebarPin } from '../types/app';
+import { metaOf, openMatchPicker, rescrapeItems, resetMatch, scrapable } from '../lib/meta';
+
+/** A path on this PC (drive letter or UNC), which Explorer can show. */
+export function isLocalPath(p: string): boolean {
+  return /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('\\\\');
+}
+
+export interface FolderTarget {
+  kind: SidebarPin['kind'];
+  serverId: string;
+  path: string;
+  name: string;
+  open: () => void;
+}
+
+/** The context menus of things in the library, sharing one vocabulary. */
+export function useItemMenus() {
+  const t = useT();
+  const app = useApp();
+  const { playItem, toggleFavorite, favoriteIds, openMediaInfo, openSpeedTest, showToast, togglePin, isPinned, toggleHomeFolder, isHomeFolder, servers } = app;
+
+  const copy = (text: string, what = t('menus.whatPath')) => void copyText(text).then(() => showToast(t('menus.copiedWhat', { what })));
+
+  // 刮削: matching is apart from the library; none of these add anything to it.
+  const scrapeEntries = (item: MediaItem): MenuEntry[] => {
+    const m = metaOf(item);
+    const own = Boolean(m && (m.locked || m.custom));
+    return [
+      { type: 'sep' },
+      { label: t('menus.fixMatch'), icon: 'search', onSelect: () => openMatchPicker(item) },
+      {
+        label: t('menus.rescrape'),
+        icon: 'sync',
+        onSelect: () =>
+          void rescrapeItems([item])
+            .then(() => showToast(m?.custom ? t('menus.rescrapeCustomNote') : t('menus.rescrapeStarted')))
+            .catch((e) => showToast(errorMessage(e))),
+      },
+      { label: t('menus.customInfo'), icon: 'pencil', onSelect: () => openMatchPicker(item, { custom: true }) },
+      ...(own
+        ? [
+            {
+              label: t('menus.restoreAutoMatch'),
+              icon: 'rotate-cw' as const,
+              onSelect: () => void resetMatch(item).catch((e) => showToast(errorMessage(e))),
+            },
+          ]
+        : []),
+    ];
+  };
+
+  const scrapeFolder = (target: FolderTarget, force: boolean) => {
+    showToast(t('menus.findingVideos'));
+    desktopBridge
+      .metaScrapeFolder(target.kind, target.serverId, target.path, force)
+      .then((r) => {
+        if (!r.videos) showToast(t('menus.noVideosInFolder'));
+        else if (!r.queued) showToast(t('menus.alreadyScraped'));
+        else showToast(t('menus.scrapingStarted', { count: r.queued }));
+      })
+      .catch((e) => showToast(errorMessage(e)));
+  };
+
+  const media = (item: MediaItem, extra: MenuEntry[] = []): MenuEntry[] => {
+    const local = isLocalPath(item.path);
+    const fav = favoriteIds.has(item.id);
+    const remote = !local && item.serverId !== 'local';
+    const isDisc = item.hasBlurayMenu || item.container === 'BDMV' || item.container === 'ISO';
+    return [
+      { label: item.progress > 0.02 && item.progress < 0.95 ? t('menus.continuePlay') : t('common.play'), icon: 'play', onSelect: () => playItem(item) },
+      ...(item.progress > 0.02 && item.progress < 0.95 ? [{ label: t('detail.fromStart'), icon: 'rewind' as const, onSelect: () => playItem(item, { fromStart: true }) }] : []),
+      ...(isDisc
+        ? [
+            { label: t('detail.openBlurayMenu'), icon: 'disc' as const, onSelect: () => playItem(item, { blurayMenu: true }) },
+            ...(app.settings.blurayMenuEnabled ? [{ label: t('menus.playDirectFeature'), icon: 'film' as const, onSelect: () => playItem(item, { forceDirect: true }) }] : []),
+          ]
+        : []),
+      { type: 'sep' },
+      { label: fav ? t('detail.unfavorite') : t('detail.favorite'), icon: 'heart', onSelect: () => toggleFavorite(item.id) },
+      { label: t('detail.mediaInfo'), icon: 'info', kbd: 'I', onSelect: () => openMediaInfo({ title: item.title, serverId: item.serverId, path: playablePath(item), display: item.path }) },
+      ...(remote ? [{ label: t('servers.speedTest'), icon: 'gauge' as const, onSelect: () => openSpeedTest({ label: item.title, serverId: item.serverId, path: playablePath(item), isFile: true }) }] : []),
+      ...(scrapable(item) ? scrapeEntries(item) : []),
+      { type: 'sep' },
+      { label: t('menus.copyPath'), icon: 'copy', onSelect: () => copy(readablePath(item.path)) },
+      ...(local
+        ? [
+            {
+              label: t('menus.revealInExplorer'),
+              icon: 'folder-open' as const,
+              onSelect: () => void desktopBridge.revealInExplorer(item.path).catch((e) => showToast(errorMessage(e))),
+            },
+          ]
+        : []),
+      ...(extra.length ? [{ type: 'sep' } as MenuEntry, ...extra] : []),
+    ];
+  };
+
+  const folder = (target: FolderTarget, extra: MenuEntry[] = []): MenuEntry[] => {
+    const pinned = isPinned(target.kind, target.serverId, target.path);
+    const srv = target.kind === 'server' ? servers.find((s) => s.id === target.serverId) : undefined;
+    const canHome = Boolean(srv) && target.path !== '/';
+    const home = canHome && isHomeFolder(target.serverId, target.path);
+    // Media servers bring their own metadata.
+    const canScrape = desktopBridge.isDesktop() && (target.kind === 'shortcut' || (Boolean(srv) && srv?.protocol !== 'Jellyfin' && srv?.protocol !== 'Emby'));
+    return [
+      { label: t('common.open'), icon: 'folder-open', onSelect: target.open },
+      { type: 'sep' },
+      { label: pinned ? t('menus.unpinFromSidebar') : t('menus.pinToSidebar'), icon: pinned ? 'pin-off' : 'pin', onSelect: () => togglePin({ kind: target.kind, serverId: target.serverId, path: target.path, name: target.name }) },
+      ...(canHome ? [{ label: home ? t('menus.removeFromHome') : t('menus.addToHome'), icon: (home ? 'circle-check' : 'circle-plus') as 'circle-check', onSelect: () => toggleHomeFolder(target.serverId, target.path) }] : []),
+      ...(srv && srv.protocol !== '本地' ? [{ label: t('servers.speedTest'), icon: 'gauge' as const, onSelect: () => openSpeedTest({ label: target.name, serverId: target.serverId, path: target.path, isFile: false }) }] : []),
+      ...(canScrape
+        ? [
+            { type: 'sep' } as MenuEntry,
+            { label: t('menus.scrapeFolder'), icon: 'wand' as const, onSelect: () => scrapeFolder(target, false) },
+            { label: t('menus.rescrapeFolder'), icon: 'sync' as const, onSelect: () => scrapeFolder(target, true) },
+          ]
+        : []),
+      { type: 'sep' },
+      { label: t('menus.copyPath'), icon: 'copy', onSelect: () => copy(srv ? `${srv.address.replace(/\/$/, '')}${target.path === '/' ? '' : target.path}` : target.path) },
+      ...(extra.length ? [{ type: 'sep' } as MenuEntry, ...extra] : []),
+    ];
+  };
+
+  const server = (s: MountServer, opts: { onOpen: () => void; onEdit: () => void; onDelete: () => void; onRefresh: () => void }): MenuEntry[] => [
+    { label: t('common.open'), icon: 'folder-open', onSelect: opts.onOpen },
+    { type: 'sep' },
+    { label: s.pinned ? t('menus.unpinFromSidebar') : t('menus.pinToSidebar'), icon: s.pinned ? 'pin-off' : 'pin', onSelect: () => togglePin({ kind: 'server', serverId: s.id, path: '/', name: s.name }) },
+    { label: t('menus.editConnection'), icon: 'pencil', onSelect: opts.onEdit },
+    { label: t('servers.speedTest'), icon: 'gauge', onSelect: () => openSpeedTest({ label: s.name, serverId: s.id, path: '/', isFile: false }) },
+    { label: t('menus.reorganizeHome'), icon: 'sync', disabled: !(s.libraryPaths?.length), onSelect: opts.onRefresh },
+    { type: 'sep' },
+    { label: t('menus.copyAddress'), icon: 'copy', onSelect: () => copy(s.address, t('menus.whatAddress')) },
+    { type: 'sep' },
+    { label: t('menus.removeServer'), icon: 'trash', danger: true, onSelect: opts.onDelete },
+  ];
+
+  return { media, folder, server };
+}

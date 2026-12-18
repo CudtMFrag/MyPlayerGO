@@ -1,0 +1,11 @@
+MediaInfo CLI 26.10, Windows x64 (MediaInfoLib 26.10), by MediaArea.net
+License: BSD-2-Clause (see LICENSE)
+Download: https://mediaarea.net/download/binary/mediainfo/26.10/MediaInfo_CLI_26.10_Windows_x64.zip
+Zip SHA-256: 4CC94BD272903914C04F4F9A9F53A6C94B5EA6C6454CF738D29FA182C41E8A29
+MediaInfo.exe Authenticode signer: CN=MEDIAAREA.NET (valid at download, 2026-12-17)
+
+Used files: MediaInfo.exe, LIBCURL.DLL (lets MediaInfo read the app's local
+http gateway URLs for SMB/WebDAV files), LICENSE.
+build-portable.ps1 copies them to dist\MyPlayerGO-Portable\runtime\mediainfo.
+To update: download the new CLI zip from https://mediaarea.net/en/MediaInfo/Download/Windows,
+replace the three files, update this note.

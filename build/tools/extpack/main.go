@@ -1,0 +1,286 @@
+// Command extpack builds the extension catalogue: one zip per package and
+// extensions.json, the assets of the "extensions" release
+// (scripts/build-extensions.ps1 runs it; see scripts/README.md).
+//
+//	go run ./build/tools/extpack -out dist/extensions -bdj <runtime folder> [-anime4k <folder>|download] [-only ext-bdj-menu] [-v ext-bdj-menu=1.5.2] [-min-app 0.0.1]
+//
+// A zip holds what goes into <data>\extensions\<dir>: the BD-J runtime
+// folder as it is (libbluray's jars and jre\), Anime4K's shaders with
+// LICENSE.txt. Packages left out with -only keep their entry from the
+// manifest already in -out.
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/extcat"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
+)
+
+type multi []string
+
+func (m *multi) String() string     { return strings.Join(*m, ",") }
+func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
+
+func main() {
+	out := flag.String("out", filepath.Join("dist", "extensions"), "output folder")
+	bdj := flag.String("bdj", "", "the BD-J runtime folder (libbluray-j2se-*.jar and jre\\)")
+	a4k := flag.String("anime4k", "download", "a folder with Anime4K's shaders, or \"download\" (the official release, checked)")
+	only := flag.String("only", "", "comma-separated package ids to build (default: all)")
+	minApp := flag.String("min-app", "", "oldest app version the built packages need")
+	var versions multi
+	flag.Var(&versions, "v", "id=version, to publish a package version other than the app's (repeatable)")
+	flag.Parse()
+
+	if err := run(*out, *bdj, *a4k, *only, *minApp, versions); err != nil {
+		fmt.Fprintln(os.Stderr, "extpack:", err)
+		os.Exit(1)
+	}
+}
+
+func run(out, bdj, a4k, only, minApp string, versions []string) error {
+	ver := map[string]string{}
+	for _, v := range versions {
+		id, n, ok := strings.Cut(v, "=")
+		if !ok || n == "" {
+			return fmt.Errorf("-v %q: want id=version", v)
+		}
+		if _, ok := extcat.PackageByID(id); !ok {
+			return fmt.Errorf("-v %q: unknown package", v)
+		}
+		ver[id] = n
+	}
+	want := map[string]bool{}
+	for _, id := range strings.Split(only, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			if _, ok := extcat.PackageByID(id); !ok {
+				return fmt.Errorf("-only: unknown package %q", id)
+			}
+			want[id] = true
+		}
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return err
+	}
+	man := extcat.Manifest{Schema: extcat.Schema}
+	if raw, err := os.ReadFile(filepath.Join(out, extcat.ManifestName)); err == nil {
+		_ = json.Unmarshal(raw, &man)
+	}
+	man.Schema = extcat.Schema
+
+	for _, p := range extcat.Packages {
+		if len(want) > 0 && !want[p.ID] {
+			continue
+		}
+		v := p.Version
+		if ver[p.ID] != "" {
+			v = ver[p.ID]
+		}
+		files, err := sources(p, bdj, a4k)
+		if err != nil {
+			return fmt.Errorf("%s: %w", p.ID, err)
+		}
+		name := extcat.ZipName(p.ID, v)
+		dst := filepath.Join(out, name)
+		size, sum, err := writeZip(dst, files)
+		if err != nil {
+			return fmt.Errorf("%s: %w", p.ID, err)
+		}
+		e := extcat.Entry{ID: p.ID, Version: v, Category: p.Category, Size: size, SHA256: sum, URL: name, MinApp: minApp}
+		man.Extensions = slices.DeleteFunc(man.Extensions, func(x extcat.Entry) bool { return x.ID == p.ID })
+		man.Extensions = append(man.Extensions, e)
+		fmt.Printf("%-14s %-8s %8.1f MB  %s\n", p.ID, v, float64(size)/(1<<20), name)
+	}
+	slices.SortFunc(man.Extensions, func(a, b extcat.Entry) int { return strings.Compare(a.ID, b.ID) })
+	man.Generated = time.Now().UTC().Format(time.RFC3339)
+	raw, err := json.MarshalIndent(man, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(out, extcat.ManifestName), append(raw, '\n'), 0o644); err != nil {
+		return err
+	}
+	fmt.Println("manifest:", filepath.Join(out, extcat.ManifestName))
+	return nil
+}
+
+// file is one zip entry: its name in the zip and its content (a path on
+// disk, or bytes).
+type file struct {
+	name string
+	path string
+	data []byte
+}
+
+func sources(p extcat.Package, bdj, a4k string) ([]file, error) {
+	switch p.ID {
+	case "ext-bdj-menu":
+		if bdj == "" {
+			return nil, errors.New("-bdj is required")
+		}
+		if !mpv.BDJValid(bdj) {
+			return nil, fmt.Errorf("%s is not a BD-J runtime (libbluray-j2se-*.jar and jre\\bin\\server\\jvm.dll)", bdj)
+		}
+		return walk(bdj)
+	case "ext-anime4k":
+		if a4k != "download" {
+			if !mpv.Anime4KValid(a4k) {
+				return nil, fmt.Errorf("%s lacks Anime4K's shaders", a4k)
+			}
+			var list []file
+			for _, n := range mpv.Anime4KFiles() {
+				list = append(list, file{name: n, path: filepath.Join(a4k, n)})
+			}
+			return append(list, file{name: "LICENSE.txt", data: []byte(mpv.Anime4KLicense)}), nil
+		}
+		return anime4kUpstream()
+	}
+	return nil, errors.New("no source for this package")
+}
+
+// walk lists a folder's files (the marker of an installed copy left out).
+func walk(root string) ([]file, error) {
+	var out []file
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == extcat.MarkerName {
+			return nil
+		}
+		out = append(out, file{name: rel, path: p})
+		return nil
+	})
+	slices.SortFunc(out, func(a, b file) int { return strings.Compare(a.name, b.name) })
+	return out, err
+}
+
+// anime4kUpstream downloads Anime4K's release and takes the shaders the app
+// uses out of it.
+func anime4kUpstream() ([]file, error) {
+	resp, err := http.Get(mpv.Anime4KUpstreamURL)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s: HTTP %d", mpv.Anime4KUpstreamURL, resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(raw)
+	if hex.EncodeToString(sum[:]) != mpv.Anime4KUpstreamSHA256 {
+		return nil, errors.New("Anime4K release checksum mismatch")
+	}
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		return nil, err
+	}
+	need := mpv.Anime4KFiles()
+	got := map[string][]byte{}
+	for _, f := range zr.File {
+		n := path.Base(f.Name)
+		if !slices.Contains(need, n) || got[n] != nil {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return nil, err
+		}
+		b, err := io.ReadAll(io.LimitReader(rc, 8<<20))
+		rc.Close()
+		if err != nil {
+			return nil, err
+		}
+		got[n] = b
+	}
+	var out []file
+	for _, n := range need {
+		if got[n] == nil {
+			return nil, fmt.Errorf("Anime4K release lacks %s", n)
+		}
+		out = append(out, file{name: n, data: got[n]})
+	}
+	return append(out, file{name: "LICENSE.txt", data: []byte(mpv.Anime4KLicense)}), nil
+}
+
+// writeZip writes files to dst (via a temporary file) and returns its size
+// and SHA-256.
+func writeZip(dst string, files []file) (int64, string, error) {
+	tmp := dst + ".tmp"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return 0, "", err
+	}
+	defer os.Remove(tmp)
+	zw := zip.NewWriter(f)
+	for _, x := range files {
+		h := &zip.FileHeader{Name: x.name, Method: zip.Deflate}
+		h.Modified = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		w, err := zw.CreateHeader(h)
+		if err != nil {
+			f.Close()
+			return 0, "", err
+		}
+		if x.data != nil {
+			_, err = w.Write(x.data)
+		} else {
+			var r *os.File
+			if r, err = os.Open(x.path); err == nil {
+				_, err = io.Copy(w, r)
+				r.Close()
+			}
+		}
+		if err != nil {
+			f.Close()
+			return 0, "", err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		f.Close()
+		return 0, "", err
+	}
+	if err := f.Close(); err != nil {
+		return 0, "", err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		return 0, "", err
+	}
+	r, err := os.Open(dst)
+	if err != nil {
+		return 0, "", err
+	}
+	defer r.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, r)
+	if err != nil {
+		return 0, "", err
+	}
+	return n, hex.EncodeToString(h.Sum(nil)), nil
+}

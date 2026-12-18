@@ -1,0 +1,459 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useApp } from '../context/AppStore';
+import { useT } from '../i18n';
+import { Sheet } from './ui/Overlay';
+import { Badge, Button, PasswordField, Segmented, Switch, TextField } from './ui/Primitives';
+import { Glyph, Icon } from './icons/Icon';
+import { ServerLogo, ServerLogoTile } from './ServerLogo';
+import {
+  PROTOCOLS,
+  defaultPort,
+  displayAddress,
+  emptyServer,
+  parseAddress,
+  protocolMeta,
+  type ServerProtocol,
+} from '../lib/servers';
+import type { HttpScheme, MountServer, ServerTestResult } from '../types/app';
+
+interface ServerEditorProps {
+  open: boolean;
+  server: MountServer | null;
+  onClose: () => void;
+}
+
+/** Guesses a protocol from a pasted address. */
+function detectProtocol(raw: string): ServerProtocol | null {
+  const a = raw.trim().toLowerCase();
+  if (!a) return null;
+  if (a.startsWith('smb://') || a.startsWith('\\\\') || a.startsWith('//')) return 'SMB';
+  if (a.startsWith('nfs://') || /^[\w.-]+:\/\w/.test(a)) return 'NFS';
+  if (/^https?:\/\//.test(a) || /:\d+/.test(a)) {
+    if (a.includes('dav')) return 'WebDAV';
+    if (a.includes('jellyfin')) return 'Jellyfin';
+    if (a.includes('emby') || /:(8096|8920)\b/.test(a)) return 'Emby';
+    return 'WebDAV';
+  }
+  return null;
+}
+
+export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClose }) => {
+  const t = useT();
+  const { saveServer, testServer, showToast, setNav } = useApp();
+  const editing = Boolean(server?.id);
+  const [step, setStep] = useState<'type' | 'form'>('type');
+  const [draft, setDraft] = useState<MountServer>(emptyServer());
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<ServerTestResult | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [showDetail, setShowDetail] = useState(false);
+  const [pasteHint, setPasteHint] = useState('');
+  const [quickPaste, setQuickPaste] = useState('');
+  const [touched, setTouched] = useState(false);
+  const hostRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    if (server) {
+      setDraft({ ...emptyServer(server.protocol as ServerProtocol), ...server });
+      setStep('form');
+    } else {
+      setDraft(emptyServer());
+      setStep('type');
+    }
+    setResult(null);
+    setShowDetail(false);
+    setPasteHint('');
+    setQuickPaste('');
+    setTouched(false);
+  }, [open, server]);
+
+  useEffect(() => {
+    if (open && step === 'form') {
+      const t = window.setTimeout(() => hostRef.current?.focus(), 320);
+      return () => window.clearTimeout(t);
+    }
+  }, [open, step]);
+
+  const meta = protocolMeta(draft.protocol);
+  const patch = (p: Partial<MountServer>) => {
+    setDraft((d) => ({ ...d, ...p }));
+    setResult(null);
+  };
+  const preview = useMemo(() => displayAddress(draft), [draft]);
+  const hostMissing = touched && !draft.host.trim();
+
+  const choose = (p: ServerProtocol, pasted?: string) => {
+    const base = emptyServer(p);
+    let next = { ...base, pinned: true };
+    if (pasted) {
+      const parsed = parseAddress(p, pasted);
+      if (parsed) next = { ...next, ...parsed, scheme: parsed.scheme ?? next.scheme };
+    }
+    setDraft(next);
+    setResult(null);
+    setStep('form');
+  };
+
+  const applyPaste = (value: string): boolean => {
+    const parsed = parseAddress(draft.protocol, value);
+    if (!parsed || !parsed.host) return false;
+    const found: string[] = [];
+    if (parsed.port) found.push(t('servers.editor.parsedPort', { port: parsed.port }));
+    if (parsed.path) found.push(t('servers.editor.parsedPath', { path: parsed.path }));
+    if (parsed.scheme && meta.usesHttp) found.push(parsed.scheme.toUpperCase());
+    patch({
+      host: parsed.host,
+      port: parsed.port ?? draft.port,
+      path: parsed.path || draft.path,
+      scheme: meta.usesHttp ? (parsed.scheme ?? draft.scheme) : draft.scheme,
+    });
+    setPasteHint(found.length ? t('servers.editor.parsedHint', { parts: found.join(t('common.listSep')) }) : '');
+    return true;
+  };
+
+  const runTest = async () => {
+    setTouched(true);
+    if (!draft.host.trim()) {
+      hostRef.current?.focus();
+      return;
+    }
+    setTesting(true);
+    setResult(null);
+    setShowDetail(false);
+    const r = await testServer(draft);
+    setTesting(false);
+    setResult(r);
+  };
+
+  const save = async (andOpen: boolean) => {
+    setTouched(true);
+    if (!draft.host.trim()) {
+      hostRef.current?.focus();
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = await saveServer({ ...draft, name: draft.name.trim() || draft.host.trim() });
+      showToast(editing ? t('servers.editor.savedToast', { name: saved.name }) : t('servers.editor.addedToast', { name: saved.name }));
+      onClose();
+      if (andOpen) setNav(`server:${saved.id}`);
+    } catch (err) {
+      setResult({ ok: false, latencyMs: 0, message: err instanceof Error ? err.message : t('servers.editor.saveFailed') });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const typeStep = (
+    <div className="space-y-4 pt-1">
+      <div className="grid grid-cols-2 gap-2.5">
+        {PROTOCOLS.map((p, i) => (
+          <button
+            key={p.id}
+            type="button"
+            data-kubai-trigger
+            onClick={() => choose(p.id)}
+            className="anim-item group flex items-center gap-3.5 rounded-[14px] p-3.5 text-left"
+            style={
+              {
+                '--i': i,
+                background: 'var(--bg-canvas)',
+                boxShadow: 'inset 0 0 0 0.5px var(--line)',
+                transition: 'transform var(--dur-2) var(--ease-spring), box-shadow var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out)',
+              } as React.CSSProperties
+            }
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = 'translateY(-2px)';
+              e.currentTarget.style.boxShadow = `inset 0 0 0 1px ${p.hue}55, 0 10px 24px -14px ${p.hue}`;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = '';
+              e.currentTarget.style.boxShadow = 'inset 0 0 0 0.5px var(--line)';
+            }}
+          >
+            <ServerLogoTile protocol={p.id} size={48} />
+            <span className="min-w-0">
+              <span className="t-base block font-semibold">{p.label}</span>
+              <span className="t-xs mt-0.5 block" style={{ color: 'var(--ink-3)' }}>
+                {p.blurb}
+              </span>
+            </span>
+          </button>
+        ))}
+        <div className="anim-item flex flex-col justify-center gap-2 rounded-[14px] p-3.5" style={{ '--i': 5, background: 'var(--ctl-base)' } as React.CSSProperties}>
+          <span className="t-xs font-medium" style={{ color: 'var(--ink-2)' }}>
+            {t('servers.editor.pastePrompt')}
+          </span>
+          <span className="field h-9" style={{ background: 'var(--bg-raised)' }}>
+            <input
+              value={quickPaste}
+              placeholder={t('servers.editor.pastePlaceholder')}
+              className="t-xs t-mono"
+              onChange={(e) => setQuickPaste(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const p = detectProtocol(quickPaste);
+                  if (p) choose(p, quickPaste);
+                }
+              }}
+            />
+            {detectProtocol(quickPaste) && (
+              <button type="button" className="btn" data-variant="primary" data-size="sm" style={{ height: 24 }} onClick={() => choose(detectProtocol(quickPaste)!, quickPaste)}>
+                {detectProtocol(quickPaste)}
+                <Glyph name="arrow-right" size={12} strokeWidth={2} />
+              </button>
+            )}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+
+  const portPlaceholder = String(defaultPort(draft.protocol, draft.scheme));
+
+  const formStep = (
+    <div className="space-y-5 pt-1">
+      {/* Address */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="t-xs font-semibold tracking-[0.03em]" style={{ color: 'var(--ink-3)' }}>
+            {t('servers.editor.sectionAddress')}
+          </span>
+          {meta.usesHttp && (
+            <Segmented<HttpScheme>
+              size="sm"
+              value={draft.scheme ?? 'http'}
+              onChange={(scheme) => patch({ scheme, port: draft.port === defaultPort(draft.protocol, draft.scheme) ? undefined : draft.port })}
+              options={[
+                { value: 'http', label: 'HTTP' },
+                { value: 'https', label: 'HTTPS' },
+              ]}
+            />
+          )}
+        </div>
+        <div className="grid grid-cols-[1fr_112px] gap-2.5">
+          <TextField
+            ref={hostRef}
+            label={t('servers.editor.host')}
+            mono
+            value={draft.host}
+            invalid={hostMissing}
+            placeholder={meta.hostPlaceholder}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (/[/\\]/.test(v) && v.length > 6 && applyPaste(v)) return;
+              patch({ host: v });
+              setPasteHint('');
+            }}
+            onPaste={(e) => {
+              const text = e.clipboardData.getData('text');
+              if (/[/\\]|:\d/.test(text) && applyPaste(text)) e.preventDefault();
+            }}
+            hint={hostMissing ? <span style={{ color: 'var(--err)' }}>{t('servers.editor.hostRequired')}</span> : pasteHint || t('servers.editor.hostHint')}
+          />
+          <TextField
+            label={t('servers.editor.port')}
+            mono
+            inputMode="numeric"
+            value={draft.port ? String(draft.port) : ''}
+            placeholder={portPlaceholder}
+            onChange={(e) => {
+              const n = parseInt(e.target.value.replace(/\D/g, ''), 10);
+              patch({ port: Number.isFinite(n) && n > 0 ? Math.min(65535, n) : undefined });
+            }}
+            hint={t('servers.editor.portHint')}
+          />
+        </div>
+        <TextField
+          label={meta.pathLabel}
+          mono
+          value={draft.path ?? ''}
+          placeholder={meta.pathPlaceholder}
+          onChange={(e) => patch({ path: e.target.value })}
+          leading={
+            <span style={{ color: 'var(--ink-3)' }}>
+              <Icon name="folder" size={15} still />
+            </span>
+          }
+        />
+        {result?.shares && result.shares.length > 0 && (
+          <div className="anim-fade space-y-1.5">
+            <span className="t-xs" style={{ color: 'var(--ink-3)' }}>
+              {t('servers.editor.chooseShare')}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {result.shares.map((s) => {
+                const on = (draft.path ?? '').split('/')[0] === s;
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => {
+                      setDraft((d) => ({ ...d, path: s, name: d.name || s }));
+                    }}
+                    className="ease-ui t-xs flex h-7 items-center gap-1.5 rounded-full px-3 font-medium"
+                    style={{
+                      background: on ? 'var(--accent)' : 'var(--ctl-base)',
+                      color: on ? 'var(--accent-fg)' : 'var(--ink-1)',
+                    }}
+                  >
+                    {on && <Glyph name="check" size={12} strokeWidth={2.2} />}
+                    {s}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {draft.scheme === 'https' && meta.usesHttp && (
+          <div className="flex items-center justify-between rounded-[10px] px-3 py-2" style={{ background: 'var(--ctl-base)' }}>
+            <div>
+              <div className="t-xs font-medium">{t('servers.editor.skipTls')}</div>
+              <div className="t-xs" style={{ color: 'var(--ink-3)' }}>
+                {t('servers.editor.skipTlsHint')}
+              </div>
+            </div>
+            <Switch size="sm" checked={Boolean(draft.skipTlsVerify)} onChange={(skipTlsVerify) => patch({ skipTlsVerify })} ariaLabel={t('servers.editor.skipTls')} />
+          </div>
+        )}
+      </section>
+
+      {/* Account */}
+      <section className="space-y-3">
+        <span className="t-xs block font-semibold tracking-[0.03em]" style={{ color: 'var(--ink-3)' }}>
+          {t('servers.editor.sectionAccount')}
+        </span>
+        <div className="grid grid-cols-2 gap-2.5">
+          <TextField
+            label={t('servers.editor.username')}
+            value={draft.username ?? ''}
+            placeholder={draft.protocol === 'SMB' ? t('servers.editor.usernameSmbPlaceholder') : t('common.optional')}
+            onChange={(e) => patch({ username: e.target.value })}
+            hint={meta.userHint}
+          />
+          <PasswordField
+            label={draft.protocol === 'Emby' || draft.protocol === 'Jellyfin' ? t('servers.editor.passwordOrApiKey') : t('servers.editor.password')}
+            value={draft.password ?? ''}
+            placeholder={t('common.optional')}
+            onChange={(e) => patch({ password: e.target.value })}
+          />
+        </div>
+      </section>
+
+      {/* Display */}
+      <section className="space-y-3">
+        <span className="t-xs block font-semibold tracking-[0.03em]" style={{ color: 'var(--ink-3)' }}>
+          {t('servers.editor.sectionDisplay')}
+        </span>
+        <div className="grid grid-cols-2 gap-2.5">
+          <TextField label={t('servers.editor.name')} value={draft.name} placeholder={draft.host || t('servers.editor.namePlaceholder')} onChange={(e) => patch({ name: e.target.value })} />
+          <TextField label={t('servers.editor.remark')} value={draft.remark ?? ''} placeholder={t('servers.editor.remarkPlaceholder')} onChange={(e) => patch({ remark: e.target.value })} />
+        </div>
+        <div className="flex items-center justify-between rounded-[10px] px-3 py-2.5" style={{ background: 'var(--ctl-base)' }}>
+          <div className="flex items-center gap-2.5">
+            <Icon name="pin" size={16} still />
+            <span className="t-base font-medium">{t('servers.editor.pinToSidebar')}</span>
+          </div>
+          <Switch size="sm" checked={draft.pinned} onChange={(pinned) => patch({ pinned })} ariaLabel={t('servers.editor.pinToSidebar')} />
+        </div>
+      </section>
+
+      {/* Preview + result */}
+      <div className="space-y-2">
+        <div className="flex h-10 items-center gap-2.5 rounded-[12px] px-3" style={{ background: 'var(--bg-sunken)', boxShadow: 'inset 0 0 0 0.5px var(--line)' }}>
+          <span style={{ color: meta.hue }}>
+            <ServerLogo protocol={draft.protocol} size={16} still />
+          </span>
+          <span className="t-xs t-mono min-w-0 flex-1 truncate" style={{ color: preview ? 'var(--ink-1)' : 'var(--ink-3)', userSelect: 'text' }}>
+            {preview ? `${preview}${draft.username ? `\u2003${t('servers.editor.previewUser', { user: draft.username })}` : ''}` : t('servers.editor.previewEmpty')}
+          </span>
+        </div>
+        {result && (
+          <div
+            className="anim-pop overflow-hidden rounded-[12px] px-3.5 py-3"
+            style={{ background: result.ok ? 'var(--ok-soft)' : 'var(--err-soft)', color: result.ok ? 'var(--ok)' : 'var(--err)' }}
+          >
+            <div className="flex items-start gap-2.5">
+              <span className="mt-0.5">
+                <Icon name={result.ok ? 'circle-check' : 'circle-alert'} size={17} still />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="t-base font-semibold">{result.message}</div>
+                <div className="t-xs mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1" style={{ color: 'var(--ink-2)' }}>
+                  {result.latencyMs > 0 && <span className="t-num">{t('servers.editor.latencyMs', { ms: result.latencyMs })}</span>}
+                  {result.serverName && <span>{result.serverName}</span>}
+                  {result.version && <span className="t-mono">v{result.version}</span>}
+                  {result.detail && (
+                    <button type="button" className="underline-offset-2 hover:underline" onClick={() => setShowDetail((v) => !v)}>
+                      {showDetail ? t('servers.editor.hideDetail') : t('servers.editor.techDetail')}
+                    </button>
+                  )}
+                </div>
+                {showDetail && result.detail && (
+                  <div className="t-xs t-mono anim-fade mt-2 rounded-[8px] px-2.5 py-2" style={{ background: 'var(--bg-raised)', color: 'var(--ink-2)', userSelect: 'text' }}>
+                    {result.detail}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      width={600}
+      leading={
+        step === 'form' && !editing ? (
+          <button
+            type="button"
+            data-tip={t('servers.editor.changeType')}
+            onClick={() => setStep('type')}
+            className="btn-round"
+            data-size="lg"
+            style={{ background: 'transparent', padding: 0 }}
+            data-kubai-trigger
+          >
+            <ServerLogoTile protocol={draft.protocol} size={40} />
+          </button>
+        ) : step === 'form' ? (
+          <ServerLogoTile protocol={draft.protocol} size={40} />
+        ) : (
+          <span className="flex h-10 w-10 items-center justify-center rounded-full" style={{ background: 'var(--accent-soft-strong)', color: 'var(--accent-ink)' }}>
+            <Icon name="server-rack" level="nav" size={20} />
+          </span>
+        )
+      }
+      title={step === 'type' ? t('servers.editor.titleAdd') : editing ? t('servers.editor.titleEdit', { name: server?.name }) : t('servers.editor.titleConnect', { label: meta.label })}
+      subtitle={step === 'type' ? t('servers.editor.subtitleAdd') : meta.blurb}
+      footer={
+        step === 'form' ? (
+          <>
+            <Button icon="activity" loading={testing} onClick={() => void runTest()}>
+              {testing ? t('servers.editor.testing') : t('servers.editor.testConnection')}
+            </Button>
+            {result && (
+              <Badge tone={result.ok ? 'ok' : 'err'}>{result.ok ? t('servers.editor.okMs', { ms: result.latencyMs }) : t('servers.editor.connectFailed')}</Badge>
+            )}
+            <div className="flex-1" />
+            <Button variant="ghost" onClick={onClose}>
+              {t('common.cancel')}
+            </Button>
+            <Button variant="primary" loading={saving} onClick={() => void save(!editing)}>
+              {editing ? t('common.save') : t('servers.editor.saveAndOpen')}
+            </Button>
+          </>
+        ) : undefined
+      }
+    >
+      <div key={step} className="anim-page">
+        {step === 'type' ? typeStep : formStep}
+      </div>
+    </Sheet>
+  );
+};

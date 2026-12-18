@@ -1,0 +1,354 @@
+/* The music screen (MusicStage.tsx): a flat record player on a plain
+   ground. Solid colours and crisp vector shapes; no gloss, sheen, glow or
+   gradient. Depth comes only from one soft drop shadow under the things
+   that sit above the deck (platter, arm, knob). Two tones: light (warm
+   white deck) and dark (graphite). Only transforms and opacity animate. */
+
+/* ---------- Ground ---------- */
+
+.tt-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--tt-ground);
+  --tt-ground: #131315;
+  --tt-tint-mix: 12%;
+}
+.tt-backdrop[data-tone="light"] { --tt-ground: #e7e6e2; --tt-tint-mix: 6%; }
+/* The cover's colour, mixed faintly into the ground (one flat colour). */
+.tt-backdrop-tint {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--tt-ground), var(--tt-tint) var(--tt-tint-mix));
+  animation: tt-fade-in 900ms var(--ease-out) both;
+}
+
+/* ---------- Materials ---------- */
+
+.tt-stage {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  pointer-events: none;
+  color: var(--tt-ink);
+  /* Words */
+  --tt-ink: #efede8;
+  --tt-ink-2: rgba(239, 237, 232, 0.62);
+  --tt-ink-3: rgba(239, 237, 232, 0.4);
+  --tt-line: rgba(239, 237, 232, 0.16);
+  /* Deck */
+  --tt-deck: #1d1d20;
+  --tt-deck-edge: rgba(255, 255, 255, 0.055);
+  --tt-base: #28282b;
+  --tt-hairline: rgba(0, 0, 0, 0.5);
+  --tt-wordmark: rgba(239, 237, 232, 0.24);
+  --tt-drop: rgba(0, 0, 0, 0.55);
+  /* Platter */
+  --tt-platter-top: #3a3b3e;
+  --tt-platter-rim: #2c2d30;
+  /* Metal parts: light, mid, dark (counterweight, screws) */
+  --tt-m1: #b3b5b8;
+  --tt-m2: #8b8d91;
+  --tt-m3: #2e2f32;
+  --tt-weight: #505155;
+  --tt-knob-skirt: #2f3033;
+  --tt-knob-cap: #45464a;
+  --tt-cart: #141416;
+  --tt-accent: #ee6a3c;
+  /* Record and label */
+  --tt-vinyl: #0f0f10;
+  --tt-paper: #ddd5c1;
+  --tt-label-ink: #3a342a;
+}
+.tt-stage[data-tone="light"] {
+  --tt-ink: #1a1b1e;
+  --tt-ink-2: rgba(26, 27, 30, 0.6);
+  --tt-ink-3: rgba(26, 27, 30, 0.42);
+  --tt-line: rgba(26, 27, 30, 0.15);
+  --tt-deck: #f4f3ef;
+  --tt-deck-edge: rgba(40, 34, 26, 0.07);
+  --tt-base: #e5e4df;
+  --tt-hairline: rgba(30, 28, 24, 0.16);
+  --tt-wordmark: rgba(30, 28, 24, 0.28);
+  --tt-drop: rgba(50, 42, 30, 0.22);
+  --tt-platter-top: #d6d6d4;
+  --tt-platter-rim: #c4c4c2;
+  --tt-m1: #bcbec2;
+  --tt-m2: #9a9da1;
+  --tt-m3: #3b3c40;
+  --tt-weight: #3b3c40;
+  --tt-knob-skirt: #a3a6a9;
+  --tt-knob-cap: #c8cacd;
+  --tt-cart: #232326;
+  --tt-accent: #e2552b;
+  --tt-vinyl: #141415;
+  --tt-paper: #efe8d6;
+  --tt-label-ink: #3a352c;
+}
+
+/* ---------- Layout ---------- */
+
+.tt-layout {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(32px, 6.5cqw, 120px);
+  padding: 3% 5%;
+}
+.tt-stage[data-layer="full"] .tt-layout { padding: 64px 7% 132px; }
+.tt-unit {
+  flex: none;
+  width: min(96cqh, 58cqw, 1000px);
+  aspect-ratio: 1.25;
+}
+.tt-stage[data-layer="full"] .tt-unit { width: min(calc((100cqh - 220px) * 1.25), 56cqw, 1080px); }
+/* The words: left-aligned beside the deck, on its optical centre line. */
+.tt-info {
+  flex: 0 1 auto;
+  max-width: 440px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  pointer-events: auto;
+  user-select: text;
+  animation: tt-info-in 700ms var(--ease-out) both 120ms;
+}
+@keyframes tt-info-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+/* Narrow or tall: the deck above, the words centred under it. */
+@container (max-aspect-ratio: 13/10) {
+  .tt-layout { flex-direction: column; gap: clamp(16px, 3.5cqh, 40px); }
+  .tt-unit { width: min(64cqh, 86cqw, 820px); }
+  .tt-stage[data-layer="full"] .tt-unit { width: min(calc((100cqh - 300px) * 1.25 * 0.72), 84cqw, 900px); }
+  .tt-info { flex: none; width: min(560px, 90cqw); max-width: none; align-items: center; text-align: center; }
+  .tt-chips { justify-content: center; }
+}
+
+/* ---------- Words ---------- */
+
+.tt-title {
+  margin: 0;
+  max-width: 100%;
+  font-size: clamp(28px, 3.5cqw, 54px);
+  line-height: 1.08;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.tt-artist {
+  max-width: 100%;
+  margin-top: clamp(8px, 1.4cqh, 14px);
+  color: var(--tt-ink-2);
+  font-size: clamp(14px, 1.4cqw, 21px);
+  line-height: 1.3;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.tt-album {
+  display: flex;
+  max-width: 100%;
+  gap: 12px;
+  margin-top: 6px;
+  color: var(--tt-ink-3);
+  font-size: clamp(13px, 1.05cqw, 16px);
+  line-height: 1.4;
+  font-weight: 500;
+}
+.tt-year { flex: none; font-variant-numeric: tabular-nums; }
+.tt-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: clamp(18px, 3.6cqh, 34px); }
+.tt-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--tt-line);
+  color: var(--tt-ink-2);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tt-chip[data-hi] { box-shadow: none; background: var(--tt-ink); color: var(--tt-chip-on, #111); }
+.tt-stage[data-tone="dark"] .tt-chip[data-hi] { --tt-chip-on: #141416; }
+.tt-stage[data-tone="light"] .tt-chip[data-hi] { --tt-chip-on: #f6f4f0; }
+
+/* ---------- The deck ---------- */
+
+.tt-plinth {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 2.4% / 3%;
+  background: var(--tt-deck);
+  box-shadow: 0 0 0 1px var(--tt-deck-edge), 0 24px 48px -28px var(--tt-drop);
+  animation: tt-deck-in 900ms var(--ease-out) both;
+}
+@keyframes tt-deck-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.tt-plinth-art { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.tt-wordmark { font-family: var(--font-sans); font-weight: 600; letter-spacing: 0.5px; fill: var(--tt-wordmark); }
+.tt-base { fill: var(--tt-base); stroke: var(--tt-hairline); }
+.tt-rest { fill: var(--tt-m2); }
+.tt-rest-slot { fill: var(--tt-m3); }
+
+/* Metal parts: flat fills, a hairline where two light shapes meet. */
+.tt-m1 { fill: var(--tt-m1); }
+.tt-m2 { fill: var(--tt-m2); }
+.tt-m3 { fill: var(--tt-m3); }
+.tt-weight { fill: var(--tt-weight); }
+.tt-m2-line { stroke: var(--tt-m2); }
+.tt-m3-line { fill: var(--tt-m2); }
+.tt-m-shade { fill: rgba(0, 0, 0, 0.07); }
+.tt-hair { stroke: var(--tt-hairline); }
+.tt-cart { fill: var(--tt-cart); }
+.tt-stylus { fill: var(--tt-accent); }
+
+/* The knob: a cap on a skirt with one orange mark; it turns to "on" while
+   the record plays. */
+.tt-knob {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--tt-knob-skirt);
+  box-shadow: 0 0.12em 0.4em -0.05em var(--tt-drop);
+  font-size: clamp(6px, 1cqw, 14px);
+}
+.tt-knob-cap {
+  position: absolute;
+  inset: 9%;
+  border-radius: 50%;
+  background: var(--tt-knob-cap);
+  transform: rotate(-40deg);
+  transition: transform 700ms cubic-bezier(0.3, 0, 0.1, 1);
+}
+.tt-knob-mark {
+  position: absolute;
+  left: 50%;
+  top: 9%;
+  width: 7%;
+  height: 32%;
+  translate: -50% 0;
+  border-radius: 99px;
+  background: var(--tt-accent);
+}
+.tt-plinth[data-playing] .tt-knob-cap { transform: rotate(40deg); }
+
+/* The cue lever: down while playing, up when the arm is lifted. */
+.tt-cue { position: absolute; transform-origin: 50% 20%; transform: rotate(-16deg); transition: transform 320ms var(--ease-out); }
+.tt-cue[data-lifted] { transform: rotate(-48deg); }
+.tt-cue-art { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+
+/* Platter, record, label. */
+.tt-platter-pos { position: absolute; }
+.tt-platter-shadow {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  transform: translateY(1.2%);
+  background: var(--tt-drop);
+  filter: blur(8px);
+  opacity: 0.8;
+}
+.tt-platter { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.tt-platter-rim { fill: var(--tt-platter-rim); }
+.tt-platter-top { fill: var(--tt-platter-top); }
+.tt-spin { position: absolute; inset: 0; will-change: transform; }
+.tt-record { position: absolute; border-radius: 50%; }
+.tt-record-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.tt-vinyl { fill: var(--tt-vinyl); }
+.tt-vinyl-band { stroke: var(--tt-vinyl); }
+.tt-groove { stroke: #fff; }
+.tt-label {
+  position: absolute;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--tt-paper);
+}
+.tt-label-art,
+.tt-label-cover { position: absolute; inset: 0; width: 100%; height: 100%; display: block; animation: tt-fade-in 600ms var(--ease-out) both; }
+.tt-label-cover { object-fit: cover; }
+@keyframes tt-fade-in { from { opacity: 0; } }
+.tt-paper { fill: var(--tt-paper); }
+.tt-ink { fill: var(--tt-label-ink); font-family: var(--font-sans); }
+.tt-ink-line { stroke: var(--tt-label-ink); stroke-opacity: 0.35; }
+.tt-label-title { font-weight: 600; letter-spacing: 0.2px; }
+.tt-label-small { font-weight: 500; }
+.tt-spindle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1.7%;
+  height: 1.7%;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: var(--tt-m1);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.35);
+}
+
+/* The tonearm and its shadow: rotated about the pivot (Web Animations),
+   lifted with a transition. */
+.tt-arm { position: absolute; pointer-events: none; }
+.tt-arm-rot,
+.tt-arm-lift { position: absolute; inset: 0; }
+.tt-arm-rot { will-change: transform; }
+.tt-arm-art { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.tt-arm-lift { transition: transform 300ms var(--ease-out), opacity 300ms var(--ease-out); }
+.tt-arm:not(.tt-arm-shadow) .tt-arm-lift[data-lifted] { transform: scale(1.018); }
+.tt-arm-sil { fill: #000; }
+.tt-arm-sil-line { stroke: #000; }
+.tt-arm-shadow { filter: blur(2px); opacity: 0.4; }
+.tt-stage[data-tone="light"] .tt-arm-shadow { opacity: 0.16; }
+.tt-arm-shadow .tt-arm-lift[data-lifted] { transform: translate(2%, 1.4%) scale(1.018); opacity: 0.6; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tt-plinth, .tt-info, .tt-backdrop-tint, .tt-label-art, .tt-label-cover { animation: none; }
+  .tt-cue, .tt-knob-cap { transition: none; }
+}
+:root[data-motion="reduced"] :is(.tt-plinth, .tt-info, .tt-backdrop-tint, .tt-label-art, .tt-label-cover) { animation: none; }
+:root[data-motion="reduced"] :is(.tt-cue, .tt-knob-cap) { transition: none; }
+
+/* Full screen: the words grow with the deck. */
+.tt-stage[data-layer="full"] .tt-info { max-width: 560px; }
+.tt-stage[data-layer="full"] .tt-title { font-size: clamp(30px, 3.6cqw, 72px); }
+.tt-stage[data-layer="full"] .tt-artist { font-size: clamp(15px, 1.55cqw, 28px); }
+.tt-stage[data-layer="full"] .tt-album { font-size: clamp(13px, 1cqw, 19px); }
+.tt-stage[data-layer="full"] .tt-chip { height: clamp(20px, 1.25cqw, 26px); padding: 0 clamp(7px, 0.45cqw, 10px); font-size: clamp(10.5px, 0.68cqw, 13px); }
+
+/* ---------- The player chrome over the music screen ----------
+   No picture to frame: the bars are clear and the controls float on the
+   ground; buttons for the picture (HDR, ratio, enhancement, subtitles)
+   step aside, and the title moves onto the stage. */
+.player-root:has(.tt-backdrop) .player-bar { background: transparent; box-shadow: none; }
+.player-root:has(.tt-stage) .player-bar-top > div,
+.player-root:has(.tt-stage) .fs-title { visibility: hidden; }
+.player-root:has(.tt-stage) :is([data-card="picture"], [data-card="aspect"], [data-card="enhance"], [data-card="subtitle"]) { display: none; }
+.player-root:has(.tt-stage) .pod:has(> [data-card="enhance"]:only-child) { display: none; }
+.player-root:has(.tt-stage[data-tone="dark"]) .pod.glass { background: rgba(14, 14, 16, 0.4); backdrop-filter: blur(22px) saturate(1.4); }
+
+/* Light tone: dark ink on light glass. */
+.player-root:has(.tt-stage[data-tone="light"]) .pod { background: rgba(20, 20, 24, 0.055); }
+.player-root:has(.tt-stage[data-tone="light"]) .pod.glass { background: rgba(255, 255, 255, 0.55); box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08); backdrop-filter: blur(22px) saturate(1.4); }
+.player-root:has(.tt-stage[data-tone="light"]) .pod .btn-round { color: rgba(23, 24, 27, 0.78); }
+.player-root:has(.tt-stage[data-tone="light"]) .pod .btn-round:hover { color: #111; }
+.player-root:has(.tt-stage[data-tone="light"]) .pod .btn-round:not([data-tone="accent"]):not([data-on="true"]):hover,
+.player-root:has(.tt-stage[data-tone="light"]) .pod .pod-btn:hover { background: rgba(0, 0, 0, 0.06); }
+.player-root:has(.tt-stage[data-tone="light"]) .pod .btn-round[data-tone="accent"] { background: #1d1e22; color: #fff; }
+.player-root:has(.tt-stage[data-tone="light"]) .pod .pod-btn { color: rgba(23, 24, 27, 0.82) !important; }
+.player-root:has(.tt-stage[data-tone="light"]) .pod :is(.text-white, [class*="text-white/"]) { color: rgba(23, 24, 27, 0.7) !important; }
+.player-root:has(.tt-stage[data-tone="light"]) .pod .scrub-rail { background: rgba(0, 0, 0, 0.1); }
+.player-root:has(.tt-stage[data-tone="light"]) .pod .scrub[data-active="true"] .scrub-rail,
+.player-root:has(.tt-stage[data-tone="light"]) .pod .flat-slider:hover .scrub-rail { background: rgba(0, 0, 0, 0.14); }
+.player-root:has(.tt-stage[data-tone="light"]) .pod .scrub-fill { background: rgba(23, 24, 27, 0.82); }
+.player-root:has(.tt-stage[data-tone="light"]) .pod .scrub-buf { background: rgba(0, 0, 0, 0.07); }
+.player-root:has(.tt-stage[data-tone="light"]) .pod .scrub-hover { background: rgba(0, 0, 0, 0.12); }
+.player-root:has(.tt-stage[data-tone="light"]) [class~="flex-1"][class~="justify-center"] > .tip-text { color: rgba(23, 24, 27, 0.6) !important; }

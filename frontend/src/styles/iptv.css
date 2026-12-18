@@ -1,0 +1,158 @@
+/* 电视直播 (IPTV): channel tiles, cards and rows. */
+
+/* Logo tiles follow the theme: a soft light grey in the light theme,
+   graphite in the dark. Logos are drawn for TV screens and many are white
+   (or black) marks on clear; ChannelLogo measures each logo once and sets
+   data-tone, and only a logo whose ink would vanish gets a plate of the
+   opposite tone. */
+.iptv-tile {
+  background: color-mix(in oklab, var(--ink-1) 5%, var(--bg-raised));
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+.iptv-tile[data-tone="light"] {
+  background: #2c2e33;
+}
+[data-theme="dark"] .iptv-tile {
+  background: #26282c;
+}
+[data-theme="dark"] .iptv-tile[data-tone="dark"] {
+  background: #e4e5e8;
+}
+.iptv-tile-dark {
+  background: rgba(255, 255, 255, 0.06);
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+.iptv-tile-dark[data-tone="dark"] {
+  background: rgba(255, 255, 255, 0.86);
+}
+/* A faint shadow lifts marks off a dark tile; on a light one it would
+   only smudge them. */
+[data-theme="dark"] .iptv-tile:not([data-tone="dark"]) .iptv-logo,
+.iptv-tile[data-tone="light"] .iptv-logo,
+.iptv-tile-dark:not([data-tone="dark"]) .iptv-logo {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
+}
+
+/* No logo: the short name on a flat, faintly tinted colour of the tile's
+   tone (no gradient). */
+.iptv-mono {
+  background: color-mix(in oklab, hsl(var(--mono-h) 38% 56%) 15%, color-mix(in oklab, var(--ink-1) 5%, var(--bg-raised)));
+  color: hsl(var(--mono-h) 26% 34%);
+}
+[data-theme="dark"] .iptv-mono {
+  background: color-mix(in oklab, hsl(var(--mono-h) 30% 42%) 22%, #26282c);
+  color: rgba(255, 255, 255, 0.86);
+}
+.player-root .iptv-mono {
+  background: color-mix(in oklab, hsl(var(--mono-h) 30% 46%) 24%, rgba(255, 255, 255, 0.07));
+  color: rgba(255, 255, 255, 0.86);
+}
+
+/* ---------- Channel cards (grid) ---------- */
+.iptv-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-raised);
+  text-align: left;
+  transition:
+    transform var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+.iptv-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-float);
+}
+.iptv-card:active {
+  transform: translateY(0) scale(0.985);
+}
+.iptv-play {
+  opacity: 0;
+  transform: scale(0.86);
+  transition:
+    opacity var(--dur-2) var(--ease-out),
+    transform var(--dur-2) var(--ease-spring);
+}
+.iptv-card:hover .iptv-play,
+.iptv-row:hover .iptv-play {
+  opacity: 1;
+  transform: scale(1);
+}
+.iptv-card[data-playing="true"] {
+  box-shadow:
+    0 0 0 1.5px var(--accent),
+    var(--shadow-raised);
+}
+
+/* The thin programme bar. */
+.iptv-bar {
+  position: relative;
+  height: 3px;
+  border-radius: 9999px;
+  background: var(--ctl-hover);
+  overflow: hidden;
+}
+.iptv-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--ink-1);
+  opacity: 0.78;
+}
+.player-root .iptv-bar {
+  background: rgba(255, 255, 255, 0.16);
+}
+.player-root .iptv-bar > span {
+  background: #fff;
+  opacity: 0.92;
+}
+
+/* ---------- Rows (list) ---------- */
+.iptv-row {
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+
+/* The 直播 mark: a red dot that breathes, beside the word. */
+.iptv-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: #ff453a;
+  box-shadow: 0 0 0 3px rgba(255, 69, 58, 0.22);
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+/* Off air (reconnecting, or the signal is lost). */
+.iptv-live-dot[data-off] {
+  background: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.1);
+}
+
+/* The page never scrolls: the group rail and the channel pane scroll on
+   their own, each the page's full height (so the rail never depends on how
+   many channels the pane holds) and running up under the top bar and the
+   page's bar (in #chrome-sub, --chrome-extra tall), whose blur covers what
+   scrolls beneath; at rest nothing sits under it. */
+.iptv-rail,
+.iptv-pane {
+  padding-top: calc(58px + var(--chrome-extra, 0px) + 12px);
+  overflow-anchor: none;
+}
+/* The cards end where the bar's last button does (its px-6, less the
+   10px scrollbar gutter). */
+.iptv-pane {
+  padding-right: calc(1.5rem - 10px);
+}
+.iptv-rail::-webkit-scrollbar-track,
+.iptv-pane::-webkit-scrollbar-track {
+  margin-top: calc(58px + var(--chrome-extra, 0px));
+}
+
+/* The number typed in the player, big over the picture. */
+.iptv-typed {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}

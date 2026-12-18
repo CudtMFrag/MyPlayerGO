@@ -1,0 +1,17 @@
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF
+*.ps1 text eol=crlf
+*.iss text eol=crlf
+*.bat text eol=crlf
+
+# Binary files
+*.png binary
+*.webp binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+*.syso binary
+*.exe binary
+*.dll binary
+*.zip binary

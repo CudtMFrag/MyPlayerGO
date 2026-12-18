@@ -1,0 +1,323 @@
+/* 观影票根: the stage that offers a pass, the pass itself, the 票夹. */
+
+.tk-pass { position: relative; }
+.tk-pass canvas { display: block; }
+.tk-pass:not([data-ready]) canvas { opacity: 0; }
+.tk-pass canvas { transition: opacity 240ms var(--ease-out); }
+
+/* ---------- The stage ---------- */
+
+.tk-stage .tk-pass-slot .tk-pass {
+  filter: drop-shadow(0 26px 34px rgba(0, 0, 0, 0.3)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.16));
+}
+.tk-layout { animation: tk-fade-in var(--dur-3) var(--ease-out) both; }
+.tk-stage[data-state="closed"] .tk-layout { animation: tk-leave 200ms var(--ease-in) both; }
+
+.tk-enter { animation: tk-rise 720ms var(--ease-spring) both; }
+.tk-stage[data-auto] .tk-enter { animation-duration: 900ms; animation-delay: 80ms; }
+.tk-panel { animation: tk-panel-in 520ms var(--ease-out) 140ms both; }
+
+@keyframes tk-fade-in { from { opacity: 0; } }
+@keyframes tk-leave { to { opacity: 0; transform: scale(0.97); } }
+@keyframes tk-rise {
+  from { opacity: 0; transform: translateY(44px) scale(0.95) rotate(-1.5deg); }
+  45% { opacity: 1; }
+}
+@keyframes tk-panel-in { from { opacity: 0; transform: translateX(18px); } }
+
+/* Tearing off the stub: it gives a little at the perforation, then peels
+   away from the left and drops; the pass answers with a small jolt. */
+.tk-pass[data-tear="tearing"] .tk-stub {
+  transform-origin: 100% 0;
+  animation: tk-tear 940ms both;
+}
+.tk-pass[data-tear="tearing"] .tk-body { animation: tk-jolt 560ms var(--ease-spring) 170ms both; }
+@keyframes tk-tear {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  18% { transform: translateY(2px) rotate(-1.2deg); animation-timing-function: cubic-bezier(0.3, 0, 0.7, 0.3); }
+  40% { transform: translate(-4px, 9px) rotate(-6deg); opacity: 1; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5); }
+  100% { transform: translate(-46px, 280px) rotate(-26deg); opacity: 0; }
+}
+@keyframes tk-jolt {
+  0% { transform: none; }
+  35% { transform: translateY(-6px); }
+  100% { transform: none; }
+}
+
+.tk-panel {
+  width: 320px;
+  padding: 22px;
+  border-radius: 20px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-float);
+}
+
+.tk-stars { display: flex; align-items: center; gap: 2px; height: 34px; margin-left: -3px; }
+.tk-star {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  transition: transform 180ms var(--ease-spring), background-color 160ms var(--ease-out);
+}
+.tk-star:hover { transform: scale(1.12); }
+.tk-star:active { transform: scale(0.94); }
+.tk-star-empty { fill: color-mix(in srgb, var(--ink-1) 13%, transparent); }
+.tk-star-full { fill: #f0b232; }
+.tk-stars-value { margin-left: 8px; font-size: var(--text-xs); font-weight: 600; color: var(--ink-3); min-width: 24px; }
+
+.tk-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  margin: 0 -8px;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--ink-3);
+  transition: color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+}
+.tk-link:hover { color: var(--ink-1); background: var(--row-hover); }
+.tk-link[data-danger="true"]:hover,
+.tk-link[data-armed="true"] { color: var(--err); }
+
+/* ---------- 票夹 ---------- */
+
+.tk-year-num { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
+.tk-months {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 34px 40px;
+}
+.tk-month { width: 360px; }
+
+/* A month's stack (TicketWallet): a box of fixed height with every pass
+   placed in it by a transform (--y, plus --hy while hovered), so hovering,
+   opening and closing move composited layers only. One calm spring (about
+   3 % overshoot) moves them all. */
+.tk-stack {
+  --tk-spring: cubic-bezier(0.3, 1.18, 0.4, 1);
+  position: relative;
+  margin-top: 8px;
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  .tk-stack {
+    --tk-spring: linear(0, 0.0456, 0.1538, 0.2912, 0.435, 0.5704, 0.6894, 0.7883, 0.8666, 0.9257, 0.9681, 0.9967, 1.0145, 1.0241, 1.028, 1.028, 1.0256, 1.022, 1.018, 1.014, 1.0104, 1.0073, 1.0048, 1.0028, 1.0014, 1.0004, 0.9998, 0.9994, 1);
+  }
+}
+.tk-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 360px;
+  transform: translate3d(0, calc(var(--y, 0px) + var(--hy, 0px)), 0);
+  transition: transform 560ms var(--tk-spring);
+}
+.tk-stack:hover .tk-card,
+.tk-stack[data-open] .tk-card { will-change: transform; }
+
+/* Hovered, a pass rises a little and the passes in front of it make way:
+   its strip grows by 10 px and still ends in empty paper (it shows 116 of
+   the 126 px above its 开场 labels; the pass behind keeps 12 px under its
+   last line). */
+:root:not([data-motion="reduced"]) .tk-card:not([data-open]):hover { --hy: -3px; }
+:root:not([data-motion="reduced"]) .tk-card:not([data-open]):hover ~ .tk-card { --hy: 7px; }
+
+.tk-card-hit {
+  position: relative;
+  display: block;
+  width: 360px;
+  text-align: left;
+  border-radius: 16px 16px 0 0;
+}
+.tk-card[data-front] .tk-card-hit { border-radius: 16px; }
+/* The focus ring follows what shows of the pass (a stacked one: its strip). */
+.tk-card-hit:focus-visible { outline: none; }
+.tk-card-hit:focus-visible::after {
+  height: 100%;
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent);
+}
+.tk-card:not([data-front]):not([data-whole]) .tk-card-hit:focus-visible::after { height: 106px; }
+
+/* The pass and its edge: a short shadow cast up onto the pass behind (it
+   stays inside the empty paper there) and, at the front, a soft one under
+   the stack. The wrapper also clips the front pass while it unfolds. */
+.tk-reveal {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px 16px 0 0;
+  pointer-events: none;
+  filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.06)) drop-shadow(0 -3px 6px rgba(0, 0, 0, 0.1));
+}
+.tk-card[data-front] .tk-reveal,
+.tk-card[data-whole] .tk-reveal { border-radius: 16px; }
+.tk-card[data-front] .tk-reveal { filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.06)) drop-shadow(0 -3px 6px rgba(0, 0, 0, 0.1)) drop-shadow(0 14px 22px rgba(0, 0, 0, 0.16)); }
+.tk-card[data-open] .tk-reveal { filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.06)) drop-shadow(0 -3px 6px rgba(0, 0, 0, 0.1)) drop-shadow(0 20px 34px rgba(0, 0, 0, 0.22)); }
+[data-theme="dark"] .tk-card[data-front] .tk-reveal,
+[data-theme="dark"] .tk-card[data-open] .tk-reveal { filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.2)) drop-shadow(0 -3px 6px rgba(0, 0, 0, 0.24)) drop-shadow(0 16px 30px rgba(0, 0, 0, 0.5)); }
+[data-theme="dark"] .tk-card:not([data-front]):not([data-open]) .tk-reveal { filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.2)) drop-shadow(0 -3px 6px rgba(0, 0, 0, 0.24)); }
+.tk-reveal .tk-pass { animation: tk-strip-in 420ms var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 40ms); }
+
+/* The lit top edge that keeps two passes of one colour apart. */
+.tk-card-hit::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 16px;
+  border-radius: 16px 16px 0 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+}
+/* A hovered pass's deeper shadow, cast up onto the passes behind: faded in,
+   never repainted. */
+.tk-card-hit::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow: 0 -8px 16px -6px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  transition: opacity 320ms var(--ease-out);
+  pointer-events: none;
+}
+.tk-card:not([data-open]):hover .tk-card-hit::before { opacity: 1; }
+
+.tk-card-actions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  padding-top: 14px;
+  animation: tk-actions-in 360ms var(--ease-out) 180ms backwards;
+}
+@keyframes tk-actions-in { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes tk-strip-in { from { opacity: 0; transform: translateY(14px); } }
+
+/* ---------- Reduced motion: fades only ---------- */
+
+[data-motion="reduced"] .tk-enter,
+[data-motion="reduced"] .tk-panel { animation: tk-fade-in 200ms linear both; }
+[data-motion="reduced"] .tk-stage[data-state="closed"] .tk-layout { animation: tk-fade-out 160ms linear both; }
+[data-motion="reduced"] .tk-pass[data-tear="tearing"] .tk-stub { animation: tk-fade-out 200ms linear both; }
+[data-motion="reduced"] .tk-pass[data-tear="tearing"] .tk-body { animation: none; }
+/* The app's own reduced motion (never Windows' animation setting, which is
+   off on many PCs): passes move at once, a hovered one only deepens its
+   shadow, the open one's button fades in. */
+[data-motion="reduced"] .tk-card { transition: none; }
+[data-motion="reduced"] .tk-reveal .tk-pass { animation: tk-fade-in 200ms linear backwards; }
+[data-motion="reduced"] .tk-card-actions { animation: tk-fade-in 160ms linear backwards; }
+@keyframes tk-fade-out { to { opacity: 0; } }
+
+/* ---------- 生成观影票根 in the player ---------- */
+
+/* Bottom right over the picture, in the islands' material (mpv blurs the
+   picture under it). Full screen it rides above the bars while they show. */
+.tk-cue {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 940;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: min(340px, calc(100% - 32px));
+  padding: 6px;
+  border-radius: 18px;
+  background: var(--island-glass-bg);
+  box-shadow: var(--island-glass-edge);
+  color: #fff;
+  pointer-events: auto;
+  translate: 0 var(--cue-lift, 0px);
+  transition: translate 240ms var(--ease-out);
+  animation: tk-cue-in 420ms cubic-bezier(0.22, 1.24, 0.36, 1) both;
+}
+.tk-cue[data-surface="overlay"] { right: 28px; bottom: 28px; }
+.tk-cue[data-state="closed"] { animation: tk-cue-out 200ms var(--ease-in) both; pointer-events: none; }
+@keyframes tk-cue-in { from { opacity: 0; transform: translateX(22px) scale(0.96); } }
+@keyframes tk-cue-out { to { opacity: 0; transform: translateX(12px) scale(0.98); } }
+
+.tk-cue-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 11px;
+  /* No poster tile: text only, padded like the pill. */
+  min-height: 46px;
+  padding: 6px 12px 6px 14px;
+  border-radius: 13px;
+  text-align: left;
+  transition: background-color 160ms var(--ease-out);
+}
+.tk-cue-main:not(:disabled):hover { background: rgba(255, 255, 255, 0.08); }
+.tk-cue-main:not(:disabled):active { background: rgba(255, 255, 255, 0.12); }
+.tk-cue-main:disabled { cursor: default; }
+.tk-cue-poster {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 51px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.7);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+}
+.tk-cue-poster img { width: 100%; height: 100%; object-fit: cover; }
+.tk-cue-text { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.tk-cue-label { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+.tk-cue-title { max-width: 190px; overflow: hidden; font-size: 12px; line-height: 1.25; color: rgba(255, 255, 255, 0.6); white-space: nowrap; text-overflow: ellipsis; }
+.tk-cue[data-phase="failed"] .tk-cue-label { color: #fca5a5; }
+.tk-cue-spin {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 1.6px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  animation: tk-spin 800ms linear infinite;
+}
+@keyframes tk-spin { to { transform: rotate(360deg); } }
+.tk-cue-view {
+  flex: none;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background-color 160ms var(--ease-out);
+}
+.tk-cue-view:hover { background: rgba(255, 255, 255, 0.24); }
+.tk-cue-x {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: 2px;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.6);
+  transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+}
+.tk-cue-x:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+[data-motion="reduced"] .tk-cue { animation: tk-fade-in 200ms linear both; transition: none; }
+[data-motion="reduced"] .tk-cue[data-state="closed"] { animation: tk-fade-out 160ms linear both; }
+
+/* The browser preview's ?still=1 (headless screenshots). */
+html.tk-still *, html.tk-still *::before, html.tk-still *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition: none !important; }
+/* 票根颜色: the poster's own (自动, first) and a few presets. */
+.tk-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.tk-swatch { position: relative; width: 24px; height: 24px; border-radius: 9999px; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); transition: transform var(--dur-1) var(--ease-out); }
+.tk-swatch:hover { transform: scale(1.1); }
+.tk-swatch[data-on] { box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 3.5px var(--ink-1); }
+/* 自动 sits apart from the presets. */
+.tk-swatch[data-auto] { margin-right: 6px; }

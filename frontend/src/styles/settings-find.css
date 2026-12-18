@@ -1,0 +1,60 @@
+/* ---------- 设置搜索 (SettingsView) ---------- */
+
+.sf-field { margin-bottom: 10px; }
+.sf-field .field { height: 36px; padding: 0 8px 0 12px; border-radius: 12px; }
+
+/* Sections without a match step back while results show. */
+.sf-rail-btn[data-dim] { opacity: 0.38; }
+.sf-rail-btn { transition: color var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out); }
+
+.sf-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.sf-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+  color: var(--ink-3);
+  text-align: left;
+  transition: color var(--dur-1) var(--ease-out);
+}
+.sf-head:hover { color: var(--ink-1); }
+
+.sf-row {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 16px;
+  text-align: left;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+.sf-row:hover,
+.sf-row[data-sel] { background: var(--row-hover); }
+.sf-row-chev { margin-left: auto; color: var(--ink-4); flex: none; }
+.sf-row:hover .sf-row-chev,
+.sf-row[data-sel] .sf-row-chev { color: var(--ink-2); }
+.sf-path { color: var(--ink-3); }
+
+/* The row a result jumped to: a soft accent wash that swells twice and fades. */
+.setting-flash { animation: setting-flash 1700ms var(--ease-out) both; }
+@keyframes setting-flash {
+  0% { background-color: transparent; }
+  14% { background-color: color-mix(in srgb, var(--accent) 16%, transparent); }
+  36% { background-color: color-mix(in srgb, var(--accent) 7%, transparent); }
+  58% { background-color: color-mix(in srgb, var(--accent) 14%, transparent); }
+  100% { background-color: transparent; }
+}
+/* The app's reduced motion: one still tint that fades, no pulsing. */
+[data-motion='reduced'] .setting-flash { animation: setting-flash-still 1500ms linear both; }
+@keyframes setting-flash-still {
+  0%, 70% { background-color: color-mix(in srgb, var(--accent) 12%, transparent); }
+  100% { background-color: transparent; }
+}

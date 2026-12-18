@@ -1,0 +1,165 @@
+# 构建与发布
+
+## 目录
+
+| 路径 | 内容 |
+|---|---|
+| `cmd/myplayergo/` | 程序入口（`main` 包） |
+| `internal/` | Go 代码；平台相关的代码用 `_windows.go` 等后缀放在同一个包里 |
+| `frontend/` | 界面（React + Vite）；`frontend/dev/` 是只在 Vite 开发服务器上使用的预览页 |
+| `build/windows/installer.iss` | Inno Setup 安装包脚本 |
+| `build/tools/winres/` | 生成程序图标资源 `cmd/myplayergo/rsrc_windows_amd64.syso`（构建时生成，不进 git） |
+| `build/tools/extpack/` | 打包扩展插件的 zip 和清单 |
+| `scripts/` | 构建脚本（本文件所在目录） |
+
+所有脚本都可以从任意目录运行，它们会切换到仓库根目录。Go 工具链优先使用仓库里的 `.tools\go\bin`，否则用 PATH 里的 `go`（`CGO_ENABLED=0`）。
+
+## 便携版
+
+```powershell
+./scripts/build-portable.ps1
+```
+
+依次构建前端、运行 Go 测试、生成图标资源，然后编译 `dist\MyPlayerGO-Portable\MyPlayerGO.exe`，并复制仓库 `runtime\mediainfo` 里的 MediaInfo（如果有）。mpv 不在 git 里，需要事先放在 `dist\MyPlayerGO-Portable\runtime\mpv`。
+
+开发时也可以直接构建（得到的是“开发版本”）：
+
+```powershell
+cd frontend; npm run build; cd ..
+go run ./build/tools/winres
+go build -ldflags -H=windowsgui -o dist\MyPlayerGO-Portable\MyPlayerGO.exe ./cmd/myplayergo
+```
+
+前端预览页：`cd frontend; npx vite`，然后打开 `http://localhost:5173/dev/MusicStage.preview.html` 等页面（使用模拟数据）。`vite build` 只构建 `index.html`。
+
+# 发布新版本
+
+MyPlayerGO 通过 GitHub Releases 分发和自动更新。每个版本只需上传两个文件：
+
+- `MyPlayerGO-Setup-<版本>.exe`：安装包，同时也是自动更新下载的文件
+- `MyPlayerGO-Setup-<版本>.exe.sha256`：校验值（GitHub 也会为附件生成 SHA-256，两者都会被读取）
+
+已安装的 MyPlayerGO 会自动检查 `https://api.github.com/repos/WhiteBr1ck/MyPlayerGO/releases/latest`（设置 › 关于 › 自动检查更新，默认打开）：按「检查频率」每天、每 3 天（默认）或每周一次。上次检查的时间记在 `%LOCALAPPDATA%\MyPlayerGO\updates\last-check.json`，重启后不会重新计时；从没检查过时在启动约 20 秒后检查，检查失败一小时后重试。关闭自动检查时也不会自动下载，「检查更新」按钮始终可用。发现新版本后会在后台下载（支持断点续传），校验 SHA-256，然后显示「重启并更新」。点击后应用退出，显示一个进度条，安装包静默安装到原目录（无需管理员权限），然后自动启动新版本。用户不点击的话，退出应用时也会静默安装，下次打开就是新版本。
+
+## 版本号
+
+版本号只写在仓库根目录的 `VERSION` 文件里，格式为 `x.y.z`（预发布版本可写 `x.y.z-beta.1`）。构建时通过 `-ldflags -X .../internal/buildinfo.Version` 写入程序，安装包的文件名和版本信息也从这里读取。不带版本号直接 `go build` 得到的是开发版本（显示为“开发版本”），不会自动检查更新。
+
+## 构建
+
+需要 Inno Setup 7（`.tools\InnoSetup\ISCC.exe`，或安装到默认位置），以及 `dist\MyPlayerGO-Portable\runtime` 里的 mpv 和仓库 `runtime\mediainfo` 里的 MediaInfo（这些文件不在 git 里）。扩展（蓝光菜单的 Java 运行时、Anime4K）不打进安装包，见下面的「扩展插件」。
+
+```powershell
+# 1. 修改版本号
+Set-Content -NoNewline VERSION 0.2.0
+
+# 2. 构建（前端、Go 测试、程序、安装包）
+./scripts/build-installer.ps1
+```
+
+生成的文件：
+
+- `dist\MyPlayerGO-Setup-0.2.0.exe`
+- `dist\MyPlayerGO-Setup-0.2.0.exe.sha256`
+
+`secrets\tmdb.key` 存在时会内置 TMDB Key（不会打印，也不会进入 git）。
+
+## 发布
+
+先提交并推送版本号修改，然后：
+
+```powershell
+$v = (Get-Content -Raw VERSION).Trim()
+gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "MyPlayerGO $v" --notes-file notes.md "dist/MyPlayerGO-Setup-$v.exe" "dist/MyPlayerGO-Setup-$v.exe.sha256"
+```
+
+- 标签必须是 `v` 加上 `VERSION` 里的版本号，附件名里的版本号必须与标签一致，否则客户端不会把它当作这个版本的安装包。
+- `notes.md` 是更新说明（Markdown），会显示在应用的「更新内容」里。
+- 不要勾选 pre-release：`releases/latest` 只返回正式版本。草稿版本也不会被检查到。
+- 已发布版本的附件不要替换。需要修正就发布一个新的版本号。
+
+## 扩展插件
+
+扩展不随安装包和便携版分发，用户在 设置 › 扩展插件 里点「下载」时才下载，装到数据目录的 `extensions\<名称>`（例如 `%APPDATA%\MyPlayerGO\extensions\bdj`），不写程序目录。
+
+所有扩展放在同一个仓库里**一个固定的 Release**：标签 `extensions`，勾选 pre-release。这样它不会成为 `releases/latest`，自动更新只看应用自己的版本（客户端也会忽略标签不是版本号的 Release 和 pre-release）。这个 Release 的附件：
+
+- `extensions.json`：清单（`id`、`version`、`category`、`size`、`sha256`、`url`、可选的 `minApp`），`url` 是相对清单的文件名
+- 每个扩展一个 zip：`bdj-menu-1.5.1.zip`（约 45 MB，libbluray 的 jar 和 Temurin 17 JRE）、`anime4k-4.0.1.zip`（着色器和 LICENSE.txt）
+
+客户端读取 `https://github.com/WhiteBr1ck/MyPlayerGO/releases/download/extensions/extensions.json`，下载 zip，按清单校验大小和 SHA-256，解压后写入版本标记（`.myplayergo-extension.json`），清单里的版本更新时显示「更新」。仓库为私有或这个 Release 还不存在时，下载按钮会提示“扩展暂未发布”（Anime4K 这时改从它的官方 Release 下载）。旧版本装在程序目录 `runtime\bdj` 里的蓝光菜单算作已安装，从清单安装后会被移除。
+
+### 构建扩展
+
+```powershell
+./scripts/build-extensions.ps1
+```
+
+生成 `dist\extensions\extensions.json` 和各个 zip。蓝光菜单默认取自 `dist\MyPlayerGO-Portable\data\extensions\bdj`，没有时取旧的 `runtime\bdj`（也可以 `-BdjSource <文件夹>`，文件夹里要有 `libbluray-j2se-*.jar` 和 `jre\`）；Anime4K 取自便携版已下载的副本，没有时从官方 Release 下载并校验。在便携版里卸载蓝光菜单会删掉这些文件，所以先构建一次，把 zip 留好。
+
+- `-Only ext-bdj-menu`：只重新打包某个扩展，其他条目保留清单里原来的内容
+- `-SetVersion ext-bdj-menu=1.5.2`：以新版本号发布（换了 JRE 或 jar 时），不需要发布新版应用
+- `-MinApp 0.1.0`：需要更新版本的应用才能使用时填写
+
+### 发布扩展
+
+第一次（创建 Release，pre-release，不会成为 latest）：
+
+```powershell
+gh release create extensions --repo WhiteBr1ck/MyPlayerGO --target main --prerelease --title "MyPlayerGO 扩展" --notes "MyPlayerGO 的扩展插件，由应用内的 设置 › 扩展插件 下载。" dist/extensions/extensions.json dist/extensions/bdj-menu-1.5.1.zip dist/extensions/anime4k-4.0.1.zip
+```
+
+之后更新某个扩展：先上传新的 zip（文件名带新版本号），最后覆盖清单：
+
+```powershell
+gh release upload extensions --repo WhiteBr1ck/MyPlayerGO dist/extensions/bdj-menu-1.5.2.zip
+gh release upload extensions --repo WhiteBr1ck/MyPlayerGO --clobber dist/extensions/extensions.json
+```
+
+- 顺序很重要：清单最后上传，客户端看到新清单时 zip 已经在了。
+- 旧版本的 zip 可以过几天再删（`gh release delete-asset extensions bdj-menu-1.5.1.zip --repo WhiteBr1ck/MyPlayerGO`）。
+- 不要把这个 Release 改成正式版或设为 latest。
+
+### 测试扩展下载
+
+用本地服务器提供 `dist\extensions`，并用 `MPG_EXTENSIONS_FEED` 指向它的清单（再配合下面的 `MPG_DATA_DIR`、`MPG_APP_NAME`，不要动日常使用的数据）：
+
+```powershell
+python -m http.server 8765 --bind 127.0.0.1 --directory dist\extensions
+$env:MPG_EXTENSIONS_FEED = 'http://127.0.0.1:8765/extensions.json'
+```
+
+## 仓库仍为私有时
+
+私有仓库对未登录的请求返回 404，客户端会显示“已是最新版本”，不会报错，也不会下载。仓库公开后自动更新立即生效，客户端不需要任何改动。
+
+## 第一次发布
+
+第一个安装版需要用户手动下载安装一次（之前的便携版没有更新功能）。安装后可以在 设置 › 关于 › 从便携版导入 选择旧的便携版文件夹，把设置、记录和缓存搬过来。
+
+## 测试更新流程
+
+不要在自己正在使用的安装上测试。可以把安装包装到单独的文件夹，并用环境变量把它和日常使用的数据隔开：
+
+| 变量 | 作用 |
+|---|---|
+| `MPG_UPDATE_FEED` | 替换检查更新的地址（返回与 GitHub `releases/latest` 相同格式的 JSON） |
+| `MPG_DATA_DIR` | 使用这个数据目录 |
+| `MPG_APP_NAME` | 使用独立的 WebView2 配置、窗口位置和更新缓存 |
+| `MPG_EXTENSIONS_FEED` | 替换扩展清单 `extensions.json` 的地址 |
+
+```powershell
+dist\MyPlayerGO-Setup-0.0.1.exe /VERYSILENT /NOICONS /TASKS="" /DIR="D:\test\MyPlayerGO"
+```
+
+构建一个更高版本的安装包（`build-installer.ps1 -Version 0.0.2`），用一个本地 HTTP 服务返回 GitHub 格式的 JSON 并提供下载，再用上面的环境变量启动测试副本。卸载：`D:\test\MyPlayerGO\unins000.exe /VERYSILENT`（静默卸载不会删除数据）。
+
+## 相关文件
+
+- `build/windows/installer.iss`：Inno Setup 脚本（按用户安装到 `%LOCALAPPDATA%\Programs\MyPlayerGO`，可选关联视频和音频文件，卸载时询问是否删除数据）。`AppId` 不能修改。
+- `scripts/build-installer.ps1`、`scripts/build-portable.ps1`：构建脚本
+- `internal/update`：检查、下载、校验和更新辅助进程
+- `internal/service/appupdate.go`：更新状态和自动检查
+- `scripts/build-extensions.ps1`、`build/tools/extpack`：构建扩展 zip 和清单
+- `internal/extcat`：扩展清单的格式和地址；`internal/service/extensions.go`：下载、校验、安装、卸载和更新
+- `internal/store/datadir.go`：数据目录（安装版在 `%APPDATA%\MyPlayerGO`，可更改位置）

@@ -1,0 +1,85 @@
+/* 跳过片头 / 跳过片尾: the pill over the picture. */
+
+/* Bottom right over the picture, in the islands' material (mpv blurs the
+   picture under it). Full screen it rides above the bars while they show,
+   and above the 观影票根 prompt when both show. */
+.skip-pill {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 945;
+  display: flex;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--island-glass-bg);
+  box-shadow: var(--island-glass-edge);
+  color: #fff;
+  pointer-events: auto;
+  translate: 0 var(--skip-lift, 0px);
+  transition: translate 240ms var(--ease-out);
+  /* No overshoot: it comes back each time the pointer moves inside the
+     segment, and a springy entrance read as the button jumping. */
+  animation: skip-in 260ms var(--ease-out) both;
+}
+.skip-pill[data-surface="overlay"] { right: 28px; bottom: 28px; }
+.skip-pill[data-state="closed"] { animation: skip-out 200ms var(--ease-in) both; pointer-events: none; }
+@keyframes skip-in { from { opacity: 0; transform: translateX(12px); } }
+@keyframes skip-out { to { opacity: 0; transform: translateX(10px) scale(0.98); } }
+
+.skip-pill-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 8px 0 16px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background-color 160ms var(--ease-out);
+}
+.skip-pill-btn:hover { background: rgba(255, 255, 255, 0.1); }
+.skip-pill-btn:active { background: rgba(255, 255, 255, 0.16); }
+.skip-pill-label { padding-right: 2px; }
+.skip-pill-kbd,
+.skip-pill-undo {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.8);
+}
+.skip-pill-undo { padding: 0 10px; color: #fff; }
+.skip-pill[data-done] .skip-pill-btn { padding-left: 14px; }
+.skip-pill[data-done] .skip-pill-label { font-weight: 500; color: rgba(255, 255, 255, 0.82); }
+
+/* 即将跳过: the seconds left in a ring, and 取消 beside the button. */
+.skip-pill-ring { position: relative; display: grid; width: 22px; height: 22px; place-items: center; margin-left: -4px; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.skip-pill-ring svg { position: absolute; inset: 0; rotate: -90deg; }
+.skip-pill-ring circle { fill: none; stroke-width: 2; }
+.skip-pill-ring-track { stroke: rgba(255, 255, 255, 0.18); }
+.skip-pill-ring-bar { stroke: #fff; stroke-linecap: round; transition: stroke-dashoffset 220ms linear; }
+.skip-pill-cancel {
+  height: 40px;
+  margin-left: 2px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.78);
+  transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+}
+.skip-pill-cancel:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.skip-pill[data-auto] .skip-pill-btn { padding-right: 14px; }
+
+[data-motion="reduced"] .skip-pill { animation: skip-fade 200ms linear both; transition: none; }
+[data-motion="reduced"] .skip-pill[data-state="closed"] { animation: skip-fade-out 160ms linear both; }
+@keyframes skip-fade { from { opacity: 0; } }
+@keyframes skip-fade-out { to { opacity: 0; } }

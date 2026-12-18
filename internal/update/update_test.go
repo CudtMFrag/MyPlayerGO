@@ -1,0 +1,158 @@
+package update
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestNewer(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"0.2.0", "0.1.0", true},
+		{"v0.10.0", "0.9.9", true},
+		{"0.1.0", "0.1.0", false},
+		{"0.1.0", "0.2.0", false},
+		{"1.0.0", "1.0.0-beta.2", true},
+		{"1.0.0-beta.10", "1.0.0-beta.2", true},
+		{"1.0.0-beta", "1.0.0-alpha", true},
+		{"0.1.0", "dev", true},
+		{"dev", "0.1.0", false},
+		{"garbage", "dev", false},
+	}
+	for _, c := range cases {
+		if got := Newer(c.a, c.b); got != c.want {
+			t.Errorf("Newer(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+func TestParseChecksums(t *testing.T) {
+	sum := strings.Repeat("ab", 32)
+	other := strings.Repeat("cd", 32)
+	in := other + "  other.exe\n" + strings.ToUpper(sum) + " *MyPlayerGO-Setup-0.2.0.exe\n"
+	if got := parseChecksums(strings.NewReader(in), "MyPlayerGO-Setup-0.2.0.exe"); got != sum {
+		t.Fatalf("got %q", got)
+	}
+	if got := parseChecksums(strings.NewReader(sum+"\n"), "x.exe"); got != sum {
+		t.Fatalf("lone hash: %q", got)
+	}
+}
+
+func sha(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+func TestLatest(t *testing.T) {
+	payload := []byte("installer bytes")
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	mux.HandleFunc("/none", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+	mux.HandleFunc("/limited", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) })
+	mux.HandleFunc("/digest", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"tag_name":"v0.2.0","body":"notes","html_url":"https://example.invalid/r","assets":[
+			{"name":"MyPlayerGO-Setup-0.1.9.exe","browser_download_url":"%[1]s/old","size":1},
+			{"name":"MyPlayerGO-Setup-0.2.0.exe","browser_download_url":"%[1]s/setup","size":%[2]d,"digest":"sha256:%[3]s"}]}`, srv.URL, len(payload), sha(payload))
+	})
+	mux.HandleFunc("/sumfile", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"tag_name":"0.3.0","assets":[
+			{"name":"MyPlayerGO-Setup-0.3.0.exe","browser_download_url":"%[1]s/setup","size":%[2]d},
+			{"name":"MyPlayerGO-Setup-0.3.0.exe.sha256","browser_download_url":"%[1]s/sum","size":100}]}`, srv.URL, len(payload))
+	})
+	mux.HandleFunc("/sum", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "%s  MyPlayerGO-Setup-0.3.0.exe\n", sha(payload))
+	})
+	// The extension catalogue's release: never an app version.
+	mux.HandleFunc("/extensions", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"tag_name":"extensions","prerelease":true,"assets":[{"name":"extensions.json","browser_download_url":"%s/x","size":10}]}`, srv.URL)
+	})
+	mux.HandleFunc("/pre", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"tag_name":"v9.0.0","prerelease":true,"assets":[]}`)
+	})
+	srv = httptest.NewServer(mux)
+	defer srv.Close()
+	ctx := context.Background()
+
+	for _, p := range []string{"/extensions", "/pre"} {
+		if _, err := Latest(ctx, srv.Client(), srv.URL+p); !errors.Is(err, ErrNoRelease) {
+			t.Fatalf("%s: %v", p, err)
+		}
+	}
+
+	if _, err := Latest(ctx, srv.Client(), srv.URL+"/none"); !errors.Is(err, ErrNoRelease) {
+		t.Fatalf("404: %v", err)
+	}
+	if _, err := Latest(ctx, srv.Client(), srv.URL+"/limited"); !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("403: %v", err)
+	}
+	if _, err := Latest(ctx, srv.Client(), "http://127.0.0.1:1/x"); !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("offline: %v", err)
+	}
+	rel, err := Latest(ctx, srv.Client(), srv.URL+"/digest")
+	if err != nil || rel.Version != "0.2.0" || rel.Asset == nil || rel.Asset.URL != srv.URL+"/setup" || rel.Asset.SHA256 != sha(payload) || rel.Notes != "notes" {
+		t.Fatalf("digest release: %+v %v", rel, err)
+	}
+	rel, err = Latest(ctx, srv.Client(), srv.URL+"/sumfile")
+	if err != nil || rel.Version != "0.3.0" || rel.Asset == nil || rel.Asset.SHA256 != sha(payload) {
+		t.Fatalf("checksum file release: %+v %v", rel, err)
+	}
+}
+
+func TestDownloadResumesAndVerifies(t *testing.T) {
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 64<<10) // 1 MiB
+	var ranges []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ranges = append(ranges, r.Header.Get("Range"))
+		http.ServeContent(w, r, "setup.exe", time.Time{}, bytes.NewReader(payload))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "setup.exe")
+	// A part left by an interrupted download.
+	if err := os.WriteFile(dst+".part", payload[:300_000], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var last Progress
+	if err := Download(context.Background(), srv.Client(), srv.URL, dst, int64(len(payload)), sha(payload), func(p Progress) { last = p }); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(dst)
+	if !bytes.Equal(got, payload) {
+		t.Fatal("downloaded file differs")
+	}
+	if len(ranges) != 1 || ranges[0] != "bytes=300000-" {
+		t.Fatalf("ranges %v", ranges)
+	}
+	if last.Bytes != int64(len(payload)) || last.Total != int64(len(payload)) {
+		t.Fatalf("progress %+v", last)
+	}
+	if _, err := os.Stat(dst + ".part"); !os.IsNotExist(err) {
+		t.Fatal("part left behind")
+	}
+
+	// A wrong checksum deletes the download.
+	dst2 := filepath.Join(dir, "bad.exe")
+	err := Download(context.Background(), srv.Client(), srv.URL, dst2, int64(len(payload)), strings.Repeat("0", 64), nil)
+	if !errors.Is(err, ErrChecksum) {
+		t.Fatalf("bad sum: %v", err)
+	}
+	if _, err := os.Stat(dst2 + ".part"); !os.IsNotExist(err) {
+		t.Fatal("bad part kept")
+	}
+	if _, err := os.Stat(dst2); !os.IsNotExist(err) {
+		t.Fatal("bad file kept")
+	}
+}

@@ -1,0 +1,12 @@
+{
+"creatingLibrary":{"name":"MediaInfoLib","version":"26.10","url":"https://mediaarea.net/MediaInfo"},
+"media":{"@ref":"00075.m2ts","track":[{"@type":"General","ID":"0","VideoCount":"2","Format":"BDAV","Format_Info":"Blu-ray Video","FileSize":"77309411328","Duration":"9912.3"},
+{"@type":"Video","@typeorder":"1","ID":"4113","MenuID":"1","Format":"HEVC","Format_Profile":"Main 10","Format_Level":"5.1","Format_Tier":"High",
+"HDR_Format":"SMPTE ST 2086","HDR_Format_Compatibility":"HDR10","HDR_Format_String":"SMPTE ST 2086, HDR10 compatible","CodecID":"36","Width":"3840","Height":"2160",
+"transfer_characteristics":"PQ"},
+{"@type":"Video","@typeorder":"2","ID":"4117","MenuID":"1","Format":"HEVC","Format_Profile":"Main 10","Format_Level":"5.1","Format_Tier":"High",
+"HDR_Format":"Dolby Vision / SMPTE ST 2086","HDR_Format_Version":"1.0 / HDR10","HDR_Format_Profile":"dvhe.07 / ","HDR_Format_Level":"06 / ",
+"HDR_Format_Settings":"EL+RPU, extended metadata compression / ","HDR_Format_Compatibility":"Blu-ray / HDR10",
+"HDR_Format_String":"Dolby Vision, Version 1.0, Profile 7.6, dvhe.07.06, EL+RPU, extended metadata compression, Blu-ray compatible / SMPTE ST 2086, Version HDR10, HDR10 compatible",
+"CodecID":"6","Width":"1920","Height":"1080","transfer_characteristics":"PQ"}]}
+}

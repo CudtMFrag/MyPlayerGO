@@ -1,0 +1,24 @@
+# Build output
+dist/
+frontend/dist/
+frontend/node_modules/
+frontend/.vite/
+*.tsbuildinfo
+*.exe
+*.log
+
+# Generated Windows resource (build/tools/winres writes it before each build)
+*.syso
+
+# Local toolchains, secrets and scratch work
+.tools/
+secrets/
+_scratch/
+.claude/
+
+# Runtime binaries (mpv, MediaInfo, ...) are downloaded, never committed;
+# runtime/mediainfo keeps only its LICENSE and SOURCE.txt.
+runtime/**
+!runtime/mediainfo/
+!runtime/mediainfo/LICENSE
+!runtime/mediainfo/SOURCE.txt
