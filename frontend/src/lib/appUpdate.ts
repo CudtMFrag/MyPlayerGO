@@ -61,8 +61,6 @@ export const appApi = {
   /** Where data moved to folder would go (folder itself, or folder\MyPlayerGO when it isn't empty). */
   dataDirTarget: (folder: string) => call<string>('DataDirTarget', folder),
   dataDirMove: (folder: string) => call<void>('DataDirMove', folder),
-  dataDirImportSource: (folder: string) => call<string>('DataDirImportSource', folder),
-  dataDirImport: (folder: string) => call<void>('DataDirImport', folder),
   pickFolder: (title: string) => call<string>('PickFolder', title),
   openExternal: (url: string) => call<void>('OpenExternal', url),
 };

@@ -114,36 +114,3 @@ func TestApplyPendingMove(t *testing.T) {
 		t.Fatal("old folder kept")
 	}
 }
-
-func TestApplyPendingImport(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("MPG_DATA_DIR", home)
-	l := ResolveLayout(t.TempDir())
-	write(t, filepath.Join(home, "state.json"), "fresh")
-	write(t, filepath.Join(home, "thumbs", "x.jpg"), "x")
-	portable := filepath.Join(t.TempDir(), "data")
-	write(t, filepath.Join(portable, "state.json"), "portable")
-	write(t, filepath.Join(portable, "meta", "m.json"), "m")
-	staged := home + ".import"
-	if err := CopyTree(portable, staged, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.SavePending(PendingMove{Op: "import", From: portable, To: home, Staged: staged}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ApplyPending(l); err != nil {
-		t.Fatal(err)
-	}
-	if read(t, filepath.Join(home, "state.json")) != "portable" || read(t, filepath.Join(home, "meta", "m.json")) != "m" {
-		t.Fatal("not imported")
-	}
-	if _, err := os.Stat(filepath.Join(home, "thumbs")); !os.IsNotExist(err) {
-		t.Fatal("old data kept")
-	}
-	if _, err := os.Stat(staged); !os.IsNotExist(err) {
-		t.Fatal("staging kept")
-	}
-	if read(t, filepath.Join(portable, "state.json")) != "portable" {
-		t.Fatal("portable data touched")
-	}
-}

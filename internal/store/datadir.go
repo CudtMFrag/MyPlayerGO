@@ -118,17 +118,15 @@ func (l Layout) writePointer(dir string) error {
 	return os.Rename(tmp, path)
 }
 
-// PendingMove is a data move or import that a restart finishes.
+// PendingMove is a data move that a restart finishes.
 type PendingMove struct {
-	// Op is "move" (From becomes To, then From is deleted) or "import"
-	// (From, a portable data folder, replaces To through Staged).
-	Op     string `json:"op"`
-	From   string `json:"from"`
-	To     string `json:"to"`
-	Staged string `json:"staged,omitempty"`
+	// Op is "move": From becomes To, then From is deleted.
+	Op   string `json:"op"`
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
-// SavePending records a move or import for the next launch.
+// SavePending records a move for the next launch.
 func (l Layout) SavePending(p PendingMove) error {
 	if err := os.MkdirAll(l.Home, 0o755); err != nil {
 		return err
@@ -137,7 +135,7 @@ func (l Layout) SavePending(p PendingMove) error {
 	return os.WriteFile(filepath.Join(l.Home, pendingFile), raw, 0o644)
 }
 
-// ApplyPending finishes a move or import before the data folder is opened:
+// ApplyPending finishes a move before the data folder is opened:
 // it brings the copy up to date with what changed since it was made (the
 // app kept running while it copied), checks it, switches and only then
 // deletes the old copy. On failure the old data stays in use. It returns
@@ -170,32 +168,6 @@ func ApplyPending(l Layout) (Layout, error) {
 		}
 		l.DataDir, l.Missing = p.To, ""
 		removeData(p.From, skip, !samePath(p.From, l.Home))
-		return l, nil
-	case "import":
-		if p.Staged == "" || !samePath(p.To, l.DataDir) {
-			return l, fmt.Errorf("import does not match the data folder")
-		}
-		defer os.RemoveAll(p.Staged)
-		if err := Mirror(p.From, p.Staged, nil); err != nil {
-			return l, err
-		}
-		if err := Verify(p.From, p.Staged, nil); err != nil {
-			return l, err
-		}
-		skip := skipFor(l, p.To)
-		removeData(p.To, skip, false)
-		entries, err := os.ReadDir(p.Staged)
-		if err != nil {
-			return l, err
-		}
-		for _, e := range entries {
-			if homeOnly[e.Name()] {
-				continue
-			}
-			if err := os.Rename(filepath.Join(p.Staged, e.Name()), filepath.Join(p.To, e.Name())); err != nil {
-				return l, err
-			}
-		}
 		return l, nil
 	}
 	return l, nil

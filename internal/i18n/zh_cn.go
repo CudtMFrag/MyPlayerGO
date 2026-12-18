@@ -58,7 +58,6 @@ var zhCN = map[string]string{
 	"svc.err.dataDirNoWrite":    "无法写入这个文件夹",
 	"svc.err.dataDirNoSpace":    "这个磁盘的空间不够",
 	"svc.err.dataDirBusy":       "正在迁移数据",
-	"svc.err.importNoData":      "这个文件夹里没有 MyPlayerGO 的数据",
 
 	// mpv errors
 	"mpv.err.notFound":        "未找到 mpv 播放内核，请检查 runtime/mpv 目录",

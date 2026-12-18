@@ -145,7 +145,7 @@ const UpdateRow: React.FC<{ st: UpdateState | null; info: AppInfo | null; onNote
   return <Row icon="download" label={label} searchDesc={info ? tr('settings.about.version', { version: vLabel(info.version) }) : undefined} desc={desc} control={control} />;
 };
 
-type MoveAsk = { kind: 'move' | 'import'; path: string; folder: string };
+type MoveAsk = { path: string; folder: string };
 
 export const AboutSection: React.FC = () => {
   const tr = useT();
@@ -159,7 +159,7 @@ export const AboutSection: React.FC = () => {
   const [notesOpen, setNotesOpen] = useState(false);
   // Browser preview: ?datamove=confirm|copying opens the move sheet.
   const previewMove = desktop ? null : new URLSearchParams(window.location.search).get('datamove');
-  const [ask, setAsk] = useState<MoveAsk | null>(() => (previewMove ? { kind: 'move', path: 'D:/MyPlayerGO', folder: 'D:/' } : null));
+  const [ask, setAsk] = useState<MoveAsk | null>(() => (previewMove ? { path: 'D:/MyPlayerGO', folder: 'D:/' } : null));
   const [prog, setProg] = useState<DataDirProgress | null>(() => (previewMove === 'copying' ? { phase: 'copying', bytes: 412_000_000, total: 1_180_000_000 } : null));
   const shownAsk = useRef<MoveAsk | null>(null);
   if (ask) shownAsk.current = ask;
@@ -176,14 +176,14 @@ export const AboutSection: React.FC = () => {
   const version = info ? (/^\d/.test(info.version) ? tr('settings.about.version', { version: vLabel(info.version) }) : tr('settings.about.devVersion')) : '';
   const open = (url: string) => () => desktop && void appApi.openExternal(url).catch((e) => showToast(errorMessage(e)));
 
-  const pick = async (kind: 'move' | 'import') => {
+  const pick = async () => {
     if (!desktop) return;
     try {
-      const folder = await appApi.pickFolder(kind === 'move' ? tr('settings.about.pickMoveTitle') : tr('settings.about.pickImportTitle'));
+      const folder = await appApi.pickFolder(tr('settings.about.pickMoveTitle'));
       if (!folder) return;
-      const path = kind === 'move' ? await appApi.dataDirTarget(folder) : await appApi.dataDirImportSource(folder);
+      const path = await appApi.dataDirTarget(folder);
       setProg(null);
-      setAsk({ kind, path, folder });
+      setAsk({ path, folder });
     } catch (e) {
       showToast(errorMessage(e));
     }
@@ -192,7 +192,7 @@ export const AboutSection: React.FC = () => {
     if (!ask) return;
     try {
       setProg({ phase: 'copying', bytes: 0, total: 0 });
-      await (ask.kind === 'move' ? appApi.dataDirMove(ask.folder) : appApi.dataDirImport(ask.folder));
+      await appApi.dataDirMove(ask.folder);
     } catch (e) {
       setProg({ phase: 'failed', bytes: 0, total: 0, error: errorMessage(e) });
     }
@@ -307,7 +307,7 @@ export const AboutSection: React.FC = () => {
         <Row
           icon="folder"
           label={tr('settings.general.dataDirLabel')}
-          last={!info?.installed}
+          last
           desc={
             <>
               <div className="t-xs t-mono mt-0.5 truncate" style={{ color: 'var(--ink-3)', userSelect: 'text' }}>
@@ -330,25 +330,12 @@ export const AboutSection: React.FC = () => {
               <Button size="sm" onClick={() => desktop && void appApi.dataDirOpen().catch((e) => showToast(errorMessage(e)))}>
                 {tr('common.open')}
               </Button>
-              <Button size="sm" onClick={() => void pick('move')}>
+              <Button size="sm" onClick={() => void pick()}>
                 {tr('settings.about.dataDirMove')}
               </Button>
             </>
           }
         />
-        {info?.installed && (
-          <SettingRow
-            icon="import"
-            label={tr('settings.about.importLabel')}
-            description={tr('settings.about.importDesc')}
-            last
-            control={
-              <Button size="sm" onClick={() => void pick('import')}>
-                {tr('settings.about.importBtn')}
-              </Button>
-            }
-          />
-        )}
       </SettingGroup>
 
       <Sheet
@@ -417,7 +404,7 @@ export const AboutSection: React.FC = () => {
         onClose={() => !busy && setAsk(null)}
         dismissible={!busy}
         width={480}
-        title={a?.kind === 'import' ? tr('settings.about.importTitle') : tr('settings.about.moveTitle')}
+        title={tr('settings.about.moveTitle')}
         footer={
           prog?.phase === 'copying' || prog?.phase === 'restarting' ? null : (
             <>
@@ -425,7 +412,7 @@ export const AboutSection: React.FC = () => {
               <Button onClick={() => setAsk(null)}>{prog?.phase === 'failed' ? tr('common.close') : tr('common.cancel')}</Button>
               {prog?.phase !== 'failed' && (
                 <Button variant="primary" onClick={() => void start()}>
-                  {a?.kind === 'import' ? tr('settings.about.importConfirm') : tr('settings.about.moveConfirm')}
+                  {tr('settings.about.moveConfirm')}
                 </Button>
               )}
             </>
@@ -435,7 +422,7 @@ export const AboutSection: React.FC = () => {
         <div className="space-y-4">
           <div>
             <div className="t-xs mb-1 font-semibold" style={{ color: 'var(--ink-3)' }}>
-              {a?.kind === 'import' ? tr('settings.about.importFrom') : tr('settings.about.moveTo')}
+              {tr('settings.about.moveTo')}
             </div>
             <div className="t-sm t-mono break-all" style={{ color: 'var(--ink-1)', userSelect: 'text' }}>
               {a?.path}
@@ -454,7 +441,7 @@ export const AboutSection: React.FC = () => {
             </div>
           ) : (
             <div className="t-sm" style={{ color: 'var(--ink-2)' }}>
-              {a?.kind === 'import' ? tr('settings.about.importNote') : tr('settings.about.moveNote')}
+              {tr('settings.about.moveNote')}
             </div>
           )}
         </div>

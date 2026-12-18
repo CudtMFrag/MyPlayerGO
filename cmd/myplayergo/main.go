@@ -21,10 +21,17 @@ import (
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
 )
 
-func parseInitialMediaArg(args []string) string {
+func parseInitialMediaArg(args []string) string { return mediaArgIn(args, "") }
+
+// mediaArgIn is the first argument naming an existing file or folder, a
+// relative one taken from wd (a later launch's folder, "" for ours).
+func mediaArgIn(args []string, wd string) string {
 	for _, a := range args {
 		if strings.HasPrefix(a, "-") || strings.TrimSpace(a) == "" {
 			continue
+		}
+		if wd != "" && !filepath.IsAbs(a) {
+			a = filepath.Join(wd, a)
 		}
 		if _, err := os.Stat(a); err == nil {
 			return a
@@ -55,6 +62,14 @@ func main() {
 	}
 	mygo.App.SetName(appName)
 	mygo.App.SetVersion(buildinfo.Version)
+
+	// One MyPlayerGO at a time: a later launch hands its command line (a
+	// file opened from Explorer, or nothing) to the running one, which
+	// plays it or shows its window (OnSecondInstance below), and exits.
+	// Extra players (multiple players allowed) are that app's own processes.
+	if !slices.Contains(os.Args[1:], service.InstanceFlag) && !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
 
 	// Where the data lives (store.ResolveLayout); the main process first
 	// finishes a data move or import started before a restart.
@@ -222,15 +237,21 @@ func main() {
 			}()
 		}
 	})
-	mygo.App.OnSecondInstance(func(args []string, _ string) {
-		if f := parseInitialMediaArg(args[1:]); f != "" {
+	// A later launch: play the file it was given (in a new player when
+	// multiple players are allowed and one plays), else show the library.
+	// args are its arguments, without the program.
+	mygo.App.OnSecondInstance(func(args []string, wd string) {
+		if instanceMode {
+			return
+		}
+		if f := mediaArgIn(args, wd); f != "" {
 			go func() {
 				_, _ = api.PlayMedia(mpv.PlayRequest{
-					Path:       f,
-					Title:      filepath.Base(f),
-					ServerID:   "local",
-					MediaID:    "file:" + f,
-					Standalone: true,
+					Path:      f,
+					Title:     filepath.Base(f),
+					ServerID:  "local",
+					MediaID:   "file:" + f,
+					NewWindow: true,
 				})
 			}()
 			return

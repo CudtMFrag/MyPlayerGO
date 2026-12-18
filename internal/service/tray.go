@@ -57,9 +57,19 @@ func EnsureTray(a *AppAPI, quit func()) {
 		}
 		t.OnClick(func() { a.ShowMainWindow() })
 		t.OnRightClick(func() {
-			t.SetMenu(menu())
-			t.PopUpMenu()
-			t.SetMenu(nil)
+			m := menu()
+			// The icon on the taskbar: its menu opens centered on it, as
+			// Windows 11 opens its own. Clicked elsewhere (a status bar of
+			// another app that shows the notification icons, the overflow),
+			// Windows still reports the taskbar's spot, so the menu opens at
+			// the pointer instead.
+			if menuAtIcon(t.Bounds(), mygo.Screen.CursorScreenPoint()) {
+				t.SetMenu(m)
+				t.PopUpMenu()
+				t.SetMenu(nil)
+				return
+			}
+			m.Popup(nil)
 		})
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) { t.Destroy() })
 	})
@@ -69,4 +79,14 @@ func EnsureTray(a *AppAPI, quit func()) {
 // closing (the setting is on and the tray icon exists).
 func HideToTray(a *AppAPI) bool {
 	return trayIcon != nil && !quitting.Load() && a.store.Snapshot().Settings.CloseToTray
+}
+
+// menuAtIcon reports whether the pointer is on the icon (with a little
+// slack), where a menu centered on the icon belongs.
+func menuAtIcon(icon mygo.Rectangle, cursor mygo.Point) bool {
+	const slack = 8
+	if icon.Width <= 0 || icon.Height <= 0 {
+		return false
+	}
+	return cursor.X >= icon.X-slack && cursor.X <= icon.X+icon.Width+slack && cursor.Y >= icon.Y-slack && cursor.Y <= icon.Y+icon.Height+slack
 }

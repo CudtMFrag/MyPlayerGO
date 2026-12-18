@@ -131,38 +131,6 @@ func (a *AppAPI) DataDirMove(folder string) error {
 	return nil
 }
 
-// DataDirImportSource finds the data of a portable MyPlayerGO in folder (the
-// portable folder or its data folder).
-func (a *AppAPI) DataDirImportSource(folder string) (string, error) {
-	folder = filepath.Clean(folder)
-	for _, d := range []string{folder, filepath.Join(folder, "data")} {
-		if fi, err := os.Stat(filepath.Join(d, "state.json")); err == nil && fi.Mode().IsRegular() {
-			if sameDir(d, a.store.DataDir) {
-				return "", errors.New(i18n.T("svc.err.dataDirSame"))
-			}
-			return d, nil
-		}
-	}
-	return "", errors.New(i18n.T("svc.err.importNoData"))
-}
-
-// DataDirImport replaces the current data with a portable MyPlayerGO's: it
-// copies them beside the data folder with progress and restarts; the launch
-// swaps them in. The portable folder is left as it is.
-func (a *AppAPI) DataDirImport(folder string) error {
-	src, err := a.DataDirImportSource(folder)
-	if err != nil {
-		return err
-	}
-	if !dataBusy.CompareAndSwap(false, true) {
-		return errors.New(i18n.T("svc.err.dataDirBusy"))
-	}
-	staged := filepath.Clean(a.store.DataDir) + ".import"
-	_ = os.RemoveAll(staged)
-	go a.copyThenRestart(src, staged, nil, store.PendingMove{Op: "import", From: src, To: a.store.DataDir, Staged: staged})
-	return nil
-}
-
 func (a *AppAPI) copyThenRestart(src, dst string, skip func(string) bool, p store.PendingMove) {
 	fail := func(err error) {
 		dataBusy.Store(false)
@@ -178,7 +146,7 @@ func (a *AppAPI) copyThenRestart(src, dst string, skip func(string) bool, p stor
 		err = appLayout.SavePending(p)
 	}
 	if err != nil {
-		if p.Op == "import" || store.IsEmptyDir(filepath.Dir(dst)) {
+		if store.IsEmptyDir(filepath.Dir(dst)) {
 			_ = os.RemoveAll(dst)
 		} else {
 			removeCopy(dst)

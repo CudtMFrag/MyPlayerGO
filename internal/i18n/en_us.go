@@ -58,7 +58,6 @@ var enUS = map[string]string{
 	"svc.err.dataDirNoWrite":    "Can't write to this folder",
 	"svc.err.dataDirNoSpace":    "Not enough space on this drive",
 	"svc.err.dataDirBusy":       "Data is being moved",
-	"svc.err.importNoData":      "No MyPlayerGO data in this folder",
 
 	// mpv errors
 	"mpv.err.notFound":        "mpv playback engine not found; check the runtime/mpv folder",
