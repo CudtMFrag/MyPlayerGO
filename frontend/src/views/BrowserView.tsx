@@ -59,6 +59,99 @@ function saveSort(key: string, s: { key: SortKey; dir: SortDir }) {
   localStorage.setItem('mpg.sort.last', raw);
 }
 
+/* ---------- Listings kept between visits ---------- */
+
+// Folders already opened show at once, also after leaving the page, while a
+// fresh listing loads behind them (key: kind, target and path).
+const LISTING_CACHE_MAX = 300;
+// A listing quicker than this shows without a skeleton before it.
+const SKELETON_DELAY = 250;
+const listingCache = new Map<string, DirListing>();
+
+function cacheListing(key: string, l: DirListing) {
+  listingCache.delete(key);
+  listingCache.set(key, l);
+  while (listingCache.size > LISTING_CACHE_MAX) listingCache.delete(listingCache.keys().next().value as string);
+}
+
+/** What a listing shows, to tell a fresh one that changes nothing from one that does. */
+function listingSig(l: DirListing): string {
+  return l.entries.map((e) => `${e.path}|${e.size}|${e.modTime}|${e.posterUrl ?? ''}|${e.media?.title ?? ''}|${e.childCount ?? ''}`).join('\n');
+}
+
+// How many folders and videos each folder had last time, so its skeleton
+// has its shape (localStorage, the most recent few hundred).
+const SHAPES_KEY = 'mpg.browser.shapes';
+const SHAPES_MAX = 400;
+type Shape = [folders: number, files: number];
+
+function loadShapes(): Record<string, Shape> {
+  try {
+    const v = JSON.parse(localStorage.getItem(SHAPES_KEY) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveShape(key: string, shape: Shape) {
+  const all = loadShapes();
+  const prev = all[key];
+  if (prev && prev[0] === shape[0] && prev[1] === shape[1]) return;
+  delete all[key];
+  all[key] = shape;
+  const keys = Object.keys(all);
+  for (let i = 0; i < keys.length - SHAPES_MAX; i++) delete all[keys[i]];
+  try {
+    localStorage.setItem(SHAPES_KEY, JSON.stringify(all));
+  } catch {
+    // full: skeletons fall back to the view's default
+  }
+}
+
+/** A loading folder, laid out as it will be: its last known counts in the current view. */
+const BrowseSkeleton: React.FC<{ view: ViewMode; shape?: Shape }> = ({ view, shape }) => {
+  const folders = shape ? Math.min(shape[0], 8) : 4;
+  const files = shape ? Math.min(shape[1], 12) : view === 'list' ? 6 : 8;
+  if (view === 'list') {
+    return (
+      <div className="browse-skel card p-1.5">
+        {Array.from({ length: Math.max(1, Math.min(folders + files, 12)) }).map((_, i) => (
+          <div key={i} className="flex h-[56px] items-center gap-3.5 px-2.5">
+            <div className="skeleton h-[34px] w-[30px] shrink-0 rounded-[6px]" />
+            <div className="skeleton h-[12px] rounded-full" style={{ width: `${34 + ((i * 23) % 37)}%` }} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="browse-skel space-y-6">
+      {folders > 0 && (
+        <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
+          {Array.from({ length: folders }).map((_, i) => (
+            <div key={i} className="skeleton h-[64px] rounded-[14px]" />
+          ))}
+        </div>
+      )}
+      {files > 0 &&
+        (view === 'poster' ? (
+          <div className="grid gap-x-4 gap-y-6" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+            {Array.from({ length: files }).map((_, i) => (
+              <div key={i} className="skeleton aspect-[2/3] rounded-[var(--radius-card)]" />
+            ))}
+          </div>
+        ) : (
+          <div className="grid gap-x-4 gap-y-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))' }}>
+            {Array.from({ length: files }).map((_, i) => (
+              <div key={i} className="skeleton aspect-video rounded-[var(--radius-card)]" />
+            ))}
+          </div>
+        ))}
+    </div>
+  );
+};
+
 /* ---------- Folder presentations ---------- */
 
 const FolderTile: React.FC<{ entry: DirEntry; index: number; onOpen: () => void; onContextMenu: (e: React.MouseEvent) => void }> = ({ entry, index, onOpen, onContextMenu }) => {
@@ -345,7 +438,6 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
     saveSort(sortKey, s);
   };
   const [detail, setDetail] = useState<MediaItem | null>(null);
-  const cache = useRef(new Map<string, DirListing>());
   const [limit, setLimit] = useState(120);
   const sentinel = useRef<HTMLDivElement | null>(null);
   useEffect(() => setLimit(120), [path]);
@@ -369,7 +461,8 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
   const load = useCallback(
     async (p: string, force = false) => {
       const seq = ++reqSeq.current;
-      const cached = cache.current.get(p);
+      const ck = `${kind}:${targetId}:${p}`;
+      const cached = listingCache.get(ck);
       if (cached && !force) {
         setListing(cached);
         setShownPath(p);
@@ -384,8 +477,9 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
         else if (isDesktop) l = await desktopBridge.listLocalDirectory(targetId, p);
         else l = await mockListDirectory({ id: targetId, name: shortcutName ?? t('common.folder') } as MountServer, p, mediaRef.current);
         if (seq !== reqSeq.current) return;
-        cache.current.set(p, l);
-        setListing(l);
+        cacheListing(ck, l);
+        // The same as what is on screen: nothing redraws.
+        if (!(cached && listingSig(cached) === listingSig(l))) setListing(l);
         setShownPath(p);
       } catch (err) {
         if (seq !== reqSeq.current) return;
@@ -408,9 +502,20 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
       setSlow(false);
       return;
     }
-    const t = window.setTimeout(() => setSlow(true), 120);
+    const t = window.setTimeout(() => setSlow(true), SKELETON_DELAY);
     return () => window.clearTimeout(t);
   }, [loading, shownPath, path]);
+  // The first listing of the page: its skeleton waits too, so a quick one
+  // comes in without a skeleton flashing before it.
+  const [firstSlow, setFirstSlow] = useState(false);
+  useEffect(() => {
+    if (!(loading && !listing)) {
+      setFirstSlow(false);
+      return;
+    }
+    const t = window.setTimeout(() => setFirstSlow(true), SKELETON_DELAY);
+    return () => window.clearTimeout(t);
+  }, [loading, listing]);
 
   // A series of episodes in this folder, open as its own page (by key, so
   // it follows later matches; it closes when the group is gone).
@@ -486,6 +591,8 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
 
   const isMediaServer = server?.protocol === 'Emby' || server?.protocol === 'Jellyfin';
 
+  // Remember this folder's shape for its skeleton next time.
+  const shapeOf = listing && shownPath !== null && !loading ? `${kind}:${targetId}:${shownPath}` : '';
   const { folders, files } = useMemo(() => {
     const entries = listing?.entries ?? [];
     const sign = sort.dir === 'asc' ? 1 : -1;
@@ -499,6 +606,9 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
     const isFolder = (e: DirEntry) => !e.media;
     return { folders: entries.filter(isFolder).sort(cmp), files: entries.filter((e) => !isFolder(e)).sort(cmp) };
   }, [listing, sort]);
+  useEffect(() => {
+    if (shapeOf) saveShape(shapeOf, [folders.length, files.length]);
+  }, [shapeOf, folders.length, files.length]);
 
   // Episodes of one series here collapse into one card on the poster and
   // icon walls (the list keeps every file). Matches are asked for the files
@@ -687,18 +797,7 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
             )}
           </EmptyState>
         ) : (loading && !listing) || switching ? (
-          <div className="space-y-5">
-            <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="skeleton h-[64px] rounded-[14px]" />
-              ))}
-            </div>
-            <div className="grid gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="skeleton aspect-[2/3] rounded-[var(--radius-card)]" />
-              ))}
-            </div>
-          </div>
+          firstSlow || switching ? <BrowseSkeleton view={view} shape={loadShapes()[`${kind}:${targetId}:${path}`]} /> : <div className="min-h-[240px]" />
         ) : folders.length === 0 && files.length === 0 ? (
           <EmptyState icon="folder-open" title={tr('browser.emptyTitle')} description={tr('browser.emptyDesc')} />
         ) : view === 'list' ? (

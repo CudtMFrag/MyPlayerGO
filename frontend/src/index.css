@@ -555,6 +555,8 @@ input::-ms-clear { display: none; }
 .anim-item { animation: item-in var(--dur-4) var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 14) * 28ms); }
 .anim-pop { animation: pop-in var(--dur-3) var(--ease-spring) both; }
 .anim-fade { animation: fade-in var(--dur-3) var(--ease-out) both; }
+/* A folder's loading skeleton fades in slowly: a short one is barely seen. */
+.browse-skel { animation: fade-in 360ms var(--ease-out) both; }
 
 .skeleton {
   background: linear-gradient(90deg, var(--ctl-base) 0%, var(--ctl-hover) 50%, var(--ctl-base) 100%);
