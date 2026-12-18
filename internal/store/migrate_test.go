@@ -157,7 +157,7 @@ func TestMigrate15NothingBuiltIn(t *testing.T) {
 			t.Errorf("%s: %+v", id, e)
 		}
 	}
-	if o := ids["ext-oled-preset"]; o.Version != "1.0.0" || o.Author == "CineLab" {
+	if o := ids["ext-oled-preset"]; o.Version != "1.0" || o.Author == "CineLab" {
 		t.Errorf("oled: %+v", o)
 	}
 	// The switches stay; 蓝光菜单 and unknown entries are left alone.

@@ -99,7 +99,7 @@ const EnhanceExtensionID = "ext-enhance"
 // whether it is installed follows the disk).
 func EnhanceExtension() ExtensionItem {
 	return ExtensionItem{
-		ID: EnhanceExtensionID, Name: "画面增强", Category: "quality", Version: "1.0.0", Size: "0.3 MB", Author: "Anime4K / libplacebo / NVIDIA", Installed: false, Enabled: true, Tag: "超分 / HDR", Kind: "download",
+		ID: EnhanceExtensionID, Name: "画面增强", Category: "quality", Version: "1.0", Size: "0.3 MB", Author: "Anime4K / libplacebo / NVIDIA", Installed: false, Enabled: true, Tag: "超分 / HDR", Kind: "download",
 		Enhance: &EnhanceFeatures{Anime4K: true, SdrToHdr: true, HdrToSdr: true, RTX: true},
 	}
 }
@@ -471,7 +471,7 @@ func DefaultState() State {
 				ID:        "ext-bdj-menu",
 				Name:      "蓝光菜单",
 				Category:  "interact",
-				Version:   "1.5.1",
+				Version:   "1.0",
 				Size:      "126 MB",
 				Author:    "Temurin 17 + libbluray",
 				Installed: false,
@@ -483,7 +483,7 @@ func DefaultState() State {
 				ID:        "ext-hdr-falsecolor",
 				Name:      "HDR 分析",
 				Category:  "pro",
-				Version:   "3.2.0",
+				Version:   "1.0",
 				Size:      "0.2 MB",
 				Author:    "MyPlayerGO",
 				Installed: false,
@@ -495,7 +495,7 @@ func DefaultState() State {
 				ID:        "ext-oled-preset",
 				Name:      "OLED 暗室 HDR 映射预设",
 				Category:  "quality",
-				Version:   "1.0.0",
+				Version:   "1.0",
 				Size:      "1 KB",
 				Author:    "MyPlayerGO",
 				Installed: false,

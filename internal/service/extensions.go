@@ -112,7 +112,7 @@ var extSources = map[string]extSource{
 		SHA256:    mpv.Anime4KUpstreamSHA256,
 		Size:      mpv.Anime4KUpstreamSize,
 		MaxSize:   16 << 20,
-		Version:   "1.0.0",
+		Version:   "1.0",
 		Files:     mpv.Anime4KFiles(),
 		Notes:     map[string]string{"LICENSE.txt": mpv.Anime4KLicense},
 		Dir:       mpv.Anime4KDir,
@@ -121,7 +121,7 @@ var extSources = map[string]extSource{
 	},
 	extHDR: {
 		ID:        extHDR,
-		Version:   "3.2.0",
+		Version:   "1.0",
 		Dir:       mpv.HDRAnalysisDir,
 		Installed: func(root string) bool { return mpv.HDRAnalysisValid(mpv.HDRAnalysisDir(root)) },
 		Valid:     mpv.HDRAnalysisValid,
@@ -130,14 +130,14 @@ var extSources = map[string]extSource{
 	},
 	extOLED: {
 		ID:        extOLED,
-		Version:   "1.0.0",
+		Version:   "1.0",
 		Dir:       func(root string) string { return mpv.HdrPresetDir(root, "oled-preset") },
 		Installed: func(root string) bool { return mpv.HdrPresetValid(mpv.HdrPresetDir(root, "oled-preset")) },
 		Valid:     mpv.HdrPresetValid,
 	},
 	extBDJ: {
 		ID:        extBDJ,
-		Version:   "1.5.1",
+		Version:   "1.0",
 		Dir:       mpv.BDJDir,
 		Installed: func(root string) bool { return mpv.BDJValid(mpv.BDJDir(root)) },
 		Valid:     mpv.BDJValid,
@@ -337,7 +337,7 @@ func (a *AppAPI) ExtensionCatalog(refresh bool) ExtCatalog {
 		it := ExtCatalogItem{ID: e.ID, Version: e.Version, Size: e.Size, MinApp: e.MinApp, Compatible: extCompatible(e)}
 		if cur := out.Installed[e.ID]; cur != "" && it.Compatible {
 			// An outdated copy takes any version that fits this build.
-			it.Newer = update.Newer(e.Version, cur) || a.extOutdated(e.ID)
+			it.Newer = extcat.Newer(e.Version, cur) || a.extOutdated(e.ID)
 		}
 		out.Items = append(out.Items, it)
 	}
@@ -416,7 +416,7 @@ func (a *AppAPI) extInstalledVersion(id string) string {
 	}
 	// A marker of another id: 画面增强's folder downloaded as ext-anime4k.
 	if m, ok := extcat.ReadMarker(src.Dir(a.store.DataDir)); ok && m.ID == id && src.Installed(a.store.DataDir) {
-		return m.Version
+		return extcat.InstalledVersion(m.Version)
 	}
 	return src.Version
 }
@@ -455,7 +455,12 @@ func (a *AppAPI) syncExtensions() {
 			if e.Installed != installed[e.ID] || e.Kind != "download" || e.Outdated != outdated[e.ID] {
 				e.Installed, e.Kind, e.Outdated, changed = installed[e.ID], "download", outdated[e.ID], true
 			}
-			if v := versions[e.ID]; v != "" && e.Version != v {
+			// One not installed shows the version this build knows.
+			v := versions[e.ID]
+			if v == "" {
+				v = extSources[e.ID].Version
+			}
+			if v != "" && e.Version != v {
 				e.Version, changed = v, true
 			}
 		}

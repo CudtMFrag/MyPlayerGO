@@ -98,7 +98,7 @@ func TestInstallExtensionVerifiesAndExtracts(t *testing.T) {
 	if len(es) != len(mpv.Anime4KFiles())+2 {
 		t.Fatalf("want %d files + licence + marker, got %d", len(mpv.Anime4KFiles()), len(es))
 	}
-	if m, ok := extcat.ReadMarker(dir); !ok || m.ID != extEnhance || m.Version != "1.0.0" || m.SHA256 != sum {
+	if m, ok := extcat.ReadMarker(dir); !ok || m.ID != extEnhance || m.Version != "1.0" || m.SHA256 != sum {
 		t.Fatalf("marker: %+v %v", m, ok)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "Anime4K_Darken_HQ.glsl")); err == nil {
@@ -223,7 +223,7 @@ func TestExtensionInstallAndUninstallRPC(t *testing.T) {
 	if f := parts(list); !f.Anime4KInstalled || !f.Anime4K {
 		t.Fatalf("after install: %+v", f)
 	}
-	if e := find(list, extEnhance); !e.Installed || !e.Enabled || e.Version != "1.0.0" {
+	if e := find(list, extEnhance); !e.Installed || !e.Enabled || e.Version != "1.0" {
 		t.Fatalf("after install: %+v", e)
 	}
 	if hits.Load() != 1 || a.ExtensionStatus(extAnime4K).Phase != "" {
@@ -448,8 +448,8 @@ func catalogServer(t *testing.T, zips map[string][]byte, entries []extcat.Entry,
 func TestExtensionCatalogInstallUpdateUninstallBDJ(t *testing.T) {
 	z, sum := bdjZip(t)
 	var hits atomic.Int32
-	entries := []extcat.Entry{{ID: extBDJ, Version: "1.5.1", Category: "interact", Size: int64(len(z)), SHA256: sum, URL: "bdj-menu-1.5.1.zip"}}
-	srv := catalogServer(t, map[string][]byte{"bdj-menu-1.5.1.zip": z}, entries, &hits)
+	entries := []extcat.Entry{{ID: extBDJ, Version: "1.0", Category: "interact", Size: int64(len(z)), SHA256: sum, URL: "bdj-menu-1.0.zip"}}
+	srv := catalogServer(t, map[string][]byte{"bdj-menu-1.0.zip": z}, entries, &hits)
 	useCatalog(t, srv.URL+"/rel/extensions.json")
 	oldClient := extClient
 	extClient = srv.Client
@@ -474,7 +474,7 @@ func TestExtensionCatalogInstallUpdateUninstallBDJ(t *testing.T) {
 			bdj = e
 		}
 	}
-	if !bdj.Installed || !bdj.Enabled || bdj.Kind != "download" || bdj.Version != "1.5.1" || hits.Load() != 1 {
+	if !bdj.Installed || !bdj.Enabled || bdj.Kind != "download" || bdj.Version != "1.0" || hits.Load() != 1 {
 		t.Fatalf("after install: %+v, %d downloads", bdj, hits.Load())
 	}
 	dir := mpv.BDJDir(a.store.DataDir)
@@ -490,23 +490,23 @@ func TestExtensionCatalogInstallUpdateUninstallBDJ(t *testing.T) {
 
 	// A newer version in the catalogue: 更新.
 	z2, sum2 := zipOf(t, map[string]string{"libbluray-j2se-1.5.2.jar": "jar2", "jre/bin/server/jvm.dll": "dll"})
-	entries2 := []extcat.Entry{{ID: extBDJ, Version: "1.5.2", Category: "interact", Size: int64(len(z2)), SHA256: sum2, URL: "bdj-menu-1.5.2.zip"}}
-	srv2 := catalogServer(t, map[string][]byte{"bdj-menu-1.5.2.zip": z2}, entries2, nil)
+	entries2 := []extcat.Entry{{ID: extBDJ, Version: "1.1", Category: "interact", Size: int64(len(z2)), SHA256: sum2, URL: "bdj-menu-1.1.zip"}}
+	srv2 := catalogServer(t, map[string][]byte{"bdj-menu-1.1.zip": z2}, entries2, nil)
 	useCatalog(t, srv2.URL+"/rel/extensions.json")
 	extClient = srv2.Client
-	if c := a.ExtensionCatalog(true); len(c.Items) != 1 || !c.Items[0].Newer || c.Installed[extBDJ] != "1.5.1" {
+	if c := a.ExtensionCatalog(true); len(c.Items) != 1 || !c.Items[0].Newer || c.Installed[extBDJ] != "1.0" {
 		t.Fatalf("catalogue with an update: %+v", c)
 	}
 	if _, err := a.ExtensionInstall(extBDJ); err != nil {
 		t.Fatal(err)
 	}
-	if m, _ := extcat.ReadMarker(dir); m.Version != "1.5.2" {
+	if m, _ := extcat.ReadMarker(dir); m.Version != "1.1" {
 		t.Fatalf("updated marker: %+v", m)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "libbluray-j2se-1.5.1.jar")); err == nil {
 		t.Fatal("the old version's files must be gone")
 	}
-	if c := a.ExtensionCatalog(false); c.Items[0].Newer || c.Installed[extBDJ] != "1.5.2" {
+	if c := a.ExtensionCatalog(false); c.Items[0].Newer || c.Installed[extBDJ] != "1.1" {
 		t.Fatalf("after the update: %+v", c)
 	}
 
@@ -541,12 +541,12 @@ func TestLegacyBDJCountsAsInstalledAndIsReplaced(t *testing.T) {
 		_ = os.WriteFile(p, []byte(c), 0o644)
 	}
 	a.syncExtensions()
-	if !a.extInstalled(extBDJ) || a.extInstalledVersion(extBDJ) != "1.5.1" || a.discMenuMissing() != "" {
+	if !a.extInstalled(extBDJ) || a.extInstalledVersion(extBDJ) != "1.0" || a.discMenuMissing() != "" {
 		t.Fatal("the bundled runtime of an older build counts as installed")
 	}
 	// Installing the catalogue's copy moves it into the data folder.
 	z, sum := bdjZip(t)
-	srv := catalogServer(t, map[string][]byte{"bdj-menu-1.5.1.zip": z}, []extcat.Entry{{ID: extBDJ, Version: "1.5.1", Size: int64(len(z)), SHA256: sum, URL: "bdj-menu-1.5.1.zip"}}, nil)
+	srv := catalogServer(t, map[string][]byte{"bdj-menu-1.0.zip": z}, []extcat.Entry{{ID: extBDJ, Version: "1.0", Size: int64(len(z)), SHA256: sum, URL: "bdj-menu-1.0.zip"}}, nil)
 	useCatalog(t, srv.URL+"/rel/extensions.json")
 	oldClient := extClient
 	extClient = srv.Client
@@ -573,7 +573,7 @@ func TestExtensionInstallWithoutCatalog(t *testing.T) {
 	}
 	// A catalogue entry for a newer app: refused.
 	z, sum := bdjZip(t)
-	srv := catalogServer(t, map[string][]byte{"b.zip": z}, []extcat.Entry{{ID: extBDJ, Version: "2.0.0", Size: int64(len(z)), SHA256: sum, URL: "b.zip", MinApp: "99.0.0"}}, nil)
+	srv := catalogServer(t, map[string][]byte{"b.zip": z}, []extcat.Entry{{ID: extBDJ, Version: "2.0", Size: int64(len(z)), SHA256: sum, URL: "b.zip", MinApp: "99.0.0"}}, nil)
 	useCatalog(t, srv.URL+"/rel/extensions.json")
 	oldClient, oldVer := extClient, buildinfo.Version
 	extClient, buildinfo.Version = srv.Client, "0.0.1"
@@ -602,14 +602,14 @@ func TestHDRAnalysisExtensionABI(t *testing.T) {
 	entry := func(v string, z []byte, sum, url string, abi int) extcat.Entry {
 		return extcat.Entry{ID: extHDR, Version: v, Category: "pro", Size: int64(len(z)), SHA256: sum, URL: url, ABI: abi}
 	}
-	zips := map[string][]byte{"hdr-analysis-3.2.0.zip": zOK, "hdr-analysis-9.0.0.zip": zOld}
+	zips := map[string][]byte{"hdr-analysis-1.0.zip": zOK, "hdr-analysis-2.0.zip": zOld}
 	oldClient := extClient
 	t.Cleanup(func() { extClient = oldClient })
 	a := newTestAPI(t)
 	dir := mpv.HDRAnalysisDir(a.store.DataDir)
 
 	// A catalogue whose version needs another ABI: refused, not offered.
-	srv := catalogServer(t, zips, []extcat.Entry{entry("9.0.0", zOld, sumOld, "hdr-analysis-9.0.0.zip", want+1)}, nil)
+	srv := catalogServer(t, zips, []extcat.Entry{entry("2.0", zOld, sumOld, "hdr-analysis-2.0.zip", want+1)}, nil)
 	useCatalog(t, srv.URL+"/rel/extensions.json")
 	extClient = srv.Client
 	a.syncExtensions()
@@ -624,14 +624,14 @@ func TestHDRAnalysisExtensionABI(t *testing.T) {
 	}
 
 	// The fitting one installs and is ready to load.
-	srv2 := catalogServer(t, zips, []extcat.Entry{entry("3.2.0", zOK, sumOK, "hdr-analysis-3.2.0.zip", want)}, nil)
+	srv2 := catalogServer(t, zips, []extcat.Entry{entry("1.0", zOK, sumOK, "hdr-analysis-1.0.zip", want)}, nil)
 	useCatalog(t, srv2.URL+"/rel/extensions.json")
 	extClient = srv2.Client
 	list, err := a.ExtensionInstall(extHDR)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := find(list, extHDR); !e.Installed || e.Outdated || e.Version != "3.2.0" || mpv.HDRAnalysisState(dir) != "ok" {
+	if e := find(list, extHDR); !e.Installed || e.Outdated || e.Version != "1.0" || mpv.HDRAnalysisState(dir) != "ok" {
 		t.Fatalf("installed: %+v, %q", e, mpv.HDRAnalysisState(dir))
 	}
 
@@ -665,7 +665,7 @@ func TestOLEDPresetExtension(t *testing.T) {
 		t.Fatal(err)
 	}
 	z, sum := zipOf(t, map[string]string{mpv.HdrPresetFile: string(raw)})
-	srv := catalogServer(t, map[string][]byte{"oled-preset-1.0.0.zip": z}, []extcat.Entry{{ID: extOLED, Version: "1.0.0", Size: int64(len(z)), SHA256: sum, URL: "oled-preset-1.0.0.zip"}}, nil)
+	srv := catalogServer(t, map[string][]byte{"oled-preset-1.0.zip": z}, []extcat.Entry{{ID: extOLED, Version: "1.0", Size: int64(len(z)), SHA256: sum, URL: "oled-preset-1.0.zip"}}, nil)
 	useCatalog(t, srv.URL+"/rel/extensions.json")
 	oldClient := extClient
 	extClient = srv.Client

@@ -4,7 +4,7 @@
   "nameEn": "OLED dark room",
   "hdr": {
     "algorithm": "bt.2390",
-    "targetPeak": 800,
+    "targetPeak": 1000,
     "computePeak": true,
     "gamutMode": "perceptual",
     "contrastRecovery": 0.3,

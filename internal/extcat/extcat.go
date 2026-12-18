@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -58,10 +59,10 @@ type Package struct {
 // Builds up to 0.0.2 downloaded those as ext-anime4k, an entry the
 // manifest keeps for them.
 var Packages = []Package{
-	{ID: "ext-bdj-menu", Dir: "bdj", Version: "1.5.1", Category: CatInteract},
-	{ID: "ext-enhance", Dir: "anime4k", Version: "1.0.0", Category: CatQuality},
-	{ID: "ext-hdr-falsecolor", Dir: "hdr-analysis", Version: "3.2.0", Category: CatPro, Asset: "hdr-analysis"},
-	{ID: "ext-oled-preset", Dir: "oled-preset", Version: "1.0.0", Category: CatQuality},
+	{ID: "ext-bdj-menu", Dir: "bdj", Version: "1.0", Category: CatInteract},
+	{ID: "ext-enhance", Dir: "anime4k", Version: "1.0", Category: CatQuality},
+	{ID: "ext-hdr-falsecolor", Dir: "hdr-analysis", Version: "1.0", Category: CatPro, Asset: "hdr-analysis"},
+	{ID: "ext-oled-preset", Dir: "oled-preset", Version: "1.0", Category: CatQuality},
 }
 
 // PackageByID finds a package.
@@ -74,7 +75,52 @@ func PackageByID(id string) (Package, bool) {
 	return Package{}, false
 }
 
-// ZipName is a package's asset name: "bdj-menu-1.5.1.zip".
+// Package versions have two parts, "1.0", "1.1", "2.0". Copies installed
+// before that numbering recorded three ("1.5.1"): they are the first
+// release, 1.0.
+
+// InstalledVersion is the version an installed copy's marker records, in
+// today's numbering.
+func InstalledVersion(v string) string {
+	if strings.Count(v, ".") == 2 {
+		return "1.0"
+	}
+	return v
+}
+
+// Newer reports version a above b ("1.10" is above "1.9"). An unreadable
+// version is never newer, and anything readable is newer than it.
+func Newer(a, b string) bool {
+	pa, oka := parseVersion(InstalledVersion(a))
+	pb, okb := parseVersion(InstalledVersion(b))
+	switch {
+	case !oka:
+		return false
+	case !okb:
+		return true
+	case pa[0] != pb[0]:
+		return pa[0] > pb[0]
+	}
+	return pa[1] > pb[1]
+}
+
+func parseVersion(v string) ([2]int, bool) {
+	var out [2]int
+	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".")
+	if len(parts) != 2 {
+		return out, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return out, false
+		}
+		out[i] = n
+	}
+	return out, true
+}
+
+// ZipName is a package's asset name: "bdj-menu-1.0.zip".
 func ZipName(id, version string) string {
 	name := strings.TrimPrefix(id, "ext-")
 	if p, ok := PackageByID(id); ok && p.Asset != "" {
