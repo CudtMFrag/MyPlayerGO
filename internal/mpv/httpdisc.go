@@ -16,10 +16,20 @@ const httpDiscMarker = "Opening Blu-ray folder over HTTP."
 var httpDisc struct {
 	once sync.Once
 	ok   bool
+	test *bool // set by tests
 }
+
+// SetHTTPDiscsForTest makes HTTPDiscs answer v (nil: look at the binary).
+func SetHTTPDiscsForTest(v *bool) { httpDisc.test = v }
 
 // HTTPDiscs reports whether this mpv opens discs served over HTTP.
 func (c *Controller) HTTPDiscs() bool {
+	if httpDisc.test != nil {
+		return *httpDisc.test
+	}
+	if c == nil {
+		return false
+	}
 	httpDisc.once.Do(func() { httpDisc.ok = fileContains(c.mpvExe, []byte(httpDiscMarker)) })
 	return httpDisc.ok
 }

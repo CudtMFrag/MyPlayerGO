@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 )
@@ -64,6 +65,18 @@ func TestLiveBDMenu(t *testing.T) {
 	}
 	defer gw.Close()
 	base := gw.RegisterDisc(srv, disc)
+	// MPG_LIVE_BD_HOLD=<seconds> [MPG_LIVE_BD_URLFILE=<file>]: only serve
+	// the disc that long (its address written to the file), for a player
+	// run by hand on this machine.
+	if hold := os.Getenv("MPG_LIVE_BD_HOLD"); hold != "" {
+		if f := os.Getenv("MPG_LIVE_BD_URLFILE"); f != "" {
+			_ = os.WriteFile(f, []byte(base), 0o600)
+		}
+		d, _ := time.ParseDuration(hold + "s")
+		t.Logf("serving %s for %v", base, d)
+		time.Sleep(d)
+		return
+	}
 	// The container reaches this machine's loopback as host.docker.internal.
 	cbase := strings.Replace(base, "127.0.0.1", "host.docker.internal", 1)
 	secs := os.Getenv("MPG_LIVE_BD_SECS")
