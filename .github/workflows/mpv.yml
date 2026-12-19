@@ -21,6 +21,9 @@ jobs:
             gcc-multilib clang lld libc++ libc++abi python-pip curl lib32-gcc-libs lib32-glib2 python-cairo python-jsonschema python-mako \
             autoconf automake libtool pkgconf wget rust
           useradd -m builder
+          # git am (patched packages) needs an identity.
+          sudo -u builder git config --global user.name builder
+          sudo -u builder git config --global user.email builder@localhost
           mkdir -p /build && chown builder /build
 
       - name: Prepare
