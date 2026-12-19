@@ -1134,6 +1134,7 @@ var agentSettings = []agentSetting{
 	{Key: "updateCheckOff", Type: "bool"},
 	{Key: "updateCheckDays", Type: "int", Min: 1, Max: 7, Enum: []string{"1", "3", "7"}},
 	{Key: "updateDownloadOff", Type: "bool"},
+	{Key: "extAutoUpdateOff", Type: "bool"},
 	{Key: "downloadConcurrency", Type: "int", Min: 1, Max: 3},
 	{Key: "downloadLimitMBps", Type: "int", Min: 0, Max: 20, Enum: []string{"0", "2", "5", "10", "20"}},
 	{Key: "downloadKeepWhilePlaying", Type: "bool"},

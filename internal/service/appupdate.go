@@ -291,6 +291,7 @@ func StartUpdater(a *AppAPI) {
 	if !buildinfo.IsRelease() {
 		return
 	}
+	go a.extAutoUpdateLoop()
 	// The first check waits for the start-up; then the settings are looked
 	// at every few minutes, so a change of them (or the clock) applies soon.
 	go func() {

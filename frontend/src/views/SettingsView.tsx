@@ -1869,6 +1869,15 @@ export const SettingsView: React.FC = () => {
               />
             </div>
             <ExtensionList list={filteredExtensions} />
+            <SettingGroup title={tr('settings.lab.groupUpdates')}>
+              <SettingRow
+                icon="sync"
+                label={tr('settings.lab.autoUpdateLabel')}
+                description={tr('settings.lab.autoUpdateDesc')}
+                last
+                control={<Switch checked={!settings.extAutoUpdateOff} onChange={(on) => updateSettings({ extAutoUpdateOff: !on })} ariaLabel={tr('settings.lab.autoUpdateLabel')} />}
+              />
+            </SettingGroup>
           </>
         )}
 

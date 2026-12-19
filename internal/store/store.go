@@ -370,6 +370,9 @@ type SoftwareSettings struct {
 	UpdateCheckOff    bool `json:"updateCheckOff,omitempty"`
 	UpdateCheckDays   int  `json:"updateCheckDays"`
 	UpdateDownloadOff bool `json:"updateDownloadOff,omitempty"`
+	// ExtAutoUpdateOff stops installed extensions from updating themselves
+	// (扩展插件 › 自动更新扩展; this computer's, not synced).
+	ExtAutoUpdateOff bool `json:"extAutoUpdateOff,omitempty"`
 	// 下载 (this computer's, not synced): DownloadDir is where downloads go
 	// ("" = Videos\MyPlayerGO), DownloadConcurrency how many run at once
 	// (1-3, 0 = 2), DownloadLimitMBps the speed limit (0 = none).

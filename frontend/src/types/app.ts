@@ -742,6 +742,8 @@ export interface SoftwareSettings {
   updateCheckOff?: boolean;
   updateCheckDays: number;
   updateDownloadOff?: boolean;
+  /** 扩展插件 › 自动更新扩展 off (this computer's). */
+  extAutoUpdateOff?: boolean;
   /** 下载: the folder ('' = the default, reported in DownloadsState.dir). */
   downloadDir: string;
   /** Downloads at once (0 = 2). */

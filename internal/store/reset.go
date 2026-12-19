@@ -15,7 +15,7 @@ import (
 // the settings in ResetKept.
 var resetScopes = map[string][]string{
 	"appearance": {"theme", "accent", "windowMaterial", "motion", "blurOff"},
-	"general":    {"language", "homeStyle", "closeToTray", "standaloneOnOpen", "windowFrameMode", "updateCheckOff", "updateCheckDays", "updateDownloadOff"},
+	"general":    {"language", "homeStyle", "closeToTray", "standaloneOnOpen", "windowFrameMode", "updateCheckOff", "updateCheckDays", "updateDownloadOff", "extAutoUpdateOff"},
 	"playback": {
 		"audioLangs", "subLangs", "autoLoadExternalSub", "preferredAudioLang", "preferredSubLang",
 		"seekForwardSec", "seekBackSec", "seekShortSec", "seekLongSec", "keyframeSeek",
