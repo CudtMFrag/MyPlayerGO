@@ -74,6 +74,11 @@ func TestLiveBDMenu(t *testing.T) {
 	if k := os.Getenv("MPG_LIVE_BD_KEYS"); k != "" {
 		args = append(args, k)
 	}
+	// MPG_LIVE_BD_DOCKER: another docker command line, {URL} the disc's
+	// address (e.g. a patched mpv in a build container).
+	if c := os.Getenv("MPG_LIVE_BD_DOCKER"); c != "" {
+		args = strings.Fields(strings.ReplaceAll(c, "{URL}", cbase))
+	}
 	out, err := exec.Command("docker", args...).CombinedOutput()
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		t.Log(line)

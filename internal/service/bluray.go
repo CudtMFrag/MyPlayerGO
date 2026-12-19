@@ -55,6 +55,15 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 					}
 				}
 			}
+			// Menus: libbluray reads the image over the gateway (any mpv of
+			// ours), else through Windows' own SMB client.
+			if wantMenu && a.mpv.HTTPDiscs() {
+				if _, sharePath, ok := strings.Cut(p[len("smb://"):], "/"); ok {
+					req.DiscDevice = fmt.Sprintf("%s/stream/smb/%s?path=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(sharePath))
+					req.BlurayMenu = true
+					return req, true, nil
+				}
+			}
 			unc, err := smbToUNC(srv, p)
 			if err != nil {
 				return req, true, err
@@ -65,8 +74,13 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 		}
 		if srv, ok := a.serverByID(req.ServerID); ok && vfs.IsRemoteFS(srv.Protocol) {
 			if cp, ok := vfs.RemoteConnPath(srv, p); ok {
-				// libbluray can't open these servers: the main title plays
-				// from the image's own clips.
+				if wantMenu && a.mpv.HTTPDiscs() {
+					req.DiscDevice = vfs.RemoteStreamURL(a.gateway.BaseURL, srv, cp)
+					req.BlurayMenu = true
+					return req, true, nil
+				}
+				// Without menus the main title plays from the image's own
+				// clips.
 				out, done, err := a.playISODirect(req, srv, "rfs", cp)
 				if !done {
 					return req, true, errors.New(i18n.T("svc.err.remoteIso"))
@@ -78,6 +92,11 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 			}
 		}
 		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+			if srv, ok := a.serverByID(req.ServerID); ok && srv.Protocol == "WebDAV" && wantMenu && a.mpv.HTTPDiscs() {
+				req.DiscDevice = fmt.Sprintf("%s/stream/webdav/%s?target=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(p))
+				req.BlurayMenu = true
+				return req, true, nil
+			}
 			if req.BlurayMenu {
 				return req, true, errors.New(i18n.T("svc.err.webdavIsoMenu"))
 			}
@@ -121,6 +140,11 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 		}
 		req.HasBlurayMenu = true
 		req.DiscTitles = buildDiscTitleItems(info)
+		if wantMenu && a.mpv.HTTPDiscs() {
+			req.BlurayMenu = true
+			req.DiscDevice = a.gateway.RegisterDisc(srv, "smb://"+vfs.EndpointOf(srv).Host+"/"+sharePath)
+			return req, true, nil
+		}
 		if wantMenu {
 			unc, err := smbToUNC(srv, "smb://"+vfs.EndpointOf(srv).Host+"/"+sharePath)
 			if err != nil {
@@ -163,11 +187,16 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 			}
 			return req, false, nil
 		}
+		req.HasBlurayMenu = a.mpv.HTTPDiscs()
+		req.DiscTitles = buildDiscTitleItems(info)
+		if wantMenu && req.HasBlurayMenu {
+			req.BlurayMenu = true
+			req.DiscDevice = a.gateway.RegisterDisc(srv, vfs.RemoteAddress(srv, cp))
+			return req, true, nil
+		}
 		if req.BlurayMenu {
 			req.DiscNotice = i18n.T("svc.disc.remoteNoMenu")
 		}
-		req.HasBlurayMenu = false
-		req.DiscTitles = buildDiscTitleItems(info)
 		clipURL := func(clip string) string {
 			return vfs.RemoteStreamURL(a.gateway.BaseURL, srv, strings.TrimRight(cp, "/")+"/BDMV/STREAM/"+clip+".m2ts") + "&dovi=1"
 		}
@@ -195,11 +224,16 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 			}
 			return req, false, nil
 		}
+		req.HasBlurayMenu = a.mpv.HTTPDiscs()
+		req.DiscTitles = buildDiscTitleItems(info)
+		if wantMenu && req.HasBlurayMenu {
+			req.BlurayMenu = true
+			req.DiscDevice = a.gateway.RegisterDisc(srv, discURL)
+			return req, true, nil
+		}
 		if req.BlurayMenu {
 			return req, true, errors.New(i18n.T("svc.err.webdavDiscMenu"))
 		}
-		req.HasBlurayMenu = false
-		req.DiscTitles = buildDiscTitleItems(info)
 		clipURL := func(clip string) string {
 			target := strings.TrimRight(discURL, "/") + "/BDMV/STREAM/" + clip + ".m2ts"
 			return fmt.Sprintf("%s/stream/webdav/%s?target=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(target))
