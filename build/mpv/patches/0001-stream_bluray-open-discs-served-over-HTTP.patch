@@ -1,0 +1,456 @@
+From 2a9a61bbb19f93bb42c3f75abeaf5500639b60f3 Mon Sep 17 00:00:00 2001
+From: MyPlayerGO <myplayergo@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 02:44:55 +0800
+Subject: [PATCH] stream_bluray: open discs served over HTTP
+
+With --bluray-device=http(s)://..., libbluray reads the disc through callbacks (bd_open_files for a folder whose URL ends in '/', bd_open_stream for an image) on top of mpv's streams, so disc menus work on a disc behind any HTTP server. A folder lists itself at <url>?list, one name per line, folders ending in '/'. Small files are fetched once and kept in memory.
+---
+ meson.build            |   2 +-
+ stream/bluray_http.c   | 340 +++++++++++++++++++++++++++++++++++++++++
+ stream/bluray_http.h   |  18 +++
+ stream/stream_bluray.c |  23 ++-
+ 4 files changed, 375 insertions(+), 8 deletions(-)
+ create mode 100644 stream/bluray_http.c
+ create mode 100644 stream/bluray_http.h
+
+diff --git a/meson.build b/meson.build
+index 656d156..24e07ed 100644
+--- a/meson.build
++++ b/meson.build
+@@ -730,7 +730,7 @@ libbluray = dependency('libbluray', version: '>= 1.0.2', required: get_option('l
+ features += {'libbluray': libbluray.found()}
+ if features['libbluray']
+     dependencies += libbluray
+-    sources += files('stream/stream_bluray.c')
++    sources += files('stream/stream_bluray.c', 'stream/bluray_http.c')
+ endif
+ 
+ libm = cc.find_library('m', required: false)
+diff --git a/stream/bluray_http.c b/stream/bluray_http.c
+new file mode 100644
+index 0000000..9e1c1ba
+--- /dev/null
++++ b/stream/bluray_http.c
+@@ -0,0 +1,340 @@
++/*
++ * Blu-ray discs served over HTTP.
++ *
++ * libbluray opens a disc from a path (bd_open_disc) or through callbacks
++ * that the player provides (bd_open_files for a folder, bd_open_stream for
++ * an image). This file implements those callbacks on top of mpv's own
++ * streams, so --bluray-device can name a disc behind any HTTP server, with
++ * menus (HDMV and BD-J) working as on a local disc:
++ *
++ *   <url>BDMV/index.bdmv     a file of the disc (byte ranges for seeking)
++ *   <url>BDMV/STREAM/?list   a folder: one name per line, folders end in "/"
++ *
++ * A device URL that ends in "/" is a folder; any other is an image.
++ *
++ * Files up to BH_SMALL_FILE bytes (indexes, playlists, clip info, BD-J
++ * objects and JARs) are read once and kept in memory, as libbluray opens
++ * them again and again and each open would cost a round trip.
++ *
++ * This file is part of mpv.
++ *
++ * mpv is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * mpv is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#include <limits.h>
++#include <stdio.h>
++#include <string.h>
++
++#include <libbluray/bluray.h>
++#include <libbluray/filesystem.h>
++
++#include "mpv_talloc.h"
++#include "common/common.h"
++#include "common/msg.h"
++#include "misc/bstr.h"
++#include "misc/ctype.h"
++#include "osdep/threads.h"
++#include "stream.h"
++#include "bluray_http.h"
++
++#define BH_SMALL_FILE (8 << 20)     // read whole and kept below this size
++#define BH_CACHE_MAX  (96 << 20)    // all kept files together
++#define BH_BLOCK      2048          // an image's sector
++
++struct bh_cached {
++    char *path;
++    bstr data;
++};
++
++struct bluray_http {
++    struct stream *s;               // the bd:// stream: log, global, cancel
++    char *base;                     // a folder's URL, ending in "/"
++    mp_mutex lock;                  // guards cache and image
++    struct bh_cached *cache;
++    int num_cache;
++    int64_t cache_bytes;
++    struct stream *image;           // an image read by blocks
++};
++
++bool bluray_http_is_url(const char *device)
++{
++    return device && (!strncmp(device, "http://", 7) ||
++                      !strncmp(device, "https://", 8));
++}
++
++static struct stream *bh_open(struct bluray_http *bh, const char *url)
++{
++    return stream_create(url, STREAM_READ | STREAM_SILENT | STREAM_ORIGIN_DIRECT,
++                         bh->s->cancel, bh->s->global);
++}
++
++// The URL of a path of the disc ("BDMV/index.bdmv"), escaped.
++static char *bh_url(void *ta, struct bluray_http *bh, const char *rel,
++                    const char *suffix)
++{
++    char *url = talloc_strdup(ta, bh->base);
++    while (*rel == '/' || *rel == '\\')
++        rel++;
++    for (const unsigned char *p = (const unsigned char *)rel; *p; p++) {
++        if (*p == '\\') {
++            url = talloc_strdup_append(url, "/");
++        } else if (mp_isalnum(*p) || strchr("/-._~", *p)) {
++            url = talloc_asprintf_append(url, "%c", *p);
++        } else {
++            url = talloc_asprintf_append(url, "%%%02X", *p);
++        }
++    }
++    if (suffix)
++        url = talloc_strdup_append(url, suffix);
++    return url;
++}
++
++/* ---------- folders ---------- */
++
++struct bh_dir {
++    char **names;
++    int num, pos;
++};
++
++static void bh_dir_close(BD_DIR_H *d)
++{
++    talloc_free(d);
++}
++
++static int bh_dir_read(BD_DIR_H *d, BD_DIRENT *entry)
++{
++    struct bh_dir *dir = d->internal;
++    if (dir->pos >= dir->num)
++        return 1;
++    snprintf(entry->d_name, sizeof(entry->d_name), "%s", dir->names[dir->pos++]);
++    return 0;
++}
++
++static BD_DIR_H *bh_dir_open(void *handle, const char *rel)
++{
++    struct bluray_http *bh = handle;
++    void *ta = talloc_new(NULL);
++    size_t len = strlen(rel);
++    bool slash = len && (rel[len - 1] == '/' || rel[len - 1] == '\\');
++    char *url = bh_url(ta, bh, rel, slash || !len ? "?list" : "/?list");
++    struct stream *st = bh_open(bh, url);
++    if (!st) {
++        talloc_free(ta);
++        return NULL;
++    }
++    bstr text = stream_read_complete(st, ta, 4 << 20);
++    free_stream(st);
++
++    BD_DIR_H *d = talloc_zero(NULL, BD_DIR_H);
++    struct bh_dir *dir = talloc_zero(d, struct bh_dir);
++    while (text.len) {
++        bstr line = bstr_strip_linebreaks(bstr_getline(text, &text));
++        if (line.len && line.start[line.len - 1] == '/')
++            line.len--;
++        if (line.len)
++            MP_TARRAY_APPEND(dir, dir->names, dir->num, bstrto0(dir, line));
++    }
++    talloc_free(ta);
++    d->internal = dir;
++    d->close = bh_dir_close;
++    d->read = bh_dir_read;
++    return d;
++}
++
++/* ---------- files ---------- */
++
++struct bh_file {
++    struct stream *st;              // NULL for a file held in memory
++    bstr data;
++    int64_t pos, size;
++};
++
++static void bh_file_close(BD_FILE_H *f)
++{
++    struct bh_file *bf = f->internal;
++    if (bf->st)
++        free_stream(bf->st);
++    talloc_free(f);
++}
++
++static int64_t bh_file_seek(BD_FILE_H *f, int64_t offset, int32_t origin)
++{
++    struct bh_file *bf = f->internal;
++    int64_t pos = origin == SEEK_SET ? offset :
++                  origin == SEEK_CUR ? bf->pos + offset : bf->size + offset;
++    if (pos < 0 || pos > bf->size)
++        return -1;
++    bf->pos = pos;
++    return pos;
++}
++
++static int64_t bh_file_tell(BD_FILE_H *f)
++{
++    return ((struct bh_file *)f->internal)->pos;
++}
++
++static int bh_file_eof(BD_FILE_H *f)
++{
++    struct bh_file *bf = f->internal;
++    return bf->pos >= bf->size;
++}
++
++static int64_t bh_file_read(BD_FILE_H *f, uint8_t *buf, int64_t size)
++{
++    struct bh_file *bf = f->internal;
++    if (size <= 0 || bf->pos >= bf->size)
++        return 0;
++    size = MPMIN(size, bf->size - bf->pos);
++    if (!bf->st) {
++        memcpy(buf, bf->data.start + bf->pos, size);
++        bf->pos += size;
++        return size;
++    }
++    if (stream_tell(bf->st) != bf->pos && !stream_seek(bf->st, bf->pos))
++        return -1;
++    int64_t done = 0;
++    while (done < size) {
++        int n = stream_read(bf->st, buf + done, MPMIN(size - done, INT_MAX));
++        if (n <= 0)
++            break;
++        done += n;
++    }
++    bf->pos += done;
++    return done ? done : -1;
++}
++
++static int64_t bh_file_write(BD_FILE_H *f, const uint8_t *buf, int64_t size)
++{
++    return -1;
++}
++
++static BD_FILE_H *bh_file_open(void *handle, const char *rel)
++{
++    struct bluray_http *bh = handle;
++    BD_FILE_H *f = talloc_zero(NULL, BD_FILE_H);
++    struct bh_file *bf = talloc_zero(f, struct bh_file);
++    f->internal = bf;
++    f->close = bh_file_close;
++    f->seek = bh_file_seek;
++    f->tell = bh_file_tell;
++    f->eof = bh_file_eof;
++    f->read = bh_file_read;
++    f->write = bh_file_write;
++
++    bool found = false;
++    mp_mutex_lock(&bh->lock);
++    for (int i = 0; i < bh->num_cache; i++) {
++        if (!strcmp(bh->cache[i].path, rel)) {
++            bf->data = bh->cache[i].data;
++            found = true;
++            break;
++        }
++    }
++    mp_mutex_unlock(&bh->lock);
++    if (found) {
++        bf->size = bf->data.len;
++        return f;
++    }
++
++    char *url = bh_url(bf, bh, rel, NULL);
++    struct stream *st = bh_open(bh, url);
++    if (!st) {
++        talloc_free(f);
++        return NULL;
++    }
++    int64_t size = stream_get_size(st);
++    if (size >= 0 && size <= BH_SMALL_FILE) {
++        // Read without the lock (other files keep reading meanwhile), then
++        // hand the data to the cache, which outlives this handle.
++        bstr data = stream_read_complete(st, bf, BH_SMALL_FILE);
++        free_stream(st);
++        if (data.len == size && data.start) {
++            mp_mutex_lock(&bh->lock);
++            if (bh->cache_bytes + size <= BH_CACHE_MAX) {
++                talloc_steal(bh, data.start);
++                struct bh_cached c = { talloc_strdup(bh, rel), data };
++                MP_TARRAY_APPEND(bh, bh->cache, bh->num_cache, c);
++                bh->cache_bytes += data.len;
++            }
++            mp_mutex_unlock(&bh->lock);
++        }
++        if (data.len != size) {
++            talloc_free(f);
++            return NULL;
++        }
++        bf->data = data;
++        bf->size = data.len;
++        return f;
++    }
++    if (size < 0) {
++        free_stream(st);
++        talloc_free(f);
++        return NULL;
++    }
++    bf->st = st;
++    bf->size = size;
++    return f;
++}
++
++/* ---------- images ---------- */
++
++static int bh_read_blocks(void *handle, void *buf, int lba, int num_blocks)
++{
++    struct bluray_http *bh = handle;
++    int got = 0;
++    int64_t pos = (int64_t)lba * BH_BLOCK;
++    mp_mutex_lock(&bh->lock);
++    if (stream_tell(bh->image) == pos || stream_seek(bh->image, pos)) {
++        int want = num_blocks * BH_BLOCK, done = 0;
++        while (done < want) {
++            int n = stream_read(bh->image, (char *)buf + done, want - done);
++            if (n <= 0)
++                break;
++            done += n;
++        }
++        got = done / BH_BLOCK;
++    }
++    mp_mutex_unlock(&bh->lock);
++    return got;
++}
++
++bool bluray_http_open(struct stream *s, void *talloc_ctx, BLURAY *bd,
++                      const char *url, struct bluray_http **out)
++{
++    struct bluray_http *bh = talloc_zero(talloc_ctx, struct bluray_http);
++    bh->s = s;
++    mp_mutex_init(&bh->lock);
++    *out = bh;
++    size_t len = strlen(url);
++    if (len && url[len - 1] == '/') {
++        bh->base = talloc_strdup(bh, url);
++        MP_VERBOSE(s, "Opening Blu-ray folder over HTTP.\n");
++        return bd_open_files(bd, bh, bh_dir_open, bh_file_open);
++    }
++    MP_VERBOSE(s, "Opening Blu-ray image over HTTP.\n");
++    bh->image = bh_open(bh, url);
++    if (!bh->image)
++        return false;
++    return bd_open_stream(bd, bh, bh_read_blocks);
++}
++
++void bluray_http_close(struct bluray_http *bh)
++{
++    if (!bh)
++        return;
++    if (bh->image)
++        free_stream(bh->image);
++    bh->image = NULL;
++    mp_mutex_destroy(&bh->lock);
++}
+diff --git a/stream/bluray_http.h b/stream/bluray_http.h
+new file mode 100644
+index 0000000..3fce088
+--- /dev/null
++++ b/stream/bluray_http.h
+@@ -0,0 +1,18 @@
++#pragma once
++
++#include <stdbool.h>
++#include <libbluray/bluray.h>
++
++struct stream;
++struct bluray_http;
++
++// Whether a Blu-ray device names a disc served over HTTP.
++bool bluray_http_is_url(const char *device);
++
++// Opens the disc at url into bd: a folder when url ends in "/", else an
++// image (.iso). The state is allocated under talloc_ctx; free it with
++// bluray_http_close() after bd_close().
++bool bluray_http_open(struct stream *s, void *talloc_ctx, BLURAY *bd,
++                      const char *url, struct bluray_http **out);
++
++void bluray_http_close(struct bluray_http *bh);
+diff --git a/stream/stream_bluray.c b/stream/stream_bluray.c
+index 7a7ccbc..ce4ea63 100644
+--- a/stream/stream_bluray.c
++++ b/stream/stream_bluray.c
+@@ -44,6 +44,7 @@
+ #include "options/path.h"
+ #include "osdep/threads.h"
+ #include "stream.h"
++#include "bluray_http.h"
+ #include "osdep/io.h"
+ #include "sub/osd.h"
+ #include "sub/img_convert.h"
+@@ -136,6 +137,7 @@ struct bluray_priv_s {
+     int cfg_title;
+     int cfg_playlist;
+     char *cfg_device;
++    struct bluray_http *http;   // a disc served over HTTP
+ 
+     struct mp_bluray_opts *opts;
+     struct m_config_cache *opts_cache;
+@@ -622,6 +624,8 @@ static void bluray_stream_close(stream_t *s)
+         }
+         bd_close(priv->bd);
+     }
++    bluray_http_close(priv->http);
++    priv->http = NULL;
+     mp_mutex_lock(&bluray_log_lock);
+     // If we created the global log, unset it.
+     if (bluray_log == priv->bluray_log)
+@@ -1529,13 +1533,18 @@ static int bluray_stream_open_internal(stream_t *s)
+ #endif
+     }
+ 
+-    char *device_tmp = mp_get_user_path(NULL, s->global, device);
+-    char *keyfile = NULL;
+-    if (b->opts->keyfile && b->opts->keyfile[0])
+-        keyfile = mp_get_user_path(NULL, s->global, b->opts->keyfile);
+-    int opened = bd_open_disc(bd, device_tmp, keyfile);
+-    talloc_free(keyfile);
+-    talloc_free(device_tmp);
++    int opened;
++    if (bluray_http_is_url(device)) {
++        opened = bluray_http_open(s, b, bd, device, &b->http);
++    } else {
++        char *device_tmp = mp_get_user_path(NULL, s->global, device);
++        char *keyfile = NULL;
++        if (b->opts->keyfile && b->opts->keyfile[0])
++            keyfile = mp_get_user_path(NULL, s->global, b->opts->keyfile);
++        opened = bd_open_disc(bd, device_tmp, keyfile);
++        talloc_free(keyfile);
++        talloc_free(device_tmp);
++    }
+     if (!opened) {
+         if (!b->probing)
+             MP_ERR(s, "Couldn't open Blu-ray device: %s\n", device);
+-- 
+2.54.0.windows.1
+

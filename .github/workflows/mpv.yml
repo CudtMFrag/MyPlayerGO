@@ -1,0 +1,47 @@
+name: Build mpv
+
+# MyPlayerGO's mpv: mpv-winbuild-cmake with the patches in build/mpv.
+# Run by hand; the package is an artifact of the run.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Packages
+        run: |
+          printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf
+          pacman -Syu --noconfirm --needed git gyp mercurial subversion ninja cmake meson ragel yasm nasm asciidoc enca gperf unzip p7zip \
+            gcc-multilib clang lld libc++ libc++abi python-pip curl lib32-gcc-libs lib32-glib2 python-cairo python-jsonschema python-mako \
+            autoconf automake libtool pkgconf wget rust
+          useradd -m builder
+          mkdir -p /build && chown builder /build
+
+      - name: Prepare
+        run: |
+          cd /build
+          sudo -u builder git clone --depth 1 https://github.com/shinchiro/mpv-winbuild-cmake.git
+          python3 "$GITHUB_WORKSPACE/build/mpv/prepare.py" /build/mpv-winbuild-cmake
+          chown -R builder /build/mpv-winbuild-cmake
+          cd mpv-winbuild-cmake
+          sudo -u builder cmake -DTARGET_ARCH=x86_64-w64-mingw32 -DCOMPILER_TOOLCHAIN=gcc -DENABLE_CCACHE=OFF -DSINGLE_SOURCE_LOCATION=/build/src -G Ninja -B build64 -S .
+
+      - name: Toolchain
+        run: cd /build/mpv-winbuild-cmake/build64 && sudo -u builder ninja gcc
+
+      - name: mpv
+        run: cd /build/mpv-winbuild-cmake/build64 && sudo -u builder ninja mpv
+
+      - name: Check the patch is in
+        run: grep -q "Opening Blu-ray folder over HTTP." /build/mpv-winbuild-cmake/build64/mpv-package/mpv.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpv-x86_64
+          path: /build/mpv-winbuild-cmake/build64/mpv-package/
