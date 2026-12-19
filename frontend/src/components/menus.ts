@@ -1,7 +1,7 @@
 import { useApp } from '../context/AppStore';
 import { useT } from '../i18n';
 import { desktopBridge, errorMessage } from '../lib/bridge';
-import { playablePath, readablePath } from '../lib/servers';
+import { REMOTE_FS, playablePath, readablePath } from '../lib/servers';
 import { copyText, type MenuEntry } from './ui/ContextMenu';
 import type { MediaItem, MountServer, SidebarPin } from '../types/app';
 import { metaOf, openMatchPicker, rescrapeItems, resetMatch, scrapable } from '../lib/meta';
@@ -118,7 +118,7 @@ export function useItemMenus() {
       { label: pinned ? t('menus.unpinFromSidebar') : t('menus.pinToSidebar'), icon: pinned ? 'pin-off' : 'pin', onSelect: () => togglePin({ kind: target.kind, serverId: target.serverId, path: target.path, name: target.name }) },
       ...(canHome ? [{ label: home ? t('menus.removeFromHome') : t('menus.addToHome'), icon: (home ? 'circle-check' : 'circle-plus') as 'circle-check', onSelect: () => toggleHomeFolder(target.serverId, target.path) }] : []),
       ...(srv && srv.protocol !== '本地' ? [{ label: t('servers.speedTest'), icon: 'gauge' as const, onSelect: () => openSpeedTest({ label: target.name, serverId: target.serverId, path: target.path, isFile: false }) }] : []),
-      ...(srv && (srv.protocol === 'SMB' || srv.protocol === 'WebDAV') && target.path !== '/'
+      ...(srv && (srv.protocol === 'SMB' || srv.protocol === 'WebDAV' || REMOTE_FS.has(srv.protocol)) && target.path !== '/'
         ? [{ label: t('downloads.downloadFolder'), icon: 'download' as const, onSelect: () => void downloads.start([requestForFolder(target.serverId, target.path, target.name)]) }]
         : []),
       ...(canScrape

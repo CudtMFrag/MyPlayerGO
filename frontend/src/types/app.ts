@@ -14,7 +14,7 @@ export type MainNavId = 'home'
   | `pin:${string}`
   | `browse:${string}`;
 
-export type ProtocolType = 'SMB' | 'WebDAV' | 'NFS' | 'Jellyfin' | 'Emby' | '本地';
+export type ProtocolType = 'SMB' | 'WebDAV' | 'NFS' | 'SFTP' | 'FTP' | 'Jellyfin' | 'Emby' | '本地';
 
 export type HdrFormat = 'DV P7 FEL' | 'DV P8.1' | 'DV P5' | 'HDR10' | 'SDR';
 export type ContainerType = 'BDMV' | 'ISO' | 'MKV' | 'MP4' | 'FILE';
@@ -119,17 +119,26 @@ export interface MountServer {
   /** Free-form note shown under the name. */
   remark?: string;
   protocol: ProtocolType;
-  /** http / https for WebDAV, Jellyfin and Emby. */
-  scheme?: HttpScheme;
+  /** http / https for WebDAV, Jellyfin and Emby; ftps for FTP with TLS. */
+  scheme?: HttpScheme | 'ftps';
   host: string;
   /** 0 / undefined: the protocol's default port. */
   port?: number;
-  /** SMB: share[/folder]; WebDAV: /dav/path; Jellyfin/Emby: base path; NFS: export. */
+  /** SMB: share[/folder]; WebDAV: /dav/path; Jellyfin/Emby: base path; NFS: export; SFTP/FTP: folder. */
   path?: string;
   /** Display form of the endpoint, derived from the fields above. */
   address: string;
   username?: string;
   password?: string;
+  /** SFTP: a pasted private key or a key file's path, and its passphrase. */
+  privateKey?: string;
+  keyPassphrase?: string;
+  /** SFTP: the host key remembered on first connection (SHA256:…). */
+  hostKey?: string;
+  /** NFS: AUTH_UNIX identity, and the MOUNT port (0: ask the portmapper). */
+  uid?: number;
+  gid?: number;
+  mountPort?: number;
   skipTlsVerify?: boolean;
   pinned: boolean;
   status: 'online' | 'idle' | 'error' | 'checking';
@@ -150,6 +159,8 @@ export interface ServerTestResult {
   detail?: string;
   /** SMB shares found on the host, when the path names none. */
   shares?: string[];
+  /** SFTP: the server's host key fingerprint. */
+  hostKey?: string;
   /** Server name / version reported by Jellyfin/Emby. */
   serverName?: string;
   version?: string;
