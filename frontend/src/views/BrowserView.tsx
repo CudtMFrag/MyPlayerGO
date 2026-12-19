@@ -590,7 +590,7 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
     };
   }, [up, localDetail]);
 
-  const isMediaServer = server?.protocol === 'Emby' || server?.protocol === 'Jellyfin';
+  const isMediaServer = server?.protocol === 'Emby' || server?.protocol === 'Jellyfin' || server?.protocol === 'Plex';
 
   // Remember this folder's shape for its skeleton next time.
   const shapeOf = listing && shownPath !== null && !loading ? `${kind}:${targetId}:${shownPath}` : '';

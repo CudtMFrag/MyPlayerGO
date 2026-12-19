@@ -44,7 +44,7 @@ function remoteIdOf(h: HistoryEntry): string {
  */
 const HistoryArt: React.FC<{ h: HistoryEntry; item: MediaItem; server?: MountServer }> = ({ h, item, server }) => {
   const { gatewayBase } = useApp();
-  const remote = server && (server.protocol === 'Jellyfin' || server.protocol === 'Emby') ? remoteIdOf(h) : '';
+  const remote = server && (server.protocol === 'Jellyfin' || server.protocol === 'Emby' || server.protocol === 'Plex') ? remoteIdOf(h) : '';
   const tries = remote && gatewayBase ? ['Backdrop', 'Primary', 'Thumb'].map((t) => `${gatewayBase}/proxy/image/${encodeURIComponent(h.serverId)}/${encodeURIComponent(remote)}?type=${t}&w=480`) : [];
   const [i, setI] = useState(0);
   if (i < tries.length) return <img src={tries[i]} alt="" draggable={false} loading="lazy" onError={() => setI((n) => n + 1)} className="h-full w-full object-cover" />;

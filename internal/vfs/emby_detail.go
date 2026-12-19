@@ -173,6 +173,9 @@ func convertSources(in []mbSource) []MSSource {
 
 // MediaServerDetail fetches an item's details from Jellyfin/Emby.
 func MediaServerDetail(srv store.MountServer, gatewayBase, itemID string) (ItemDetail, error) {
+	if srv.Protocol == "Plex" {
+		return plexDetail(srv, gatewayBase, itemID)
+	}
 	var d ItemDetail
 	err := mbCall(srv, func(s mbSession) error {
 		type idName struct {
@@ -392,6 +395,9 @@ type MSPerson struct {
 
 // MediaServerPerson fetches a person (an actor, a director).
 func MediaServerPerson(srv store.MountServer, gw, id string) (MSPerson, error) {
+	if srv.Protocol == "Plex" {
+		return plexPerson(srv, id)
+	}
 	var p MSPerson
 	err := mbCall(srv, func(s mbSession) error {
 		var r struct {

@@ -26,6 +26,8 @@ func DefaultPort(protocol, scheme string) int {
 			return 8920
 		}
 		return 8096
+	case "Plex":
+		return 32400
 	case "WebDAV":
 		if scheme == "http" {
 			return 80
@@ -36,7 +38,7 @@ func DefaultPort(protocol, scheme string) int {
 }
 
 func usesHTTP(protocol string) bool {
-	return protocol == "WebDAV" || protocol == "Jellyfin" || protocol == "Emby"
+	return protocol == "WebDAV" || IsMediaServer(protocol)
 }
 
 // Endpoint is a server's address split into parts, defaults applied.

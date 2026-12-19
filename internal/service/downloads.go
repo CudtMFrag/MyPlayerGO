@@ -887,6 +887,17 @@ func (d *downloads) fetch(ctx context.Context, srv store.MountServer, e dlEntry,
 			return true, dlRefreshToken(srv)
 		}
 		return d.fetchHTTP(ctx, vfs.StreamClient(srv), target, func(*http.Request) {}, partial, src.Size, reauth, progress)
+	case "Plex":
+		// The item's file, looked up afresh (its part can change when the
+		// server re-scans), signed with the server's token.
+		target, err := vfs.PlexDownloadURL(srv, e.RemoteID)
+		if err != nil {
+			if vfs.IsNotFound(err) {
+				return 0, permanent(dlUserErr("dl.err.remoteMissing"))
+			}
+			return 0, err
+		}
+		return d.fetchHTTP(ctx, vfs.StreamClient(srv), target, func(*http.Request) {}, partial, src.Size, func() (bool, error) { return false, nil }, progress)
 	}
 	return 0, permanent(dlUserErr("dl.err.unsupported"))
 }
@@ -1399,7 +1410,7 @@ func (d *downloads) validate(req DownloadRequest) (store.MountServer, error) {
 		} else if sameHost(srv, req.Path) {
 			return srv, nil
 		}
-	case "Jellyfin", "Emby":
+	case "Jellyfin", "Emby", "Plex":
 		if !req.Folder && req.RemoteID != "" {
 			return srv, nil
 		}
@@ -2086,7 +2097,7 @@ func (a *AppAPI) playsRemote(req mpv.PlayRequest) bool {
 	}
 	if srv, ok := a.serverByID(req.ServerID); ok {
 		switch srv.Protocol {
-		case "SMB", "WebDAV", "Jellyfin", "Emby":
+		case "SMB", "WebDAV", "Jellyfin", "Emby", "Plex":
 			return true
 		}
 	}

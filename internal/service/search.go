@@ -74,7 +74,7 @@ func searchNotify(v int64) {
 }
 
 func isMediaServer(srv store.MountServer) bool {
-	return srv.Protocol == "Jellyfin" || srv.Protocol == "Emby"
+	return vfs.IsMediaServer(srv.Protocol)
 }
 
 // searchEntries turns a listing into index entries (media files and folders).

@@ -58,7 +58,7 @@ func (a *AppAPI) locateMeta(key string) (scrape.Folder, string, bool) {
 	var srv store.MountServer
 	if id != "local" {
 		s, ok := a.serverByID(id)
-		if !ok || s.Protocol == "Jellyfin" || s.Protocol == "Emby" {
+		if !ok || vfs.IsMediaServer(s.Protocol) {
 			return nil, "", false
 		}
 		srv = s
@@ -190,7 +190,7 @@ func (a *AppAPI) MetaScrapeFolder(kind, id, path string, force bool) (ScrapeFold
 		if !ok {
 			return ScrapeFolderResult{}, errors.New(i18n.T("svc.err.serverNotFound"))
 		}
-		if srv.Protocol == "Jellyfin" || srv.Protocol == "Emby" {
+		if vfs.IsMediaServer(srv.Protocol) {
 			return ScrapeFolderResult{}, errors.New(i18n.T("svc.err.scrapeMediaServer"))
 		}
 		list = func(p string) (vfs.Listing, error) { return vfs.ListDir(srv, a.gateway.BaseURL, p) }

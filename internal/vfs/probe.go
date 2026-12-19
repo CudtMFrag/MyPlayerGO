@@ -102,6 +102,9 @@ func TestServer(srv store.MountServer) TestResult {
 		}
 		return TestResult{OK: true, LatencyMs: latency, Message: i18n.T("vfs.probe.msLoggedIn", name), ServerName: info.ServerName, Version: info.Version}
 
+	case "Plex":
+		return testPlex(srv, start)
+
 	case "NFS", "本地":
 		root := localRoot(srv)
 		if _, err := os.ReadDir(root); err != nil {

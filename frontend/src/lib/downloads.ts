@@ -188,7 +188,7 @@ export const isFolderList = (d: DownloadItem) => Boolean(d.folder && !d.disc);
 
 /* ---------- Matching and building ---------- */
 
-export const DOWNLOAD_PROTOCOLS = new Set(['SMB', 'WebDAV', 'Jellyfin', 'Emby']);
+export const DOWNLOAD_PROTOCOLS = new Set(['SMB', 'WebDAV', 'Jellyfin', 'Emby', 'Plex']);
 
 /** Something a download is of (a MediaItem, or a folder). */
 export interface DownloadKey {
@@ -223,7 +223,7 @@ function onThisPC(p: string): boolean {
   return /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('\\\\');
 }
 
-/** Files and folders of SMB, WebDAV, Jellyfin and Emby can be downloaded (not local folders, not live TV). */
+/** Files and folders of SMB, WebDAV, Jellyfin, Emby and Plex can be downloaded (not local folders, not live TV). */
 export function canDownload(k: DownloadKey | null | undefined, servers: MountServer[]): boolean {
   if (!k || !k.serverId || onThisPC(k.path || '')) return false;
   const srv = servers.find((s) => s.id === k.serverId);

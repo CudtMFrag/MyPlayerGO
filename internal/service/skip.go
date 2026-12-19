@@ -127,7 +127,7 @@ func (a *AppAPI) skipResolve(gen int, path string, req mpv.PlayRequest) {
 	switch {
 	case req.BlurayMenu || req.HasBlurayMenu || len(req.DiscTitles) > 0 || req.Live:
 		// Discs and channels: nothing.
-	case hasSrv && (srv.Protocol == "Jellyfin" || srv.Protocol == "Emby") && req.ReportItemID != "":
+	case hasSrv && vfs.IsMediaServer(srv.Protocol) && req.ReportItemID != "":
 		ep, err := vfs.MediaServerEpisodeSkip(srv, req.ReportItemID)
 		if err == nil && ep.Type == "Episode" {
 			ctx.episode = true

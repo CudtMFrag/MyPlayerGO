@@ -281,7 +281,7 @@ const ViewStage: React.FC<{ onOpenAddServer: () => void; onEditServer: (s: Mount
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const isMS = (id: string) => {
     const p = servers.find((s) => s.id === id)?.protocol;
-    return p === 'Jellyfin' || p === 'Emby';
+    return p === 'Jellyfin' || p === 'Emby' || p === 'Plex';
   };
   const msServer = (id: string) => servers.find((s) => s.id === id)!;
   // A file's detail page opens over the page (kept mounted underneath) and

@@ -6,7 +6,7 @@ import type { ProtocolType } from '../types/app';
 /*
  * Jellyfin's icon is from the Jellyfin project (jellyfin-ux branding),
  * licensed CC BY-SA 4.0, copyright the Jellyfin contributors. Emby's is the
- * Emby logo mark, used to name the server type.
+ * Emby logo mark and Plex's chevron, used to name the server type.
  */
 
 const JellyfinMark: React.FC<{ size: number }> = ({ size }) => {
@@ -35,10 +35,17 @@ const EmbyMark: React.FC<{ size: number }> = ({ size }) => (
   </svg>
 );
 
-/** A server type's mark: Jellyfin's and Emby's own logos, else MyPlayerGO's icon. */
+const PlexMark: React.FC<{ size: number }> = ({ size }) => (
+  <svg width={size} height={size} viewBox="0 0 512 512" aria-hidden="true">
+    <path d="M128 40h132l124 216-124 216H128l124-216z" fill="#E5A00D" />
+  </svg>
+);
+
+/** A server type's mark: Jellyfin's, Emby's and Plex's own logos, else MyPlayerGO's icon. */
 export const ServerLogo: React.FC<{ protocol: ProtocolType | string; size?: number; still?: boolean }> = ({ protocol, size = 18, still }) => {
   if (protocol === 'Jellyfin') return <JellyfinMark size={size} />;
   if (protocol === 'Emby') return <EmbyMark size={size} />;
+  if (protocol === 'Plex') return <PlexMark size={size} />;
   const meta = protocolMeta(protocol as ProtocolType);
   return (
     <span style={{ color: meta.hue, display: 'inline-flex' }}>
@@ -50,7 +57,7 @@ export const ServerLogo: React.FC<{ protocol: ProtocolType | string; size?: numb
 /** The logo in its round tile (server cards, the editor). */
 export const ServerLogoTile: React.FC<{ protocol: ProtocolType | string; size?: number }> = ({ protocol, size = 44 }) => {
   const meta = protocolMeta(protocol as ProtocolType);
-  const brand = protocol === 'Jellyfin' || protocol === 'Emby';
+  const brand = protocol === 'Jellyfin' || protocol === 'Emby' || protocol === 'Plex';
   return (
     <span className="flex shrink-0 items-center justify-center rounded-full" style={{ width: size, height: size, background: brand ? 'var(--bg-canvas)' : `${meta.hue}1c`, boxShadow: brand ? 'inset 0 0 0 0.5px var(--line)' : undefined, color: meta.hue }}>
       {brand ? <ServerLogo protocol={protocol} size={Math.round(size * 0.56)} /> : <Icon name={meta.icon} level="hero" size={Math.round(size * 0.56)} />}

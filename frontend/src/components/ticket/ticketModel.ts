@@ -284,7 +284,7 @@ export interface Draft {
 }
 
 function isMediaServer(s?: MountServer): boolean {
-  return Boolean(s && (s.protocol === 'Jellyfin' || s.protocol === 'Emby'));
+  return Boolean(s && (s.protocol === 'Jellyfin' || s.protocol === 'Emby' || s.protocol === 'Plex'));
 }
 
 function looseItem(src: DraftSource, server?: MountServer): MediaItem {

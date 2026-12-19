@@ -787,7 +787,7 @@ func (a *AppAPI) fillServerLogo(req mpv.PlayRequest) {
 		return
 	}
 	srv, ok := a.serverByID(req.ServerID)
-	if !ok || (srv.Protocol != "Jellyfin" && srv.Protocol != "Emby") {
+	if !ok || !vfs.IsMediaServer(srv.Protocol) {
 		return
 	}
 	d, err := vfs.MediaServerDetail(srv, a.gateway.BaseURL, req.ReportItemID)

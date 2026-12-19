@@ -89,7 +89,7 @@ export const MediaDetail: React.FC<{ item: MediaItem; onBack: () => void }> = ({
   const [serverDetail, setServerDetail] = useState<ItemDetail | null>(null);
   const [heroLoaded, setHeroLoaded] = useState(false);
   const server = servers.find((s) => s.id === item.serverId);
-  const isMediaServer = server?.protocol === 'Jellyfin' || server?.protocol === 'Emby';
+  const isMediaServer = server?.protocol === 'Jellyfin' || server?.protocol === 'Emby' || server?.protocol === 'Plex';
 
   useEffect(() => {
     if (!isDesktop || !isMediaServer || !item.remoteId) return;

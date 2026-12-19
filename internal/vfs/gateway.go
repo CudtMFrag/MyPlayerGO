@@ -151,6 +151,10 @@ func (g *Gateway) handleImageProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	if srv.Protocol == "Plex" {
+		g.servePlexImage(w, r, srv, parts[1])
+		return
+	}
 	token := q.Get("token")
 	kind := q.Get("type")
 	width := "480"
@@ -183,6 +187,83 @@ func (g *Gateway) handleImageProxy(w http.ResponseWriter, r *http.Request) {
 	if token != "" {
 		req.Header.Set("X-Emby-Token", token)
 	}
+	resp, err := clientFor(srv).Do(req)
+	if err != nil || resp.StatusCode >= 400 {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		http.NotFound(w, r)
+		return
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = io.Copy(w, resp.Body)
+}
+
+// servePlexImage resizes one of a Plex server's images with its photo
+// transcoder: ".../plex?p=<path>&w=<width>", or ".../<ratingKey>?type=
+// Primary|Backdrop|Thumb|Logo" (the item's own, looked up). The token never
+// leaves the gateway.
+func (g *Gateway) servePlexImage(w http.ResponseWriter, r *http.Request, srv store.MountServer, id string) {
+	q := r.URL.Query()
+	width := 480
+	if n, err := strconv.Atoi(q.Get("w")); err == nil && n >= 64 && n <= 3840 {
+		width = n
+	}
+	p := q.Get("p")
+	png := q.Get("png") == "1"
+	if id != "plex" {
+		m, err := plexMetaCached(srv, id)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		switch q.Get("type") {
+		case "Backdrop":
+			p = firstNonEmptyStr(m.Art, m.GrandparentArt)
+			if q.Get("w") == "" {
+				width = 1920
+			}
+		case "Thumb":
+			p = firstNonEmptyStr(m.Thumb, m.Art, m.GrandparentArt)
+			if q.Get("w") == "" {
+				width = 720
+			}
+		case "Logo":
+			p, png = m.logo(), true
+			if q.Get("w") == "" {
+				width = 800
+			}
+		default:
+			p = m.Thumb
+			if m.Type == "episode" && m.GrandparentThumb != "" {
+				p = m.GrandparentThumb
+			}
+		}
+	}
+	if p == "" || srv.Password == "" {
+		http.NotFound(w, r)
+		return
+	}
+	tq := url.Values{}
+	tq.Set("width", strconv.Itoa(width))
+	tq.Set("height", strconv.Itoa(width*2))
+	tq.Set("minSize", "0")
+	tq.Set("upscale", "0")
+	tq.Set("url", p)
+	if png {
+		tq.Set("format", "png")
+	}
+	req, err := http.NewRequestWithContext(r.Context(), "GET", plexBase(srv)+"/photo/:/transcode?"+tq.Encode(), nil)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	plexHeaders(req, srv.Password)
+	req.Header.Set("Accept", "image/*")
 	resp, err := clientFor(srv).Do(req)
 	if err != nil || resp.StatusCode >= 400 {
 		if resp != nil {

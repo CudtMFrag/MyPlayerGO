@@ -78,7 +78,7 @@ var settingScopes = map[string]Scope{
 // "defaultHdrMap" are split field by field; "profiles" and
 // "activeProfileId" live in accounts.json; "schemaVersion" in both files.
 var stateScopes = map[string]Scope{
-	"servers": ScopeAccount, "shortcuts": ScopeAccount, "favoriteIds": ScopeAccount, "history": ScopeAccount, "pins": ScopeAccount,
+	"servers": ScopeAccount, "shortcuts": ScopeAccount, "favoriteIds": ScopeAccount, "history": ScopeAccount, "pins": ScopeAccount, "msFavorites": ScopeAccount,
 	"defaultSubtitleStyle": ScopeAccount,
 	"fontFolders":          ScopeMachine, "extensions": ScopeMachine,
 }

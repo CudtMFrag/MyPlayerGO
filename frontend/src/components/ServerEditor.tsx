@@ -5,6 +5,7 @@ import { Sheet } from './ui/Overlay';
 import { Badge, Button, PasswordField, Segmented, Switch, TextField } from './ui/Primitives';
 import { Glyph, Icon } from './icons/Icon';
 import { ServerLogo, ServerLogoTile } from './ServerLogo';
+import { PlexSignIn } from './PlexSignIn';
 import {
   PROTOCOLS,
   defaultPort,
@@ -30,6 +31,7 @@ function detectProtocol(raw: string): ServerProtocol | null {
   if (a.startsWith('nfs://') || /^[\w.-]+:\/\w/.test(a)) return 'NFS';
   if (/^https?:\/\//.test(a) || /:\d+/.test(a)) {
     if (a.includes('dav')) return 'WebDAV';
+    if (a.includes('plex') || /:32400\b/.test(a)) return 'Plex';
     if (a.includes('jellyfin')) return 'Jellyfin';
     if (a.includes('emby') || /:(8096|8920)\b/.test(a)) return 'Emby';
     return 'WebDAV';
@@ -324,6 +326,9 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
         <span className="t-xs block font-semibold tracking-[0.03em]" style={{ color: 'var(--ink-3)' }}>
           {t('servers.editor.sectionAccount')}
         </span>
+        {draft.protocol === 'Plex' ? (
+          <PlexSignIn draft={draft} patch={patch} />
+        ) : (
         <div className="grid grid-cols-2 gap-2.5">
           <TextField
             label={t('servers.editor.username')}
@@ -339,6 +344,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
             onChange={(e) => patch({ password: e.target.value })}
           />
         </div>
+        )}
       </section>
 
       {/* Display */}

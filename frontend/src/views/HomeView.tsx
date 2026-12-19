@@ -115,7 +115,7 @@ function useLibraries(): Library[] {
     for (const m of media) {
       const srv = servers.find((s) => s.id === m.serverId);
       // Media-server libraries are shown by the media pages.
-      if (srv?.protocol === 'Jellyfin' || srv?.protocol === 'Emby') continue;
+      if (srv?.protocol === 'Jellyfin' || srv?.protocol === 'Emby' || srv?.protocol === 'Plex') continue;
       const key = `${m.serverId}|${m.libraryPath ?? m.shortcutId ?? ''}`;
       let l = seen.get(key);
       if (!l) {
@@ -140,7 +140,7 @@ function useContinue(skipMediaServers: boolean) {
       if (h.durationSec <= 0 || h.positionSec / h.durationSec < 0.02 || h.positionSec / h.durationSec > 0.95) continue;
       if (skipMediaServers) {
         const p = servers.find((s) => s.id === h.serverId)?.protocol;
-        if (p === 'Jellyfin' || p === 'Emby') continue;
+        if (p === 'Jellyfin' || p === 'Emby' || p === 'Plex') continue;
       }
       const m = byPath.get(h.path) ?? media.find((x) => x.id === h.mediaId);
       const item = m ? { ...m, progress: h.positionSec / h.durationSec } : mediaFromHistory(h);
@@ -421,7 +421,7 @@ const LibraryHome: React.FC<{ onOpenAddServer: () => void }> = ({ onOpenAddServe
 
 function useAllHomes(): { homes: MSHome[]; loading: boolean; servers: number } {
   const { servers, history, isDesktop } = useApp();
-  const ms = useMemo(() => servers.filter((s) => s.protocol === 'Jellyfin' || s.protocol === 'Emby'), [servers]);
+  const ms = useMemo(() => servers.filter((s) => s.protocol === 'Jellyfin' || s.protocol === 'Emby' || s.protocol === 'Plex'), [servers]);
   const [homes, setHomes] = useState<MSHome[]>(() => ms.map((s) => homeCache.get(s.id)).filter(Boolean) as MSHome[]);
   const [loading, setLoading] = useState(false);
   const after = history[0]?.playedAt ?? 0;
@@ -481,6 +481,7 @@ const MediaHome: React.FC<{ onOpenAddServer: () => void }> = ({ onOpenAddServer 
           <span className="flex gap-1.5">
             <ServerLogo protocol="Jellyfin" size={30} />
             <ServerLogo protocol="Emby" size={30} />
+            <ServerLogo protocol="Plex" size={30} />
           </span>
           <div className="min-w-0 flex-1">
             <div className="t-base font-semibold">{tr('home.mediaCenter.emptyTitle')}</div>

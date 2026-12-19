@@ -14,7 +14,7 @@ export type MainNavId = 'home'
   | `pin:${string}`
   | `browse:${string}`;
 
-export type ProtocolType = 'SMB' | 'WebDAV' | 'NFS' | 'Jellyfin' | 'Emby' | '本地';
+export type ProtocolType = 'SMB' | 'WebDAV' | 'NFS' | 'Jellyfin' | 'Emby' | 'Plex' | '本地';
 
 export type HdrFormat = 'DV P7 FEL' | 'DV P8.1' | 'DV P5' | 'HDR10' | 'SDR';
 export type ContainerType = 'BDMV' | 'ISO' | 'MKV' | 'MP4' | 'FILE';
@@ -352,7 +352,35 @@ export interface ItemDetail {
   positionSec: number;
 }
 
-/* ---------- Jellyfin / Emby ---------- */
+/* ---------- Jellyfin / Emby / Plex ---------- */
+
+/** A Plex sign-in in progress: the user confirms the code on authUrl. */
+export interface PlexPin {
+  id: number;
+  code: string;
+  authUrl: string;
+}
+
+/** The Plex account that signed in (token empty while it waits). */
+export interface PlexAccount {
+  token: string;
+  username: string;
+}
+
+/** A server the Plex account can use, with the address that answered. */
+export interface PlexServer {
+  name: string;
+  owned: boolean;
+  token: string;
+  scheme: 'http' | 'https';
+  host: string;
+  port: number;
+  local: boolean;
+  relay: boolean;
+  online: boolean;
+  version?: string;
+  clientId: string;
+}
 
 export type MSType = 'Movie' | 'Series' | 'Season' | 'Episode' | 'BoxSet' | 'CollectionFolder' | 'Folder' | 'Video' | 'UserView' | string;
 

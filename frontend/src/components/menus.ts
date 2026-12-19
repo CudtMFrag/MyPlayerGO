@@ -111,7 +111,7 @@ export function useItemMenus() {
     const canHome = Boolean(srv) && target.path !== '/';
     const home = canHome && isHomeFolder(target.serverId, target.path);
     // Media servers bring their own metadata.
-    const canScrape = desktopBridge.isDesktop() && (target.kind === 'shortcut' || (Boolean(srv) && srv?.protocol !== 'Jellyfin' && srv?.protocol !== 'Emby'));
+    const canScrape = desktopBridge.isDesktop() && (target.kind === 'shortcut' || (Boolean(srv) && srv?.protocol !== 'Jellyfin' && srv?.protocol !== 'Emby' && srv?.protocol !== 'Plex'));
     return [
       { label: t('common.open'), icon: 'folder-open', onSelect: target.open },
       { type: 'sep' },

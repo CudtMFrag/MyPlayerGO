@@ -233,6 +233,9 @@ func msUser(srv store.MountServer, gw string, s mbSession) MSUser {
 // MediaServerHome gathers a media server's home page, asking for its rows
 // at the same time.
 func MediaServerHome(srv store.MountServer, gw string) (MSHome, error) {
+	if srv.Protocol == "Plex" {
+		return plexHome(srv, gw)
+	}
 	home := MSHome{ServerID: srv.ID, ServerName: srv.Name, Product: srv.Protocol}
 	err := mbCall(srv, func(s mbSession) error {
 		base := mbBase(srv)
@@ -409,6 +412,9 @@ var msSort = map[string]string{
 
 // MediaServerItems runs a query: a library's films, a search, favourites.
 func MediaServerItems(srv store.MountServer, gw string, mq MSQuery) (MSPage, error) {
+	if srv.Protocol == "Plex" {
+		return plexQuery(srv, gw, mq)
+	}
 	var page MSPage
 	err := mbCall(srv, func(s mbSession) error {
 		q := url.Values{}
@@ -493,6 +499,9 @@ func MediaServerItems(srv store.MountServer, gw string, mq MSQuery) (MSPage, err
 
 // MediaServerItem is one item with everything its page shows.
 func MediaServerItem(srv store.MountServer, gw, id string) (MSItem, error) {
+	if srv.Protocol == "Plex" {
+		return plexItem(srv, gw, id)
+	}
 	var out MSItem
 	err := mbCall(srv, func(s mbSession) error {
 		q := url.Values{}
@@ -510,6 +519,9 @@ func MediaServerItem(srv store.MountServer, gw, id string) (MSItem, error) {
 
 // MediaServerSeasons lists a series' seasons.
 func MediaServerSeasons(srv store.MountServer, gw, seriesID string) ([]MSItem, error) {
+	if srv.Protocol == "Plex" {
+		return plexSeasons(srv, gw, seriesID)
+	}
 	var out []MSItem
 	err := mbCall(srv, func(s mbSession) error {
 		q := url.Values{}
@@ -525,6 +537,9 @@ func MediaServerSeasons(srv store.MountServer, gw, seriesID string) ([]MSItem, e
 // MediaServerEpisodes lists the episodes of a season (or of the whole
 // series when seasonID is empty).
 func MediaServerEpisodes(srv store.MountServer, gw, seriesID, seasonID string) ([]MSItem, error) {
+	if srv.Protocol == "Plex" {
+		return plexEpisodes(srv, gw, seriesID, seasonID)
+	}
 	var out []MSItem
 	err := mbCall(srv, func(s mbSession) error {
 		q := url.Values{}
@@ -542,6 +557,9 @@ func MediaServerEpisodes(srv store.MountServer, gw, seriesID, seasonID string) (
 
 // MediaServerNextUp is the next episode to watch of one series.
 func MediaServerNextUp(srv store.MountServer, gw, seriesID string) (*MSItem, error) {
+	if srv.Protocol == "Plex" {
+		return plexNextUp(srv, gw, seriesID)
+	}
 	var out *MSItem
 	err := mbCall(srv, func(s mbSession) error {
 		q := url.Values{}
@@ -560,6 +578,9 @@ func MediaServerNextUp(srv store.MountServer, gw, seriesID string) (*MSItem, err
 
 // MediaServerSimilar lists items like this one.
 func MediaServerSimilar(srv store.MountServer, gw, id string) ([]MSItem, error) {
+	if srv.Protocol == "Plex" {
+		return plexSimilar(srv, gw, id)
+	}
 	var out []MSItem
 	err := mbCall(srv, func(s mbSession) error {
 		q := url.Values{}
@@ -575,6 +596,9 @@ func MediaServerSimilar(srv store.MountServer, gw, id string) ([]MSItem, error) 
 
 // MediaServerGenres lists the genres of a library.
 func MediaServerGenres(srv store.MountServer, parentID string) ([]string, error) {
+	if srv.Protocol == "Plex" {
+		return plexGenres(srv, parentID)
+	}
 	var out []string
 	err := mbCall(srv, func(s mbSession) error {
 		q := url.Values{}
@@ -607,6 +631,9 @@ func MediaServerGenres(srv store.MountServer, parentID string) ([]string, error)
 
 // MediaServerSetPlayed marks an item watched or not, on the server.
 func MediaServerSetPlayed(srv store.MountServer, id string, played bool) error {
+	if srv.Protocol == "Plex" {
+		return plexSetPlayed(srv, id, played)
+	}
 	method := http.MethodDelete
 	if played {
 		method = http.MethodPost
@@ -648,6 +675,9 @@ func mbSend(srv store.MountServer, s mbSession, method, endpoint string) error {
 
 // MediaServerUser returns the signed-in user (name and avatar).
 func MediaServerUser(srv store.MountServer, gw string) (MSUser, error) {
+	if srv.Protocol == "Plex" {
+		return plexUser(srv), nil
+	}
 	var u MSUser
 	err := mbCall(srv, func(s mbSession) error {
 		u = msUser(srv, gw, s)
@@ -668,6 +698,9 @@ type MSCounts struct {
 
 // MediaServerCounts asks the server for its totals (/Items/Counts).
 func MediaServerCounts(srv store.MountServer) (MSCounts, error) {
+	if srv.Protocol == "Plex" {
+		return plexCounts(srv)
+	}
 	var out MSCounts
 	err := mbCall(srv, func(s mbSession) error {
 		var r struct {

@@ -82,6 +82,8 @@ func ListDir(srv store.MountServer, gatewayBase, p string) (Listing, error) {
 		entries, err = listWebDAV(srv, gatewayBase, p)
 	case "Jellyfin", "Emby":
 		entries, crumbs, err = listMediaServer(srv, gatewayBase, p)
+	case "Plex":
+		entries, crumbs, err = listPlex(srv, gatewayBase, p)
 	case "NFS", "本地":
 		entries, err = listLocalLike(srv, p)
 	default:
@@ -93,7 +95,7 @@ func ListDir(srv store.MountServer, gatewayBase, p string) (Listing, error) {
 	if crumbs == nil {
 		crumbs = pathCrumbs(srv.Name, p)
 	}
-	if srv.Protocol != "Jellyfin" && srv.Protocol != "Emby" {
+	if !IsMediaServer(srv.Protocol) {
 		sortEntries(entries)
 	}
 	if entries == nil {
@@ -116,6 +118,9 @@ func Scan(srv store.MountServer, gatewayBase string, limit int) ([]MediaItem, er
 	roots := LibraryRoots(srv)
 	if len(roots) == 0 {
 		return []MediaItem{}, nil
+	}
+	if srv.Protocol == "Plex" {
+		return scanPlex(srv, gatewayBase, roots)
 	}
 	if srv.Protocol == "Jellyfin" || srv.Protocol == "Emby" {
 		return scanMediaServer(srv, gatewayBase, roots)

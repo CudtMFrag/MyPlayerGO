@@ -18,7 +18,7 @@ func (a *AppAPI) mediaServer(id string) (store.MountServer, error) {
 	if !ok {
 		return srv, errors.New(i18n.T("svc.err.serverNotFound"))
 	}
-	if srv.Protocol != "Jellyfin" && srv.Protocol != "Emby" {
+	if !vfs.IsMediaServer(srv.Protocol) {
 		return srv, errors.New(i18n.T("svc.err.notMediaServer"))
 	}
 	return srv, nil
@@ -164,6 +164,9 @@ func (a *AppAPI) MSSetFavorite(serverID, id string, fav bool) error {
 	srv, err := a.mediaServer(serverID)
 	if err != nil {
 		return err
+	}
+	if srv.Protocol == "Plex" {
+		return a.setPlexFavorite(serverID, id, fav)
 	}
 	return vfs.MediaServerSetFavorite(srv, id, fav)
 }

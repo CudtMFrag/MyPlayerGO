@@ -97,6 +97,9 @@ type mbSkipItem struct {
 // MediaServerEpisodeSkip reads the item's kind, series and season, chapters
 // and whatever intro / credits marks the server has.
 func MediaServerEpisodeSkip(srv store.MountServer, itemID string) (ServerEpisode, error) {
+	if srv.Protocol == "Plex" {
+		return plexEpisodeSkip(srv, itemID)
+	}
 	var out ServerEpisode
 	err := mbCall(srv, func(s mbSession) error {
 		base := mbBase(srv)
@@ -299,6 +302,9 @@ type SeasonEpisode struct {
 }
 
 func MediaServerSeasonEpisodes(srv store.MountServer, seriesID, seasonID string) ([]SeasonEpisode, error) {
+	if srv.Protocol == "Plex" {
+		return plexSeasonEpisodes(srv, seriesID, seasonID)
+	}
 	var out []SeasonEpisode
 	err := mbCall(srv, func(s mbSession) error {
 		q := url.Values{}

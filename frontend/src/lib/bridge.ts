@@ -32,6 +32,9 @@ import type {
   ScrapeStatus,
   MSQuery,
   MSUser,
+  PlexAccount,
+  PlexPin,
+  PlexServer,
   ProbeResult,
   SidebarPin,
   ServerTestResult,
@@ -246,6 +249,10 @@ export const desktopBridge = {
   msGenres: (serverId: string, parentId: string) => rpc<string[]>('MSGenres', serverId, parentId),
   msPerson: (serverId: string, id: string) => rpc<MSPerson>('MSPerson', serverId, id),
   msCounts: (serverId: string) => rpc<MSCounts>('MSCounts', serverId),
+  // Plex: signing in with a Plex account, then picking one of its servers
+  plexSignInStart: () => rpc<PlexPin>('PlexSignInStart'),
+  plexSignInCheck: (id: number) => rpc<PlexAccount>('PlexSignInCheck', id),
+  plexServers: (token: string) => rpc<PlexServer[]>('PlexServers', token),
   openExternal: (url: string) => rpc<void>('OpenExternal', url),
   // Scraping
   metaLookup: (reqs: { key: string; name: string }[]) => rpc<Record<string, MetaView>>('MetaLookup', reqs),

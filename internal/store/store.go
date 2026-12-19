@@ -414,6 +414,9 @@ type State struct {
 	// Pins are folders the user pinned to the sidebar (servers have their
 	// own Pinned flag).
 	Pins []SidebarPin `json:"pins"`
+	// MSFavorites are the favourites of media servers that keep none
+	// themselves (Plex), as "<serverID>|<item id>".
+	MSFavorites []string `json:"msFavorites,omitempty"`
 }
 
 // SidebarPin is a folder of a server (or local shortcut) in the sidebar.

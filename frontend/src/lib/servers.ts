@@ -65,6 +65,17 @@ export const PROTOCOLS: ProtocolMeta[] = [
     get userHint() { return t('servers.protocols.embyUserHint'); },
   },
   {
+    id: 'Plex',
+    label: 'Plex',
+    icon: 'play',
+    hue: '#e5a00d',
+    get blurb() { return t('servers.protocols.plexBlurb'); },
+    usesHttp: true,
+    get pathLabel() { return t('servers.protocols.plexPathLabel'); },
+    get pathPlaceholder() { return t('servers.protocols.plexPathPlaceholder'); },
+    hostPlaceholder: '192.168.1.20',
+  },
+  {
     id: 'NFS',
     label: 'NFS',
     icon: 'hard-drive',
@@ -76,6 +87,11 @@ export const PROTOCOLS: ProtocolMeta[] = [
     hostPlaceholder: '10.0.0.5',
   },
 ];
+
+/** Media servers are browsed through their own API (home rows, libraries, user data), not as folders. */
+export function isMediaServerProtocol(p: ProtocolType | string | undefined | null): boolean {
+  return p === 'Jellyfin' || p === 'Emby' || p === 'Plex';
+}
 
 export function protocolMeta(p: ProtocolType): ProtocolMeta {
   return PROTOCOLS.find((m) => m.id === p) ?? { ...PROTOCOLS[0], id: 'SMB', label: p, icon: 'folder', hue: '#6b7280', blurb: '' };
@@ -90,6 +106,8 @@ export function defaultPort(protocol: ProtocolType, scheme?: HttpScheme): number
     case 'Jellyfin':
     case 'Emby':
       return scheme === 'https' ? 8920 : 8096;
+    case 'Plex':
+      return 32400;
     case 'WebDAV':
       return scheme === 'http' ? 80 : 443;
     default:
@@ -183,7 +201,7 @@ export async function mockTestServer(s: MountServer): Promise<ServerTestResult> 
   if (s.host.includes('bad')) return { ok: false, latencyMs: 812, message: t('servers.mock.hostNotFound'), detail: 'lookup bad.local: no such host' };
   if (s.protocol === 'SMB' && !s.path)
     return { ok: true, latencyMs: 9, message: t('servers.mock.smbFound'), shares: ['Media', 'Movies', 'TV', 'Shared'] };
-  if (s.protocol === 'Jellyfin' || s.protocol === 'Emby')
+  if (isMediaServerProtocol(s.protocol))
     return { ok: true, latencyMs: 12, message: t('servers.mock.loggedIn', { name: `${s.protocol} Home` }), serverName: `${s.protocol} Home`, version: '10.10.3' };
   return { ok: true, latencyMs: 14, message: t('servers.mock.connected') };
 }
@@ -201,8 +219,8 @@ export async function mockListDirectory(srv: MountServer | undefined, path: stri
     const dirSeries = t('servers.mock.dirSeries');
     const dirAnime = t('servers.mock.dirAnime');
     entries = [
-      { name: dirMovies, path: `/${dirMovies}`, kind: srv?.protocol === 'Emby' || srv?.protocol === 'Jellyfin' ? 'library' : 'folder', size: 0, modTime: Date.now() - 86400e3 },
-      { name: dirSeries, path: `/${dirSeries}`, kind: srv?.protocol === 'Emby' || srv?.protocol === 'Jellyfin' ? 'library' : 'folder', size: 0, modTime: Date.now() - 2 * 86400e3 },
+      { name: dirMovies, path: `/${dirMovies}`, kind: isMediaServerProtocol(srv?.protocol) ? 'library' : 'folder', size: 0, modTime: Date.now() - 86400e3 },
+      { name: dirSeries, path: `/${dirSeries}`, kind: isMediaServerProtocol(srv?.protocol) ? 'library' : 'folder', size: 0, modTime: Date.now() - 2 * 86400e3 },
       { name: dirAnime, path: `/${dirAnime}`, kind: 'folder', size: 0, modTime: Date.now() - 5 * 86400e3 },
       ...pool.slice(0, 3).map((m) => ({ name: m.title + '.mkv', path: '/' + m.title, kind: 'video' as const, size: 42e9, modTime: Date.now() - 3600e3, media: m })),
     ];

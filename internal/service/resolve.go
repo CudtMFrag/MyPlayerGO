@@ -54,7 +54,7 @@ func (a *AppAPI) resolvePlayable(req mpv.PlayRequest) (mpv.PlayRequest, error) {
 		if u, err := url.Parse(p); err == nil && (u.Scheme == "http" || u.Scheme == "https") && strings.EqualFold(u.Hostname(), vfs.EndpointOf(srv).Host) {
 			req.Path = fmt.Sprintf("%s/stream/webdav/%s?target=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(p))
 		}
-	case "Jellyfin", "Emby":
+	case "Jellyfin", "Emby", "Plex":
 		// A stream address is signed with the current session: the history
 		// keeps it without its token, and an old token may have expired.
 		if !store.IsMediaStream(p) {
@@ -65,15 +65,16 @@ func (a *AppAPI) resolvePlayable(req mpv.PlayRequest) (mpv.PlayRequest, error) {
 		if err != nil || !strings.EqualFold(u.Hostname(), vfs.EndpointOf(srv).Host) {
 			return req, nil
 		}
+		param := store.MediaTokenParam(srv.Protocol)
 		tok, _, err := vfs.MediaServerToken(srv)
 		if err != nil {
-			if strings.Contains(p, "api_key=") {
+			if strings.Contains(p, param+"=") {
 				return req, nil // try the address as it was
 			}
 			return req, err
 		}
 		q := u.Query()
-		q.Set("api_key", tok)
+		q.Set(param, tok)
 		u.RawQuery = q.Encode()
 		req.Path = u.String()
 		req.DisplayPath = bare

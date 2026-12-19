@@ -469,12 +469,21 @@ func ListEmbyJellyfin(srv store.MountServer, gatewayBase string) ([]MediaItem, e
 // MediaServerToken returns a valid token for the gateway's image proxy and
 // for progress reports.
 func MediaServerToken(srv store.MountServer) (token, userID string, err error) {
+	if srv.Protocol == "Plex" {
+		if srv.Password == "" {
+			return "", "", plexNeedLogin()
+		}
+		return srv.Password, "", nil
+	}
 	s, err := mbAuth(srv, false)
 	return s.token, s.userID, err
 }
 
 // RefreshMediaServerToken signs in again (the token was refused).
 func RefreshMediaServerToken(srv store.MountServer) (string, error) {
+	if srv.Protocol == "Plex" {
+		return srv.Password, nil
+	}
 	s, err := mbAuth(srv, true)
 	return s.token, err
 }
@@ -482,6 +491,9 @@ func RefreshMediaServerToken(srv store.MountServer) (string, error) {
 // ReportPlayback tells Jellyfin/Emby where playback stopped, so the
 // server's resume point and "watched" state follow MyPlayerGO.
 func ReportPlayback(srv store.MountServer, itemID string, positionSec float64, stopped bool) error {
+	if srv.Protocol == "Plex" {
+		return plexReport(srv, itemID, positionSec, stopped)
+	}
 	return mbCall(srv, func(s mbSession) error {
 		endpoint := "/Sessions/Playing/Progress"
 		if stopped {

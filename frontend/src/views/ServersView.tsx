@@ -28,7 +28,7 @@ export const StatusDot: React.FC<{ server: MountServer }> = ({ server }) => {
 const countsCache = new Map<string, MSCounts>();
 function useMSCounts(server: MountServer): MSCounts | null {
   const { isDesktop } = useApp();
-  const isMS = server.protocol === 'Jellyfin' || server.protocol === 'Emby';
+  const isMS = server.protocol === 'Jellyfin' || server.protocol === 'Emby' || server.protocol === 'Plex';
   const [c, setC] = useState<MSCounts | null>(() => countsCache.get(server.id) ?? null);
   useEffect(() => {
     if (!isMS || !isDesktop || server.status === 'error') return;

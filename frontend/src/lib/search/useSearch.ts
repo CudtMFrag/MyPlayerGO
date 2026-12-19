@@ -36,7 +36,7 @@ function kept<T>(key: string, deps: unknown[], make: () => T): T {
 }
 
 export function isMediaServer(s: MountServer): boolean {
-  return s.protocol === 'Jellyfin' || s.protocol === 'Emby';
+  return s.protocol === 'Jellyfin' || s.protocol === 'Emby' || s.protocol === 'Plex';
 }
 
 /** The app's pages and actions that the search finds; keywords in both languages. */
@@ -62,7 +62,7 @@ function actionDefs(): ActionDef[] {
     { id: 'nav:history', icon: 'history', label: t('nav.history'), place: t('search.action.go'), keywords: '历史 记录 看过 history recent watched' },
     { id: 'nav:favorites', icon: 'heart', label: t('nav.favorites'), place: t('search.action.go'), keywords: '收藏 喜欢 favorites liked' },
     { id: 'nav:iptv', icon: 'tv', label: t('iptv.nav'), place: t('search.action.go'), keywords: '电视 直播 频道 节目 iptv live tv channels' },
-    { id: 'nav:servers', icon: 'server', label: t('nav.servers'), place: t('search.action.go'), keywords: '网络共享 服务器 添加 连接 SMB WebDAV NFS Jellyfin Emby servers shares add connect' },
+    { id: 'nav:servers', icon: 'server', label: t('nav.servers'), place: t('search.action.go'), keywords: '网络共享 服务器 添加 连接 SMB WebDAV NFS Jellyfin Emby Plex servers shares add connect' },
     { id: 'refresh-library', icon: 'rotate-cw', label: t('search.action.refreshLibrary'), keywords: '刷新 重新扫描 媒体库 refresh rescan library' },
     { id: 'reindex', icon: 'scan', label: t('search.action.reindex'), keywords: '重新索引 文件 搜索 reindex files search index crawl' },
   ];
