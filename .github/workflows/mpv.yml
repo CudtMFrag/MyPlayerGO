@@ -18,7 +18,7 @@ jobs:
         run: |
           printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf
           pacman -Syu --noconfirm --needed git gyp mercurial subversion ninja cmake meson ragel yasm nasm asciidoc enca gperf unzip p7zip \
-            gcc-multilib clang lld libc++ libc++abi python-pip curl lib32-gcc-libs lib32-glib2 python-cairo python-jsonschema python-mako python-jinja \
+            gcc-multilib clang lld libc++ libc++abi python-pip curl lib32-gcc-libs lib32-glib2 python-cairo python-jsonschema python-mako python-jinja rst2pdf \
             autoconf automake libtool pkgconf wget rust
           useradd -m builder
           # git am (patched packages) needs an identity.

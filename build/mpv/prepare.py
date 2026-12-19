@@ -9,7 +9,6 @@
   ships (the jars and the native library must match).
 """
 import pathlib
-import shutil
 import sys
 
 LIBBLURAY_TAG = "1.5.1"
@@ -19,9 +18,17 @@ here = pathlib.Path(__file__).resolve().parent
 root = pathlib.Path(sys.argv[1]).resolve()
 packages = root / "packages"
 
+
+def write(f, s):
+    # Only on a change: a newer recipe file makes the build regenerate and
+    # run patch steps again on trees that already have the patches.
+    if not f.exists() or f.read_text() != s:
+        f.write_text(s)
+
+
 patches = sorted((here / "patches").glob("*.patch"))
 for p in patches:
-    shutil.copy(p, packages / p.name)
+    write(packages / p.name, p.read_text())
 
 mpv = packages / "mpv.cmake"
 s = mpv.read_text()
@@ -34,17 +41,22 @@ if "MyPlayerGO patches" not in s and not all(p.name in s for p in patches):
     if marker not in s:
         sys.exit("mpv.cmake changed: UPDATE_COMMAND/CONFIGURE_COMMAND not found")
     s = s.replace(marker, '    UPDATE_COMMAND ""\n    # MyPlayerGO patches\n' + cmds + "\n    CONFIGURE_COMMAND", 1)
-    mpv.write_text(s)
+    write(mpv, s)
 
 def pin(name, repo_url, tag):
     f = packages / (name + ".cmake")
     s = f.read_text()
-    if "GIT_TAG" in s:
-        return
-    repo = "    GIT_REPOSITORY " + repo_url + "\n"
-    if repo not in s:
-        sys.exit(name + ".cmake changed: GIT_REPOSITORY not found")
-    f.write_text(s.replace(repo, repo + "    GIT_TAG " + tag + "\n", 1))
+    if "GIT_TAG" not in s:
+        repo = "    GIT_REPOSITORY " + repo_url + "\n"
+        if repo not in s:
+            sys.exit(name + ".cmake changed: GIT_REPOSITORY not found")
+        s = s.replace(repo, repo + "    GIT_TAG " + tag + "\n", 1)
+    # A pinned package's patch step can run again (a rebuild): back to the
+    # tag first, so its patches apply onto a clean tree every time.
+    am = "    PATCH_COMMAND ${EXEC} git am --3way"
+    if am in s and "git reset -q --hard " + tag not in s:
+        s = s.replace(am, "    PATCH_COMMAND ${EXEC} git reset -q --hard " + tag + "\n        COMMAND ${EXEC} git am --3way", 1)
+    write(f, s)
 
 
 pin("libbluray", "https://code.videolan.org/videolan/libbluray.git", LIBBLURAY_TAG)
@@ -54,14 +66,13 @@ pin("openssl", "https://github.com/openssl/openssl.git", OPENSSL_TAG)
 
 # curl without HTTP/3: ngtcp2's QUIC check can't link a static OpenSSL that
 # has Brotli in it with GNU ld (library order), and mpv only needs HTTP/1.1
-# and HTTP/2.
+# and HTTP/2. Without ECH too: OpenSSL releases don't have it yet.
 curl = packages / "curl.cmake"
 s = curl.read_text()
-if "-DUSE_NGTCP2=OFF" not in s:
-    for dep in ("        ngtcp2\n", "        nghttp3\n"):
-        s = s.replace(dep, "", 1)
-    for opt in ("NGHTTP3", "NGTCP2", "PROXY_HTTP3"):
-        s = s.replace("-DUSE_" + opt + "=ON", "-DUSE_" + opt + "=OFF")
-    curl.write_text(s)
+for dep in ("        ngtcp2\n", "        nghttp3\n"):
+    s = s.replace(dep, "", 1)
+for opt in ("NGHTTP3", "NGTCP2", "PROXY_HTTP3", "ECH"):
+    s = s.replace("-DUSE_" + opt + "=ON", "-DUSE_" + opt + "=OFF")
+write(curl, s)
 
 print("prepared:", ", ".join(p.name for p in patches), "| libbluray", LIBBLURAY_TAG, "| openssl", OPENSSL_TAG)
