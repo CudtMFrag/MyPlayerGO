@@ -270,7 +270,11 @@ type pxMeta struct {
 		Type string `json:"type"`
 		URL  string `json:"url"`
 	} `json:"Image"`
-	Guid []struct {
+	// Plex sends "guid" (the agent's id) beside "Guid" (the outside ids):
+	// both are named here, or the decoder (which ignores case when a name
+	// has no exact match) would read one into the other.
+	GuidAgent string `json:"guid"`
+	Guid      []struct {
 		ID string `json:"id"`
 	} `json:"Guid"`
 	Marker []struct {
