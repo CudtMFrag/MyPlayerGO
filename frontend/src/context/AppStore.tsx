@@ -17,6 +17,7 @@ import { desktopBridge, errorMessage, isMyGoDesktop, onDesktopEvent, type Backen
 import { applyAccent } from '../lib/accent';
 import { applyBlurOff } from '../lib/blurPref';
 import { queueFor, queueState, queueStep } from '../lib/queue';
+import { metaOf } from '../lib/meta';
 import { mockListDirectory, mockTestServer, displayAddress, playablePath } from '../lib/servers';
 import type {
   AnalysisMode,
@@ -1226,15 +1227,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? Math.floor(prior.positionSec)
         : 0;
     if (isDesktop) {
+      const serverId = prior?.serverId || 'local';
+      // A replay from the history keeps what the first play had: the media
+      // server item (its progress, skip markers, logo) and the scraped logo.
+      const remoteId = prior?.remoteId || (prior ? /\/(?:Videos|Audio)\/([0-9a-f-]{16,})\//i.exec(path)?.[1] : undefined);
       try {
         await desktopBridge.playMedia({
           path,
           title: cleanTitle,
-          serverId: prior?.serverId || 'local',
+          serverId,
           mediaId: prior?.mediaId || `file:${path}`,
           startSec,
           hasBlurayMenu: isIso || isBdmv,
           standalone: opts?.standalone ?? false,
+          reportItemId: remoteId || undefined,
+          logoUrl: metaOf({ serverId, path })?.logoUrl || undefined,
           newWindow: Boolean(settings.multiInstance),
         });
       } catch (err) {
@@ -1336,7 +1343,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           hasBlurayMenu: item.hasBlurayMenu,
           standalone: opts?.standalone ?? false,
           reportItemId: item.remoteId,
-          logoUrl: item.logoUrl,
+          // A library entry played without its match laid over it (the
+          // history's rows) still shows the scraped logo.
+          logoUrl: item.logoUrl || metaOf(item)?.logoUrl || undefined,
           blurayMenu: opts?.blurayMenu,
           forceDirect: opts?.forceDirect,
           newWindow: Boolean(settings.multiInstance) && !opts?.fromQueue,

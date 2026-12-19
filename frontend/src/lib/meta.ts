@@ -156,7 +156,7 @@ export function resetMetaMisses(all = false) {
 }
 
 /** The match known for a file right now (no request), or null. */
-export function metaOf(item: MediaItem): MetaView | null {
+export function metaOf(item: Pick<MediaItem, 'serverId' | 'path'>): MetaView | null {
   return known.get(metaKey(item)) ?? null;
 }
 

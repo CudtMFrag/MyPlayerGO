@@ -773,7 +773,28 @@ func (a *AppAPI) PlayMedia(req mpv.PlayRequest) (mpv.LiveSnapshot, error) {
 		// Read the tags and cover while mpv opens the file.
 		go a.PlayerMusicInfo()
 	}
+	if err == nil {
+		go a.fillServerLogo(req)
+	}
 	return snap, err
+}
+
+// fillServerLogo looks up the logo of a Jellyfin/Emby item that started
+// without one (replayed from the history, which keeps only the item's id),
+// and hands it to the player once found. An episode gets its show's logo.
+func (a *AppAPI) fillServerLogo(req mpv.PlayRequest) {
+	if req.LogoURL != "" || req.ReportItemID == "" || req.MediaID == "" || a.gateway == nil {
+		return
+	}
+	srv, ok := a.serverByID(req.ServerID)
+	if !ok || (srv.Protocol != "Jellyfin" && srv.Protocol != "Emby") {
+		return
+	}
+	d, err := vfs.MediaServerDetail(srv, a.gateway.BaseURL, req.ReportItemID)
+	if err != nil || d.LogoURL == "" {
+		return
+	}
+	a.mpv.SetLogo(req.MediaID, d.LogoURL)
 }
 
 // StopMpv stops playback and closes the player window.

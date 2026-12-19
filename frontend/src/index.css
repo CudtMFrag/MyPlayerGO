@@ -381,6 +381,10 @@ input::-ms-clear { display: none; }
 }
 .scroll-area::-webkit-scrollbar-thumb:hover,
 .scroll-area::-webkit-scrollbar-thumb:active { background-color: var(--ink-4); }
+/* The sidebar's list: a slim bar in a gutter that is always there (8px, the
+   collapsed list's right padding; the expanded list adds 4px to it). */
+.side-scroll::-webkit-scrollbar { width: 8px; }
+.side-scroll::-webkit-scrollbar-thumb { border-width: 2px; }
 
 /* ---------- Tooltip layer ---------- */
 .tip-layer {
@@ -551,10 +555,13 @@ input::-ms-clear { display: none; }
   to { opacity: 1; transform: translate3d(-50%, 0, 0); }
 }
 
-.anim-page { animation: page-in var(--dur-4) var(--ease-out) both; }
+/* Pages and fades end at the element's own style and then let go (no
+   forwards fill): an opacity animation kept applied on a page makes it the
+   backdrop root, and the glass buttons inside it stop blurring the text. */
+.anim-page { animation: page-in var(--dur-4) var(--ease-out) backwards; }
 .anim-item { animation: item-in var(--dur-4) var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 14) * 28ms); }
 .anim-pop { animation: pop-in var(--dur-3) var(--ease-spring) both; }
-.anim-fade { animation: fade-in var(--dur-3) var(--ease-out) both; }
+.anim-fade { animation: fade-in var(--dur-3) var(--ease-out) backwards; }
 /* A folder's loading skeleton fades in slowly: a short one is barely seen. */
 .browse-skel { animation: fade-in 360ms var(--ease-out) both; }
 

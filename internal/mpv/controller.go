@@ -1493,6 +1493,20 @@ func (c *Controller) RawCommand(args ...any) (json.RawMessage, error) {
 
 func (c *Controller) SetPause(paused bool) error { return c.send("set_property", "pause", paused) }
 
+// SetLogo gives the playing title a logo found after it started, when the
+// same item is still playing and has none yet. It reports whether it did.
+func (c *Controller) SetLogo(mediaID, logoURL string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if logoURL == "" || mediaID == "" || c.snap.MediaID != mediaID || c.snap.LogoURL != "" {
+		return false
+	}
+	c.snap.LogoURL = logoURL
+	c.currentReq.LogoURL = logoURL
+	c.dirty = true
+	return true
+}
+
 // TogglePause plays or pauses; at the end of a file (mpv holds the last
 // frame, and "cycle pause" would just stay there) it plays from the start.
 func (c *Controller) TogglePause() error {

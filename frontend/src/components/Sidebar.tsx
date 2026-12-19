@@ -234,8 +234,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
       </div>
 
       {/* Navigation */}
-      <div className="scroll-area min-h-0 flex-1" style={{ scrollbarGutter: 'auto' }}>
-        <div ref={listRef} className={`relative pb-3 ${collapsed ? 'px-2' : 'px-3'}`}>
+      {/* The scrollbar's gutter is always kept (it stands in for the right
+          padding), so a long list doesn't narrow the rows when it appears. */}
+      <div className="scroll-area side-scroll min-h-0 flex-1">
+        <div ref={listRef} className={`relative pb-3 ${collapsed ? 'pr-0 pl-2' : 'pr-1 pl-3'}`}>
           <GlidePill {...listHover} className="rounded-[11px]" style={{ background: 'var(--row-hover)', borderRadius: collapsed ? 9999 : 11 }} />
           <GlidePill
             {...listActive}
