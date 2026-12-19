@@ -83,6 +83,32 @@ export const INITIAL_SERVERS: MountServer[] = [
     itemCount: 63,
     latencyMs: 2,
   },
+  {
+    id: 'srv-sftp',
+    name: '云主机',
+    protocol: 'SFTP',
+    host: 'seedbox.example.com',
+    path: '/home/media',
+    address: 'sftp://seedbox.example.com/home/media',
+    username: 'media',
+    hostKey: 'SHA256:q3Xh0dYk2mN8bVt5wRz1cLp9sFg7uJe4aKiO6HyB0Ds',
+    pinned: false,
+    status: 'online',
+    itemCount: 41,
+    latencyMs: 38,
+  },
+  {
+    id: 'srv-ftp',
+    name: '路由器硬盘',
+    protocol: 'FTP',
+    host: '192.168.1.1',
+    path: '/sda1/Movies',
+    address: 'ftp://192.168.1.1/sda1/Movies',
+    pinned: false,
+    status: 'idle',
+    itemCount: 0,
+    latencyMs: 0,
+  },
 ];
 export const INITIAL_SHORTCUTS: FolderShortcut[] = [
   {

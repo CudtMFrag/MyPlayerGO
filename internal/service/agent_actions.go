@@ -888,7 +888,7 @@ func (s *agentServer) fallbackSearch(q string, limit int) []map[string]any {
 
 func (s *agentServer) itemHit(it vfs.MediaItem) map[string]any {
 	path := it.Path
-	if it.StreamURL != "" && !strings.Contains(it.StreamURL, "/stream/smb/") && !strings.Contains(it.StreamURL, "/stream/webdav/") {
+	if it.StreamURL != "" && !strings.Contains(it.StreamURL, "/stream/smb/") && !strings.Contains(it.StreamURL, "/stream/webdav/") && !strings.Contains(it.StreamURL, "/stream/rfs/") {
 		path = it.StreamURL // a media server's stream (as the library plays it)
 	}
 	h := map[string]any{"group": "library", "title": it.Title, "kind": it.Kind, "path": agentCleanPath(it.Path), "serverId": it.ServerID,

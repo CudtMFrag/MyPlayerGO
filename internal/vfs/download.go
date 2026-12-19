@@ -73,14 +73,24 @@ func FolderAddress(srv store.MountServer, p string) (string, error) {
 			break
 		}
 		return strings.TrimRight(webdavURL(srv, p), "/"), nil
+	case "NFS", "SFTP", "FTP":
+		if _, ok := rfsConnPathOf(srv, p); ok {
+			return strings.TrimRight(p, "/"), nil
+		}
+		if strings.Contains(p, "://") {
+			break
+		}
+		return strings.TrimRight(RemoteAddress(srv, rfsBrowse(srv, p)), "/"), nil
 	}
 	return "", &UserError{Message: i18n.T("vfs.err.pathNotFound"), Detail: p}
 }
 
-// ListRemote lists one folder of srv (SMB or WebDAV) by its address.
+// ListRemote lists one folder of srv (SMB, WebDAV, NFS, SFTP, FTP) by its address.
 func ListRemote(srv store.MountServer, dirAddr string) ([]RemoteFile, error) {
 	dirAddr = strings.TrimRight(dirAddr, "/")
 	switch srv.Protocol {
+	case "NFS", "SFTP", "FTP":
+		return listRemoteRFS(srv, dirAddr)
 	case "SMB":
 		sharePath, ok := SMBSharePath(dirAddr)
 		if !ok {
@@ -199,9 +209,11 @@ func WalkRemote(ctx context.Context, srv store.MountServer, dirAddr string) ([]R
 	return out, nil
 }
 
-// StatRemote is the size of a file of srv (SMB or WebDAV).
+// StatRemote is the size of a file of srv.
 func StatRemote(srv store.MountServer, addr string) (int64, error) {
 	switch srv.Protocol {
+	case "NFS", "SFTP", "FTP":
+		return statRemoteRFS(srv, addr)
 	case "SMB":
 		sharePath, ok := SMBSharePath(addr)
 		if !ok {

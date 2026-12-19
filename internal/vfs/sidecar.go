@@ -15,11 +15,12 @@ import (
 )
 
 // SideFolder is the folder of a playable file, read for small sidecar
-// files (Kodi NFOs, posters) on this PC, an SMB share or WebDAV.
+// files (Kodi NFOs, posters, subtitles) on this PC, an SMB share, WebDAV,
+// or an NFS, SFTP or FTP server.
 type SideFolder struct {
-	kind string // "local", "smb" or "dav"
+	kind string // "local", "smb", "dav" or "rfs"
 	srv  store.MountServer
-	path string // local: OS path; smb: "share/rel/dir"; dav: folder URL ending in "/"
+	path string // local: OS path; smb: "share/rel/dir"; dav: folder URL ending in "/"; rfs: conn path
 }
 
 // SideEntry is one name in a SideFolder.
@@ -51,6 +52,12 @@ func SideFolderOf(srv store.MountServer, itemPath string) (SideFolder, string, e
 			return SideFolder{}, "", ErrSideUnsupported
 		}
 		return SideFolder{kind: "smb", srv: srv, path: sharePath[:i]}, sharePath[i+1:], nil
+	case IsRemoteFS(srv.Protocol) && strings.Contains(itemPath, "://"):
+		p, ok := rfsConnPathOf(srv, itemPath)
+		if !ok || p == "/" {
+			return SideFolder{}, "", ErrSideUnsupported
+		}
+		return SideFolder{kind: "rfs", srv: srv, path: path.Dir(p)}, path.Base(p), nil
 	case strings.HasPrefix(itemPath, "http://") || strings.HasPrefix(itemPath, "https://"):
 		if srv.Protocol != "WebDAV" {
 			return SideFolder{}, "", ErrSideUnsupported
@@ -109,6 +116,11 @@ func (f SideFolder) Parent() (SideFolder, bool) {
 			return SideFolder{}, false // the share itself
 		}
 		return SideFolder{kind: "smb", srv: f.srv, path: f.path[:i]}, true
+	case "rfs":
+		if f.path == "/" {
+			return SideFolder{}, false
+		}
+		return SideFolder{kind: "rfs", srv: f.srv, path: path.Dir(f.path)}, true
 	case "dav":
 		u, err := url.Parse(f.path)
 		if err != nil {
@@ -168,6 +180,16 @@ func (f SideFolder) List() ([]SideEntry, error) {
 			return nil
 		})
 		return out, err
+	case "rfs":
+		infos, err := rfsList(f.srv, f.path)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]SideEntry, 0, len(infos))
+		for _, fi := range infos {
+			out = append(out, SideEntry{Name: fi.Name(), Dir: fi.IsDir(), Size: fi.Size()})
+		}
+		return out, nil
 	case "dav":
 		ms, err := propfind(f.srv, f.path, "1")
 		if err != nil {
@@ -233,6 +255,8 @@ func (f SideFolder) Read(name string) ([]byte, error) {
 			return err
 		})
 		return out, err
+	case "rfs":
+		return rfsRead(f.srv, slashClean(f.path+"/"+name), maxSideRead)
 	case "dav":
 		resp, err := davDo(f.srv, http.MethodGet, f.path+url.PathEscape(name), nil)
 		if err != nil {

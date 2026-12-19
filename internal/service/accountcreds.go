@@ -162,6 +162,9 @@ func (h *loginHeader) same(o *loginHeader) bool {
 type syncLogin struct {
 	User     string `json:"u,omitempty"`
 	Password string `json:"p,omitempty"`
+	// An SFTP private key (or its file's path) and its passphrase.
+	Key           string `json:"k,omitempty"`
+	KeyPassphrase string `json:"kp,omitempty"`
 }
 
 func (k *loginKeys) seal(identity string, l syncLogin) (json.RawMessage, error) {
@@ -252,13 +255,13 @@ func collectLogins(c *syncCtx) (map[string]localItem, bool) {
 	out := map[string]localItem{}
 	for _, s := range c.st.Servers {
 		id := serverIdentity(s)
-		if id == "" || (s.Username == "" && s.Password == "") {
+		if id == "" || (s.Username == "" && s.Password == "" && s.PrivateKey == "" && s.KeyPassphrase == "") {
 			continue
 		}
 		if _, dup := out[id]; dup {
 			continue
 		}
-		v, err := c.logins.seal(id, syncLogin{User: s.Username, Password: s.Password})
+		v, err := c.logins.seal(id, syncLogin{User: s.Username, Password: s.Password, Key: s.PrivateKey, KeyPassphrase: s.KeyPassphrase})
 		if err != nil {
 			return nil, false
 		}
@@ -291,11 +294,13 @@ func applyLogins(c *syncCtx, ch syncChanges) map[string]bool {
 			id := serverIdentity(*s)
 			if l, ok := set[id]; ok {
 				s.Username, s.Password = l.User, l.Password
-				if s.NeedsLogin && (l.User != "" || l.Password != "") {
+				s.PrivateKey, s.KeyPassphrase = l.Key, l.KeyPassphrase
+				if s.NeedsLogin && (l.User != "" || l.Password != "" || l.Key != "") {
 					s.NeedsLogin, s.Status, s.LastError = false, "idle", ""
 				}
 			} else if gone[id] {
 				s.Username, s.Password = "", ""
+				s.PrivateKey, s.KeyPassphrase = "", ""
 			}
 		}
 	})

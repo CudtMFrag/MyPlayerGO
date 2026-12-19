@@ -21,6 +21,10 @@ func DefaultPort(protocol, scheme string) int {
 		return 445
 	case "NFS":
 		return 2049
+	case "SFTP":
+		return 22
+	case "FTP":
+		return 21
 	case "Jellyfin", "Emby":
 		if scheme == "https" {
 			return 8920
@@ -112,8 +116,8 @@ func DisplayAddress(srv store.MountServer) string {
 			s += "/" + p
 		}
 		return s
-	case "NFS":
-		return "nfs://" + e.Host + "/" + strings.TrimLeft(e.Path, "/")
+	case "NFS", "SFTP", "FTP":
+		return remoteDisplay(srv, e)
 	case "本地":
 		return e.Path
 	default:
@@ -150,6 +154,8 @@ func ParseAddress(protocol, addr string) (scheme, host string, port int, path st
 		host, port = splitHostPort(hostPart)
 		path = "/" + strings.Trim(rest, "/")
 		return
+	case "SFTP", "FTP":
+		return parseRemoteAddress(protocol, a)
 	}
 	if !strings.Contains(a, "://") {
 		def := "http"
@@ -205,13 +211,21 @@ func NormalizeServer(s store.MountServer) store.MountServer {
 	if s.Protocol == "SMB" {
 		s.Path = strings.Trim(strings.ReplaceAll(s.Path, "\\", "/"), "/")
 	}
+	if IsRemoteFS(s.Protocol) {
+		s.Path = strings.Trim(strings.ReplaceAll(s.Path, "\\", "/"), "/")
+		if s.Path != "" || s.Protocol == "NFS" {
+			s.Path = "/" + s.Path
+		}
+	}
 	if usesHTTP(s.Protocol) && s.Scheme == "" {
 		s.Scheme = "http"
 		if s.Protocol == "WebDAV" {
 			s.Scheme = "https"
 		}
 	}
-	if !usesHTTP(s.Protocol) {
+	if s.Protocol == "FTP" && strings.EqualFold(s.Scheme, "ftps") {
+		s.Scheme = "ftps"
+	} else if !usesHTTP(s.Protocol) {
 		s.Scheme = ""
 	}
 	migrateServer(&s)

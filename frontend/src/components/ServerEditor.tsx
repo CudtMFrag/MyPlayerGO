@@ -23,11 +23,19 @@ interface ServerEditorProps {
   onClose: () => void;
 }
 
+/** The digits typed in a number field, capped at max (0 when none). */
+function numField(v: string, max: number): number {
+  const n = parseInt(v.replace(/\D/g, ''), 10);
+  return Number.isFinite(n) ? Math.min(max, n) : 0;
+}
+
 /** Guesses a protocol from a pasted address. */
 function detectProtocol(raw: string): ServerProtocol | null {
   const a = raw.trim().toLowerCase();
   if (!a) return null;
   if (a.startsWith('smb://') || a.startsWith('\\\\') || a.startsWith('//')) return 'SMB';
+  if (a.startsWith('sftp://')) return 'SFTP';
+  if (a.startsWith('ftp://') || a.startsWith('ftps://')) return 'FTP';
   if (a.startsWith('nfs://') || /^[\w.-]+:\/\w/.test(a)) return 'NFS';
   if (/^https?:\/\//.test(a) || /:\d+/.test(a)) {
     if (a.includes('dav')) return 'WebDAV';
@@ -84,6 +92,8 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
   };
   const preview = useMemo(() => displayAddress(draft), [draft]);
   const hostMissing = touched && !draft.host.trim();
+  /** SFTP: a key pasted as text (shown as a chip, not as its secret text). */
+  const pastedKey = (draft.privateKey ?? '').includes('-----BEGIN');
 
   const choose = (p: ServerProtocol, pasted?: string) => {
     const base = emptyServer(p);
@@ -108,7 +118,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
       host: parsed.host,
       port: parsed.port ?? draft.port,
       path: parsed.path || draft.path,
-      scheme: meta.usesHttp ? (parsed.scheme ?? draft.scheme) : draft.scheme,
+      scheme: meta.usesHttp || draft.protocol === 'FTP' ? (parsed.scheme ?? draft.scheme) : draft.scheme,
     });
     setPasteHint(found.length ? t('servers.editor.parsedHint', { parts: found.join(t('common.listSep')) }) : '');
     return true;
@@ -126,6 +136,8 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
     const r = await testServer(draft);
     setTesting(false);
     setResult(r);
+    // SFTP: the key seen on a first successful connection is remembered with the server.
+    if (r.ok && r.hostKey && draft.protocol === 'SFTP' && !draft.hostKey) setDraft((d) => ({ ...d, hostKey: r.hostKey }));
   };
 
   const save = async (andOpen: boolean) => {
@@ -183,7 +195,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
             </span>
           </button>
         ))}
-        <div className="anim-item flex flex-col justify-center gap-2 rounded-[14px] p-3.5" style={{ '--i': 5, background: 'var(--ctl-base)' } as React.CSSProperties}>
+        <div className="anim-item flex flex-col justify-center gap-2 rounded-[14px] p-3.5" style={{ '--i': PROTOCOLS.length, background: 'var(--ctl-base)' } as React.CSSProperties}>
           <span className="t-xs font-medium" style={{ color: 'var(--ink-2)' }}>
             {t('servers.editor.pastePrompt')}
           </span>
@@ -222,10 +234,21 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
           <span className="t-xs font-semibold tracking-[0.03em]" style={{ color: 'var(--ink-3)' }}>
             {t('servers.editor.sectionAddress')}
           </span>
+          {draft.protocol === 'FTP' && (
+            <Segmented<'ftp' | 'ftps'>
+              size="sm"
+              value={draft.scheme === 'ftps' ? 'ftps' : 'ftp'}
+              onChange={(v) => patch({ scheme: v === 'ftps' ? 'ftps' : undefined })}
+              options={[
+                { value: 'ftp', label: 'FTP' },
+                { value: 'ftps', label: 'FTPS' },
+              ]}
+            />
+          )}
           {meta.usesHttp && (
             <Segmented<HttpScheme>
               size="sm"
-              value={draft.scheme ?? 'http'}
+              value={(draft.scheme as HttpScheme | undefined) ?? 'http'}
               onChange={(scheme) => patch({ scheme, port: draft.port === defaultPort(draft.protocol, draft.scheme) ? undefined : draft.port })}
               options={[
                 { value: 'http', label: 'HTTP' },
@@ -234,7 +257,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
             />
           )}
         </div>
-        <div className="grid grid-cols-[1fr_112px] gap-2.5">
+        <div className={`grid gap-2.5 ${draft.protocol === 'NFS' ? 'grid-cols-[1fr_96px_96px]' : 'grid-cols-[1fr_112px]'}`}>
           <TextField
             ref={hostRef}
             label={t('servers.editor.host')}
@@ -266,6 +289,17 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
             }}
             hint={t('servers.editor.portHint')}
           />
+          {draft.protocol === 'NFS' && (
+            <TextField
+              label={t('servers.editor.mountPort')}
+              mono
+              inputMode="numeric"
+              value={draft.mountPort ? String(draft.mountPort) : ''}
+              placeholder={t('servers.editor.auto')}
+              onChange={(e) => patch({ mountPort: numField(e.target.value, 65535) || undefined })}
+              hint={t('servers.editor.mountPortHint')}
+            />
+          )}
         </div>
         <TextField
           label={meta.pathLabel}
@@ -308,7 +342,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
             </div>
           </div>
         )}
-        {draft.scheme === 'https' && meta.usesHttp && (
+        {((draft.scheme === 'https' && meta.usesHttp) || (draft.scheme === 'ftps' && draft.protocol === 'FTP')) && (
           <div className="flex items-center justify-between rounded-[10px] px-3 py-2" style={{ background: 'var(--ctl-base)' }}>
             <div>
               <div className="t-xs font-medium">{t('servers.editor.skipTls')}</div>
@@ -328,6 +362,11 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
         </span>
         {draft.protocol === 'Plex' ? (
           <PlexSignIn draft={draft} patch={patch} />
+        ) : draft.protocol === 'NFS' ? (
+          <div className="grid grid-cols-2 gap-2.5">
+            <TextField label="UID" mono inputMode="numeric" value={draft.uid ? String(draft.uid) : ''} placeholder="0" onChange={(e) => patch({ uid: numField(e.target.value, 4294967295) || undefined })} hint={t('servers.editor.uidHint')} />
+            <TextField label="GID" mono inputMode="numeric" value={draft.gid ? String(draft.gid) : ''} placeholder="0" onChange={(e) => patch({ gid: numField(e.target.value, 4294967295) || undefined })} />
+          </div>
         ) : (
         <div className="grid grid-cols-2 gap-2.5">
           <TextField
@@ -344,6 +383,56 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
             onChange={(e) => patch({ password: e.target.value })}
           />
         </div>
+        )}
+        {draft.protocol === 'SFTP' && (
+          <>
+            <div className="grid grid-cols-2 gap-2.5">
+              {pastedKey ? (
+                <label className="block">
+                  <span className="field-label">{t('servers.editor.privateKey')}</span>
+                  <span className="field">
+                    <span style={{ color: 'var(--ink-3)' }}>
+                      <Icon name="password" size={15} still />
+                    </span>
+                    <span className="t-base min-w-0 flex-1 truncate">{t('servers.editor.keyPasted')}</span>
+                    <button type="button" className="t-xs font-medium" style={{ color: 'var(--accent-ink)' }} onClick={() => patch({ privateKey: '', keyPassphrase: '' })}>
+                      {t('servers.editor.clear')}
+                    </button>
+                  </span>
+                </label>
+              ) : (
+                <TextField
+                  label={t('servers.editor.privateKey')}
+                  mono
+                  value={draft.privateKey ?? ''}
+                  placeholder={t('servers.editor.privateKeyPlaceholder')}
+                  onChange={(e) => patch({ privateKey: e.target.value })}
+                  onPaste={(e) => {
+                    // A pasted key keeps its line breaks (an input field drops them).
+                    const text = e.clipboardData.getData('text');
+                    if (text.includes('-----BEGIN')) {
+                      e.preventDefault();
+                      patch({ privateKey: text.trim() + '\n' });
+                    }
+                  }}
+                />
+              )}
+              <PasswordField label={t('servers.editor.keyPassphrase')} value={draft.keyPassphrase ?? ''} placeholder={t('common.optional')} onChange={(e) => patch({ keyPassphrase: e.target.value })} />
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-[10px] px-3 py-2" style={{ background: 'var(--ctl-base)' }}>
+              <div className="min-w-0">
+                <div className="t-xs font-medium">{t('servers.editor.hostKey')}</div>
+                <div className="t-xs t-mono truncate" style={{ color: 'var(--ink-3)', userSelect: 'text' }}>
+                  {draft.hostKey || t('servers.editor.hostKeyNone')}
+                </div>
+              </div>
+              {draft.hostKey && (
+                <Button size="sm" variant="ghost" onClick={() => patch({ hostKey: '' })}>
+                  {t('servers.editor.clear')}
+                </Button>
+              )}
+            </div>
+          </>
         )}
       </section>
 

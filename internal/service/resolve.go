@@ -20,6 +20,12 @@ func (a *AppAPI) resolvePlayable(req mpv.PlayRequest) (mpv.PlayRequest, error) {
 	if req.DisplayPath == "" {
 		req.DisplayPath = req.Path
 	}
+	// An NFS item of an earlier version: the UNC path of Windows' NFS client.
+	if srv, ok := a.serverByID(req.ServerID); ok && srv.Protocol == "NFS" {
+		if addr, ok := vfs.NFSFromUNC(srv, req.Path); ok {
+			req.Path = addr
+		}
+	}
 	if discReq, handled, err := a.resolveDiscPlayable(req); handled || err != nil {
 		return discReq, err
 	}
@@ -54,6 +60,10 @@ func (a *AppAPI) resolvePlayable(req mpv.PlayRequest) (mpv.PlayRequest, error) {
 		if u, err := url.Parse(p); err == nil && (u.Scheme == "http" || u.Scheme == "https") && strings.EqualFold(u.Hostname(), vfs.EndpointOf(srv).Host) {
 			req.Path = fmt.Sprintf("%s/stream/webdav/%s?target=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(p))
 		}
+	case "NFS", "SFTP", "FTP":
+		if cp, ok := vfs.RemoteConnPath(srv, p); ok {
+			req.Path = vfs.RemoteStreamURL(a.gateway.BaseURL, srv, cp)
+		}
 	case "Jellyfin", "Emby", "Plex":
 		// A stream address is signed with the current session: the history
 		// keeps it without its token, and an old token may have expired.
@@ -80,4 +90,15 @@ func (a *AppAPI) resolvePlayable(req mpv.PlayRequest) (mpv.PlayRequest, error) {
 		req.DisplayPath = bare
 	}
 	return req, nil
+}
+
+// isRemoteFSPath reports whether p is an address of serverID's NFS, SFTP
+// or FTP server.
+func (a *AppAPI) isRemoteFSPath(serverID, p string) bool {
+	srv, ok := a.serverByID(serverID)
+	if !ok || !vfs.IsRemoteFS(srv.Protocol) {
+		return false
+	}
+	_, ok = vfs.RemoteConnPath(srv, p)
+	return ok
 }

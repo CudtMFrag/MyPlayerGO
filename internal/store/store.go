@@ -13,19 +13,32 @@ type MountServer struct {
 	Name     string `json:"name"`
 	Remark   string `json:"remark,omitempty"`
 	Protocol string `json:"protocol"`
-	// Scheme is http or https (WebDAV, Jellyfin, Emby).
+	// Scheme is http or https (WebDAV, Jellyfin, Emby), or ftps for FTP
+	// with explicit TLS.
 	Scheme string `json:"scheme,omitempty"`
 	Host   string `json:"host"`
 	// Port 0 means the protocol's default.
 	Port int `json:"port,omitempty"`
 	// Path is the share[/folder] (SMB), the WebDAV path, the media server's
-	// base path, or the NFS export.
+	// base path, the NFS export, or the SFTP/FTP folder.
 	Path string `json:"path,omitempty"`
 	// Address is the endpoint in one line, kept for display and for state
 	// files of earlier versions (migrated into the fields above on load).
-	Address       string `json:"address"`
-	Username      string `json:"username,omitempty"`
-	Password      string `json:"password,omitempty"`
+	Address  string `json:"address"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	// PrivateKey (SFTP) is a pasted private key or the path of a key file,
+	// KeyPassphrase its passphrase. Secrets, handled as Password is.
+	PrivateKey    string `json:"privateKey,omitempty"`
+	KeyPassphrase string `json:"keyPassphrase,omitempty"`
+	// HostKey is the SFTP server's host key fingerprint (SHA256:…),
+	// remembered on first connection; a different key is refused.
+	HostKey string `json:"hostKey,omitempty"`
+	// UID and GID are the NFS AUTH_UNIX identity; MountPort is where the
+	// MOUNT service listens (0: ask the portmapper).
+	UID           int    `json:"uid,omitempty"`
+	GID           int    `json:"gid,omitempty"`
+	MountPort     int    `json:"mountPort,omitempty"`
 	SkipTLSVerify bool   `json:"skipTlsVerify,omitempty"`
 	Pinned        bool   `json:"pinned"`
 	Status        string `json:"status"`

@@ -84,6 +84,7 @@ func NewAppAPI(st *store.Manager, fi *fonts.Indexer, gw *vfs.Gateway, mc *mpv.Co
 	mc.OnFileEnded = func(lastTime, dur float64, req mpv.PlayRequest, _ string) {
 		api.recordHistory(req, lastTime, dur, true)
 	}
+	vfs.HostKeyLearned = api.rememberHostKey
 	mc.OnOSD = api.onMpvOSD
 	mc.OnDiscFeature = api.discHandoff
 	mc.OnLevel = api.emitAudioLevel
@@ -259,7 +260,7 @@ func (a *AppAPI) UpsertServer(srv store.MountServer) (store.MountServer, error) 
 		srv.ID = "srv-" + strconv.FormatInt(time.Now().UnixMilli(), 36)
 	}
 	// A synced server stops asking once its login is filled in.
-	if srv.NeedsLogin && (srv.Username != "" || srv.Password != "") {
+	if srv.NeedsLogin && (srv.Username != "" || srv.Password != "" || srv.PrivateKey != "") {
 		srv.NeedsLogin, srv.Status, srv.LastError = false, "idle", ""
 	}
 	err := a.store.Update(func(st *store.State) {
@@ -272,6 +273,18 @@ func (a *AppAPI) UpsertServer(srv store.MountServer) (store.MountServer, error) 
 		st.Servers = append(st.Servers, srv)
 	})
 	return srv, err
+}
+
+// rememberHostKey saves an SFTP server's host key the first time the app
+// connects to it (trust on first use).
+func (a *AppAPI) rememberHostKey(id, fingerprint string) {
+	_ = a.store.Update(func(st *store.State) {
+		for i := range st.Servers {
+			if st.Servers[i].ID == id && st.Servers[i].HostKey == "" {
+				st.Servers[i].HostKey = fingerprint
+			}
+		}
+	})
 }
 
 // DeleteServer removes a server.

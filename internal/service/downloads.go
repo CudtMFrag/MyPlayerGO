@@ -864,6 +864,8 @@ func (d *downloads) fetch(ctx context.Context, srv store.MountServer, e dlEntry,
 	switch srv.Protocol {
 	case "SMB":
 		return d.fetchSMB(ctx, srv, src, partial, progress)
+	case "NFS", "SFTP", "FTP":
+		return d.fetchRemote(ctx, srv, src, partial, progress)
 	case "WebDAV":
 		if !sameHost(srv, src.Addr) {
 			return 0, permanent(dlUserErr("dl.err.unsupported"))
@@ -981,9 +983,40 @@ func (d *downloads) fetchSMB(ctx context.Context, srv store.MountServer, src dlF
 		return 0, vfs.Humanize(err, vfs.EndpointOf(srv).Port)
 	}
 	defer h.Release()
+	return d.fetchHandle(ctx, h, "smb", partial, progress)
+}
+
+// fetchRemote reads a file of an NFS, SFTP or FTP server through its
+// gateway handle, uncached, as fetchSMB does.
+func (d *downloads) fetchRemote(ctx context.Context, srv store.MountServer, src dlFile, partial string, progress func(cur, total int64) error) (int64, error) {
+	cp, ok := vfs.RemoteConnPath(srv, src.Addr)
+	if !ok {
+		return 0, permanent(dlUserErr("dl.err.unsupported"))
+	}
+	h, err := vfs.AcquireRFSHandle(srv, cp)
+	if err != nil {
+		if vfs.IsNotFound(err) {
+			return 0, permanent(dlUserErr("dl.err.remoteMissing"))
+		}
+		return 0, vfs.Humanize(err, vfs.EndpointOf(srv).Port)
+	}
+	defer h.Release()
+	return d.fetchHandle(ctx, h, strings.ToLower(srv.Protocol), partial, progress)
+}
+
+// dlHandle is a gateway file read by a download.
+type dlHandle interface {
+	io.ReaderAt
+	Size() int64
+	ModTime() time.Time
+}
+
+// fetchHandle copies h into partial, resuming what is there; the partial
+// file's tag is "<kind>:<size>:<mtime>".
+func (d *downloads) fetchHandle(ctx context.Context, h dlHandle, kind, partial string, progress func(cur, total int64) error) (int64, error) {
 	size := h.Size()
 	off := partialSize(partial)
-	tag := fmt.Sprintf("smb:%d:%d", size, h.ModTime().UnixNano())
+	tag := fmt.Sprintf("%s:%d:%d", kind, size, h.ModTime().UnixNano())
 	// A partial of another version of the file starts over (one left by a
 	// version without the sidecar is trusted).
 	if old := readPartialTag(partial); off > size || old != "" && old != tag {
@@ -1408,6 +1441,14 @@ func (d *downloads) validate(req DownloadRequest) (store.MountServer, error) {
 				return srv, nil
 			}
 		} else if sameHost(srv, req.Path) {
+			return srv, nil
+		}
+	case "NFS", "SFTP", "FTP":
+		if req.Folder {
+			if _, err := vfs.FolderAddress(srv, req.Path); err == nil {
+				return srv, nil
+			}
+		} else if _, ok := vfs.RemoteConnPath(srv, req.Path); ok {
 			return srv, nil
 		}
 	case "Jellyfin", "Emby", "Plex":
@@ -2097,7 +2138,7 @@ func (a *AppAPI) playsRemote(req mpv.PlayRequest) bool {
 	}
 	if srv, ok := a.serverByID(req.ServerID); ok {
 		switch srv.Protocol {
-		case "SMB", "WebDAV", "Jellyfin", "Emby", "Plex":
+		case "SMB", "WebDAV", "Jellyfin", "Emby", "Plex", "NFS", "SFTP", "FTP":
 			return true
 		}
 	}

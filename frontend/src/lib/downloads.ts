@@ -188,7 +188,7 @@ export const isFolderList = (d: DownloadItem) => Boolean(d.folder && !d.disc);
 
 /* ---------- Matching and building ---------- */
 
-export const DOWNLOAD_PROTOCOLS = new Set(['SMB', 'WebDAV', 'Jellyfin', 'Emby', 'Plex']);
+export const DOWNLOAD_PROTOCOLS = new Set(['SMB', 'WebDAV', 'NFS', 'SFTP', 'FTP', 'Jellyfin', 'Emby', 'Plex']);
 
 /** Something a download is of (a MediaItem, or a folder). */
 export interface DownloadKey {

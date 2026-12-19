@@ -86,6 +86,29 @@ export const PROTOCOLS: ProtocolMeta[] = [
     pathPlaceholder: '/volume1/media',
     hostPlaceholder: '10.0.0.5',
   },
+  {
+    id: 'SFTP',
+    label: 'SFTP',
+    icon: 'password',
+    hue: '#0e7490',
+    get blurb() { return t('servers.protocols.sftpBlurb'); },
+    usesHttp: false,
+    get pathLabel() { return t('servers.protocols.folderLabel'); },
+    pathPlaceholder: '/home/user/media',
+    hostPlaceholder: 'nas.local',
+  },
+  {
+    id: 'FTP',
+    label: 'FTP',
+    icon: 'arrow-up-down',
+    hue: '#c2410c',
+    get blurb() { return t('servers.protocols.ftpBlurb'); },
+    usesHttp: false,
+    get pathLabel() { return t('servers.protocols.folderLabel'); },
+    pathPlaceholder: '/Movies',
+    hostPlaceholder: '192.168.1.20',
+    get userHint() { return t('servers.protocols.ftpUserHint'); },
+  },
 ];
 
 /** Media servers are browsed through their own API (home rows, libraries, user data), not as folders. */
@@ -93,16 +116,23 @@ export function isMediaServerProtocol(p: ProtocolType | string | undefined | nul
   return p === 'Jellyfin' || p === 'Emby' || p === 'Plex';
 }
 
+/** Protocols read as plain files by the app's own NFS, SFTP and FTP clients. */
+export const REMOTE_FS = new Set<ProtocolType>(['NFS', 'SFTP', 'FTP']);
+
 export function protocolMeta(p: ProtocolType): ProtocolMeta {
   return PROTOCOLS.find((m) => m.id === p) ?? { ...PROTOCOLS[0], id: 'SMB', label: p, icon: 'folder', hue: '#6b7280', blurb: '' };
 }
 
-export function defaultPort(protocol: ProtocolType, scheme?: HttpScheme): number {
+export function defaultPort(protocol: ProtocolType, scheme?: HttpScheme | 'ftps'): number {
   switch (protocol) {
     case 'SMB':
       return 445;
     case 'NFS':
       return 2049;
+    case 'SFTP':
+      return 22;
+    case 'FTP':
+      return 21;
     case 'Jellyfin':
     case 'Emby':
       return scheme === 'https' ? 8920 : 8096;
@@ -125,7 +155,14 @@ export function displayAddress(s: Pick<MountServer, 'protocol' | 'scheme' | 'hos
     const p = path.replace(/^\/+|\/+$/g, '');
     return `smb://${host}${port}${p ? `/${p}` : ''}`;
   }
-  if (s.protocol === 'NFS') return `nfs://${host}/${path.replace(/^\/+/, '')}`;
+  if (REMOTE_FS.has(s.protocol)) {
+    // Mirrors vfs.remoteDisplay in Go.
+    const scheme = s.protocol === 'NFS' ? 'nfs' : s.protocol === 'SFTP' ? 'sftp' : s.scheme === 'ftps' ? 'ftps' : 'ftp';
+    const h = host.includes(':') ? `[${host}]` : host;
+    const port = s.port && s.port !== defaultPort(s.protocol) ? `:${s.port}` : '';
+    const p = path.replace(/^\/+|\/+$/g, '');
+    return `${scheme}://${h}${port}${p ? `/${p}` : ''}`;
+  }
   if (meta.usesHttp) {
     const scheme = s.scheme || (s.protocol === 'WebDAV' ? 'https' : 'http');
     const std = scheme === 'https' ? 443 : 80;
@@ -141,7 +178,7 @@ export function displayAddress(s: Pick<MountServer, 'protocol' | 'scheme' | 'hos
 export function parseAddress(
   protocol: ProtocolType,
   raw: string,
-): { scheme?: HttpScheme; host: string; port?: number; path?: string } | null {
+): { scheme?: HttpScheme | 'ftps'; host: string; port?: number; path?: string } | null {
   let a = raw.trim();
   if (!a) return null;
   const looksLikeAddress = /[/\\:]/.test(a);
@@ -157,7 +194,34 @@ export function parseAddress(
     const colon = a.indexOf(':/');
     if (colon > 0) return { host: a.slice(0, colon), path: a.slice(colon + 1) };
     const [hostPart, ...rest] = a.split('/');
-    return { host: hostPart, path: '/' + rest.join('/') };
+    const m = hostPart.match(/^\[?([^\]]+?)\]?(?::(\d+))?$/);
+    return { host: m?.[1] ?? hostPart, port: m?.[2] ? Number(m[2]) : undefined, path: '/' + rest.join('/') };
+  }
+  if (protocol === 'SFTP' || protocol === 'FTP') {
+    // sftp://[user@]host[:port]/path, ftp(s)://…, user@host:/path (mirrors vfs.parseRemoteAddress)
+    let scheme: 'ftps' | undefined;
+    const sm = a.match(/^([a-z]+):\/\//i);
+    if (sm) {
+      if (protocol === 'FTP' && sm[1].toLowerCase() === 'ftps') scheme = 'ftps';
+      a = a.slice(sm[0].length);
+    }
+    a = a.replace(/\\/g, '/');
+    let [hostPart, ...rest] = a.split('/');
+    hostPart = hostPart.slice(hostPart.lastIndexOf('@') + 1);
+    let host = hostPart;
+    let port: number | undefined;
+    const br = hostPart.match(/^\[([^\]]+)\](?::(\d+))?$/);
+    if (br) {
+      host = br[1];
+      port = br[2] ? Number(br[2]) : undefined;
+    } else if (hostPart.split(':').length === 2) {
+      const [h, after] = hostPart.split(':');
+      host = h;
+      if (/^\d+$/.test(after) && Number(after) > 0 && Number(after) < 65536) port = Number(after);
+      else rest = [after, ...rest]; // scp style host:/path
+    }
+    const p = rest.join('/').replace(/^\/+|\/+$/g, '');
+    return { scheme, host, port, path: p ? `/${p}` : '' };
   }
   if (!/^https?:\/\//i.test(a)) a = `${protocol === 'WebDAV' ? 'https' : 'http'}://${a}`;
   try {
@@ -203,6 +267,8 @@ export async function mockTestServer(s: MountServer): Promise<ServerTestResult> 
     return { ok: true, latencyMs: 9, message: t('servers.mock.smbFound'), shares: ['Media', 'Movies', 'TV', 'Shared'] };
   if (isMediaServerProtocol(s.protocol))
     return { ok: true, latencyMs: 12, message: t('servers.mock.loggedIn', { name: `${s.protocol} Home` }), serverName: `${s.protocol} Home`, version: '10.10.3' };
+  if (s.protocol === 'SFTP' && !s.hostKey)
+    return { ok: true, latencyMs: 11, message: t('servers.mock.hostKeyNew'), hostKey: 'SHA256:q3Xh0dYk2mN8bVt5wRz1cLp9sFg7uJe4aKiO6HyB0Ds' };
   return { ok: true, latencyMs: 14, message: t('servers.mock.connected') };
 }
 
@@ -279,9 +345,10 @@ export function prettyTitle(name: string): string {
 }
 
 /** The path the player is given for a library item: a stable address that
- * Go resolves (smb://…, WebDAV URL, local path), or a media server's stream URL. */
+ * Go resolves (smb://…, nfs://, sftp://, ftp://…, WebDAV URL, local path), or a
+ * media server's stream URL. */
 export function playablePath(item: { path: string; streamUrl?: string }): string {
-  const viaGateway = item.streamUrl?.includes('/stream/smb/') || item.streamUrl?.includes('/stream/webdav/');
+  const viaGateway = item.streamUrl?.includes('/stream/smb/') || item.streamUrl?.includes('/stream/webdav/') || item.streamUrl?.includes('/stream/rfs/');
   if (!item.streamUrl || viaGateway) return item.path;
   return item.streamUrl;
 }
@@ -292,6 +359,14 @@ export function readablePath(p: string): string {
   if (m) {
     try {
       return `smb://…/${decodeURIComponent(m[1])}`;
+    } catch {
+      return p;
+    }
+  }
+  const r = p.match(/\/stream\/rfs\/[^?]+\?path=([^&]+)/);
+  if (r) {
+    try {
+      return `…${decodeURIComponent(r[1])}`;
     } catch {
       return p;
     }

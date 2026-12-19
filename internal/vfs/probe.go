@@ -18,6 +18,8 @@ type TestResult struct {
 	Shares     []string `json:"shares,omitempty"`
 	ServerName string   `json:"serverName,omitempty"`
 	Version    string   `json:"version,omitempty"`
+	// HostKey is an SFTP server's host key fingerprint, for the editor to remember.
+	HostKey string `json:"hostKey,omitempty"`
 }
 
 func failed(start time.Time, err error, port int) TestResult {
@@ -105,12 +107,12 @@ func TestServer(srv store.MountServer) TestResult {
 	case "Plex":
 		return testPlex(srv, start)
 
-	case "NFS", "本地":
+	case "NFS", "SFTP", "FTP":
+		return testRFS(srv, start)
+
+	case "本地":
 		root := localRoot(srv)
 		if _, err := os.ReadDir(root); err != nil {
-			if srv.Protocol == "NFS" {
-				return TestResult{LatencyMs: int(time.Since(start).Milliseconds()), Message: i18n.T("vfs.err.nfsProbe"), Detail: err.Error()}
-			}
 			return failed(start, err, 0)
 		}
 		return TestResult{OK: true, LatencyMs: int(time.Since(start).Milliseconds()), Message: i18n.T("vfs.probe.dirAccessible")}

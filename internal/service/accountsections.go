@@ -131,17 +131,19 @@ func (c *syncCtx) sidFor(serverID, path string) (string, bool) {
 }
 
 // sidByPath finds the server whose address starts the path (smb://host/
-// share/…, a WebDAV URL).
+// share/…, a WebDAV URL, nfs://, sftp:// or ftp://…).
 func (c *syncCtx) sidByPath(p string) string {
 	low := strings.ToLower(p)
 	best, bestLen := "", 0
 	for _, s := range c.st.Servers {
-		if s.Protocol != "SMB" && s.Protocol != "WebDAV" {
+		if s.Protocol != "SMB" && s.Protocol != "WebDAV" && !vfs.IsRemoteFS(s.Protocol) {
 			continue
 		}
 		pre := strings.ToLower(strings.TrimRight(vfs.EndpointOf(s).BaseURL("WebDAV"), "/"))
 		if s.Protocol == "SMB" {
 			pre = strings.TrimRight("smb://"+strings.ToLower(vfs.EndpointOf(s).Host)+"/"+strings.ToLower(strings.Trim(s.Path, "/")), "/")
+		} else if vfs.IsRemoteFS(s.Protocol) {
+			pre = strings.ToLower(strings.TrimRight(vfs.RemoteRootAddress(s), "/"))
 		}
 		if pre != "" && strings.HasPrefix(low, pre+"/") && len(pre) > bestLen {
 			if sid := serverIdentity(s); sid != "" {
@@ -183,6 +185,10 @@ type syncServerRec struct {
 	SkipTLSVerify bool     `json:"skipTlsVerify,omitempty"`
 	Pinned        bool     `json:"pinned,omitempty"`
 	LibraryPaths  []string `json:"libraryPaths,omitempty"`
+	// NFS identity and MOUNT port (not secrets).
+	UID       int `json:"uid,omitempty"`
+	GID       int `json:"gid,omitempty"`
+	MountPort int `json:"mountPort,omitempty"`
 }
 
 func collectServers(c *syncCtx) (map[string]localItem, bool) {
@@ -198,6 +204,7 @@ func collectServers(c *syncCtx) (map[string]localItem, bool) {
 		out[id] = localItem{V: mustJSON(syncServerRec{
 			Name: s.Name, Remark: s.Remark, Protocol: s.Protocol, Scheme: s.Scheme, Host: s.Host, Port: s.Port, Path: s.Path,
 			SkipTLSVerify: s.SkipTLSVerify, Pinned: s.Pinned, LibraryPaths: s.LibraryPaths,
+			UID: s.UID, GID: s.GID, MountPort: s.MountPort,
 		})}
 	}
 	return out, true
@@ -233,6 +240,7 @@ func applyServers(c *syncCtx, ch syncChanges) map[string]bool {
 				s := out[j]
 				s.Name, s.Remark, s.Protocol, s.Scheme, s.Host, s.Port, s.Path = r.Name, r.Remark, r.Protocol, r.Scheme, r.Host, r.Port, r.Path
 				s.SkipTLSVerify, s.Pinned, s.LibraryPaths = r.SkipTLSVerify, r.Pinned, r.LibraryPaths
+				s.UID, s.GID, s.MountPort = r.UID, r.GID, r.MountPort
 				s.Address = ""
 				out[j] = vfs.NormalizeServer(s)
 				found = true
@@ -242,6 +250,7 @@ func applyServers(c *syncCtx, ch syncChanges) map[string]bool {
 				s := vfs.NormalizeServer(store.MountServer{
 					ID: newLocalID("srv-", i), Name: r.Name, Remark: r.Remark, Protocol: r.Protocol, Scheme: r.Scheme, Host: r.Host, Port: r.Port, Path: r.Path,
 					SkipTLSVerify: r.SkipTLSVerify, Pinned: r.Pinned, LibraryPaths: r.LibraryPaths,
+					UID: r.UID, GID: r.GID, MountPort: r.MountPort,
 					NeedsLogin: true, Status: "error", LastError: i18n.T("svc.err.needsLogin"),
 				})
 				out = append(out, s)
