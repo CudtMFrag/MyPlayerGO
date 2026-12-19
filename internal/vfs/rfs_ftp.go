@@ -53,9 +53,18 @@ func dialFTPConn(srv store.MountServer, timeout time.Duration, track func(net.Co
 	if e.Host == "" {
 		return nil, &UserError{Message: i18n.T("vfs.err.hostRequired")}
 	}
-	var tlsCfg *tls.Config
+	// FTPS servers such as vsftpd (require_ssl_reuse, its default) accept a
+	// data connection only when it resumes the control connection's TLS
+	// session. The control connection records its session; data
+	// connections resume it and never replace it with their own (a shared
+	// cache would hold the last data connection's, and the next transfer
+	// would be refused).
+	var tlsCfg, dataCfg *tls.Config
 	if ftpTLS(srv) {
-		tlsCfg = &tls.Config{ServerName: e.Host, InsecureSkipVerify: srv.SkipTLSVerify, ClientSessionCache: tls.NewLRUClientSessionCache(4)}
+		cache := &ftpSessionCache{}
+		tlsCfg = &tls.Config{ServerName: e.Host, InsecureSkipVerify: srv.SkipTLSVerify, ClientSessionCache: cache}
+		dataCfg = tlsCfg.Clone()
+		dataCfg.ClientSessionCache = ftpDataSessions{cache}
 	}
 	var mu sync.Mutex
 	dials := 0
@@ -75,8 +84,8 @@ func dialFTPConn(srv store.MountServer, timeout time.Duration, track func(net.Co
 		mu.Unlock()
 		// The control connection is upgraded by the library (AUTH TLS);
 		// data connections are wrapped here.
-		if !first && tlsCfg != nil {
-			c = tls.Client(c, tlsCfg)
+		if !first && dataCfg != nil {
+			c = tls.Client(c, dataCfg)
 		}
 		return c, nil
 	}
@@ -98,6 +107,34 @@ func dialFTPConn(srv store.MountServer, timeout time.Duration, track func(net.Co
 	}
 	return c, nil
 }
+
+// ftpSessionCache holds the control connection's TLS session (one per
+// control connection).
+type ftpSessionCache struct {
+	mu sync.Mutex
+	s  *tls.ClientSessionState
+}
+
+func (c *ftpSessionCache) Get(string) (*tls.ClientSessionState, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.s, c.s != nil
+}
+
+func (c *ftpSessionCache) Put(_ string, s *tls.ClientSessionState) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s != nil {
+		c.s = s
+	}
+}
+
+// ftpDataSessions lets data connections resume the control connection's
+// session without storing theirs.
+type ftpDataSessions struct{ c *ftpSessionCache }
+
+func (d ftpDataSessions) Get(k string) (*tls.ClientSessionState, bool) { return d.c.Get(k) }
+func (ftpDataSessions) Put(string, *tls.ClientSessionState)            {}
 
 // ftpErr marks "550" replies (no such file, or no access) as not found.
 func ftpErr(err error, p string) error {

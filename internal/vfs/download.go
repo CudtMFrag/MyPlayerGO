@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -184,6 +185,9 @@ func WalkRemote(ctx context.Context, srv store.MountServer, dirAddr string) ([]R
 		if err != nil {
 			return err
 		}
+		// In name order (servers list in their own order), so a season
+		// downloads from its first episode on.
+		sort.SliceStable(entries, func(i, j int) bool { return naturalLess(entries[i].Rel, entries[j].Rel) })
 		for _, e := range entries {
 			if skippedRemote(e.Rel) {
 				continue
