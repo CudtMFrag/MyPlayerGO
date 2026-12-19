@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -30,6 +31,59 @@ func liveServers() []store.MountServer {
 		{ID: "live-ftp", Name: "FTP", Protocol: "FTP", Host: "127.0.0.1", Port: 2121, Username: "tester", Password: "secret"},
 		{ID: "live-ftp-anon", Name: "FTP anon", Protocol: "FTP", Host: "127.0.0.1", Port: 2121},
 		{ID: "live-ftps", Name: "FTPS", Protocol: "FTP", Scheme: "ftps", Host: "127.0.0.1", Port: 2122, Username: "tester", Password: "secret", SkipTLSVerify: true},
+	}
+}
+
+// A server restarting under pooled connections (a NAS reboot): the next
+// listing and read reconnect by themselves.
+func TestLiveReconnect(t *testing.T) {
+	if os.Getenv("MPG_LIVE_SHARE") == "" {
+		t.Skip("MPG_LIVE_SHARE not set")
+	}
+	containers := map[string]string{"NFS": "mpg-nfs", "SFTP": "mpg-sftp", "FTP": "mpg-ftp"}
+	st := store.NewManager(t.TempDir())
+	var servers []store.MountServer
+	for _, s := range liveServers() {
+		if containers[s.Name] != "" {
+			servers = append(servers, NormalizeServer(s))
+		}
+	}
+	_ = st.Update(func(s *store.State) { s.Servers = servers })
+	gw, err := StartGateway(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	for _, srv := range servers {
+		t.Run(srv.Name, func(t *testing.T) {
+			if _, err := ListDir(srv, gw.BaseURL, "/Movies"); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := exec.Command("docker", "restart", "-t", "1", containers[srv.Name]).CombinedOutput(); err != nil {
+				t.Fatalf("restart: %v %s", err, out)
+			}
+			start := time.Now()
+			var l Listing
+			for time.Since(start) < 60*time.Second {
+				if l, err = ListDir(srv, gw.BaseURL, "/TV/Demo Show/Season 01"); err == nil {
+					break
+				}
+				time.Sleep(time.Second)
+			}
+			if err != nil || len(l.Entries) != 2 {
+				t.Fatalf("after restart: %+v %v", l, err)
+			}
+			t.Logf("listed again %v after the restart", time.Since(start).Round(time.Millisecond))
+			resp, err := http.Get(l.Entries[0].Media.StreamURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n, err := io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			if err != nil || n != l.Entries[0].Size {
+				t.Fatalf("read after restart: %d of %d, %v", n, l.Entries[0].Size, err)
+			}
+		})
 	}
 }
 
