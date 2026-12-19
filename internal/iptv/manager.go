@@ -499,8 +499,10 @@ func (m *Manager) Refresh(ctx context.Context, id string, guide bool) error {
 	m.playlists[id] = pl
 	m.setSourceLocked(cur)
 	_ = m.saveLocked()
-	m.mu.Unlock()
+	// Written under the lock: a source removed meanwhile must not get its
+	// cache back after the removal deleted it.
 	_ = writeJSON(m.cachePath(id, "playlist"), pl)
+	m.mu.Unlock()
 	m.changed()
 	if guide {
 		_ = m.refreshGuide(ctx, cur)
@@ -650,7 +652,14 @@ func (m *Manager) refreshGuide(ctx context.Context, s Source) error {
 	m.setSourceLocked(cur)
 	_ = m.saveLocked()
 	m.mu.Unlock()
+	// A guide can be large: written outside the lock, and taken back if the
+	// source was removed meanwhile.
 	_ = writeJSON(m.cachePath(s.ID, "guide"), merged)
+	m.mu.Lock()
+	if _, ok := m.sourceLocked(s.ID); !ok {
+		_ = os.Remove(m.cachePath(s.ID, "guide"))
+	}
+	m.mu.Unlock()
 	m.changed()
 	return nil
 }
