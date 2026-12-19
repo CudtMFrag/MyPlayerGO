@@ -17,7 +17,7 @@ import (
 )
 
 // resolveDiscPlayable recognizes Blu-ray BDMV folders and ISO images across
-// local drives, SMB shares and WebDAV, resolving them either to full
+// local drives, SMB shares, WebDAV and NFS/SFTP/FTP, resolving them to full
 // interactive menu mode (bd:// + --disc-menu=yes) or direct/EDL main-feature
 // playback (handling seamless-branching "肉酱盘" playlists with chapters and
 // MPLS stream languages).
@@ -62,6 +62,20 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 			req.DiscDevice = unc
 			req.BlurayMenu = wantMenu
 			return req, true, nil
+		}
+		if srv, ok := a.serverByID(req.ServerID); ok && vfs.IsRemoteFS(srv.Protocol) {
+			if cp, ok := vfs.RemoteConnPath(srv, p); ok {
+				// libbluray can't open these servers: the main title plays
+				// from the image's own clips.
+				out, done, err := a.playISODirect(req, srv, "rfs", cp)
+				if !done {
+					return req, true, errors.New(i18n.T("svc.err.remoteIso"))
+				}
+				if wantMenu && req.BlurayMenu {
+					out.DiscNotice = i18n.T("svc.disc.remoteNoMenu")
+				}
+				return out, true, err
+			}
 		}
 		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
 			if req.BlurayMenu {
@@ -125,6 +139,37 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 		clipURL := func(clip string) string {
 			relClip := strings.TrimRight(sharePath, "/") + "/BDMV/STREAM/" + clip + ".m2ts"
 			return fmt.Sprintf("%s/stream/smb/%s?dovi=1&path=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(relClip))
+		}
+		out, err := applyDirectDisc(req, info, clipURL)
+		return out, true, err
+	}
+
+	// ---- 2b. NFS / SFTP / FTP BDMV folder (direct play: no menus) ----
+	if srv, ok := a.serverByID(req.ServerID); ok && vfs.IsRemoteFS(srv.Protocol) && strings.Contains(p, "://") {
+		cp, ok := vfs.RemoteConnPath(srv, p)
+		if !ok {
+			return req, false, nil
+		}
+		looksBDMV := req.HasBlurayMenu || req.BlurayMenu || req.DiscPlaylist != "" ||
+			strings.HasSuffix(lower, "/bdmv") || strings.HasSuffix(lower, "/index.bdmv")
+		if !looksBDMV {
+			return req, false, nil
+		}
+		cp = "/" + trimBDMVLeaf(cp)
+		info, err := vfs.ReadDiscCached("rfs|"+srv.ID+"|"+cp, vfs.RFSDiscFS{Srv: srv, Dir: cp})
+		if err != nil {
+			if req.BlurayMenu || req.DiscPlaylist != "" {
+				return req, true, err
+			}
+			return req, false, nil
+		}
+		if req.BlurayMenu {
+			req.DiscNotice = i18n.T("svc.disc.remoteNoMenu")
+		}
+		req.HasBlurayMenu = false
+		req.DiscTitles = buildDiscTitleItems(info)
+		clipURL := func(clip string) string {
+			return vfs.RemoteStreamURL(a.gateway.BaseURL, srv, strings.TrimRight(cp, "/")+"/BDMV/STREAM/"+clip+".m2ts") + "&dovi=1"
 		}
 		out, err := applyDirectDisc(req, info, clipURL)
 		return out, true, err

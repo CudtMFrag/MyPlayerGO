@@ -43,6 +43,12 @@ func isoSource(srv store.MountServer, src, p string) (io.ReaderAt, func(), int64
 			return nil, nil, 0, time.Time{}, err
 		}
 		return h.Cached(), h.Release, h.Size(), h.ModTime(), nil
+	case "rfs":
+		h, err := AcquireRFSHandle(srv, p)
+		if err != nil {
+			return nil, nil, 0, time.Time{}, err
+		}
+		return h.Cached(), h.Release, h.Size(), h.ModTime(), nil
 	case "local":
 		f, err := os.Open(p)
 		if err != nil {
@@ -90,7 +96,7 @@ func (g *Gateway) handleISO(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var srv store.MountServer
-	if src == "smb" {
+	if src == "smb" || src == "rfs" {
 		s, ok := g.findServer(srvID)
 		if !ok {
 			http.NotFound(w, r)

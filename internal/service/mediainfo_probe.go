@@ -626,6 +626,15 @@ func mediaDisplayPath(p string, gatewayHost func(serverID string) string) string
 				if sp := q.Get("path"); sp != "" && host != "" {
 					return `\\` + host + `\` + strings.ReplaceAll(strings.Trim(sp, "/"), "/", `\`)
 				}
+			case strings.HasPrefix(u.Path, "/stream/rfs/"):
+				id, _ := url.PathUnescape(strings.TrimPrefix(u.Path, "/stream/rfs/"))
+				host := ""
+				if gatewayHost != nil {
+					host = gatewayHost(id)
+				}
+				if sp := q.Get("path"); sp != "" && host != "" {
+					return host + ":" + sp
+				}
 			case strings.HasPrefix(u.Path, "/stream/webdav/"):
 				if t := q.Get("target"); t != "" {
 					return mediaDisplayPath(t, nil)

@@ -82,7 +82,9 @@ func ListDir(srv store.MountServer, gatewayBase, p string) (Listing, error) {
 		entries, err = listWebDAV(srv, gatewayBase, p)
 	case "Jellyfin", "Emby":
 		entries, crumbs, err = listMediaServer(srv, gatewayBase, p)
-	case "NFS", "本地":
+	case "NFS", "SFTP", "FTP":
+		entries, err = listRFS(srv, gatewayBase, p)
+	case "本地":
 		entries, err = listLocalLike(srv, p)
 	default:
 		err = &UserError{Message: i18n.T("vfs.err.unsupportedProtoX", srv.Protocol)}
@@ -170,6 +172,8 @@ func scanRoot(srv store.MountServer, gatewayBase, root string, limit int) ([]Med
 			entries, err = listSMB(srv, gatewayBase, n.path)
 		case "WebDAV":
 			entries, err = listWebDAV(srv, gatewayBase, n.path)
+		case "NFS", "SFTP", "FTP":
+			entries, err = listRFS(srv, gatewayBase, n.path)
 		default:
 			entries, err = listLocalLike(srv, n.path)
 		}

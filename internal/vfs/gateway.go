@@ -14,7 +14,7 @@ import (
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 )
 
-// Gateway is a loopback HTTP server that turns SMB and authenticated
+// Gateway is a loopback HTTP server that turns SMB, NFS, SFTP, FTP and authenticated
 // WebDAV files into plain range-capable URLs for mpv, and proxies media
 // server posters for the page.
 type Gateway struct {
@@ -43,6 +43,7 @@ func StartGateway(st *store.Manager) (*Gateway, error) {
 	g.mux = mux
 	mux.HandleFunc("/stream/smb/", g.handleSMB)
 	mux.HandleFunc("/stream/webdav/", g.handleWebDAV)
+	mux.HandleFunc("/stream/rfs/", g.handleRFS)
 	mux.HandleFunc("/stream/iso/", g.handleISO)
 	mux.HandleFunc("/stream/m2ts", g.handleLocalClip)
 	mux.HandleFunc("/proxy/image/", g.handleImageProxy)

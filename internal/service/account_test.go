@@ -457,3 +457,53 @@ func TestAccountSyncMigratesOldFile(t *testing.T) {
 		t.Error("account file missing")
 	}
 }
+
+// NFS, SFTP and FTP servers match across PCs by address; their logins
+// (an SFTP key and passphrase too) only travel sealed, never with the
+// server's record.
+func TestRemoteServerSync(t *testing.T) {
+	sftpA := store.MountServer{ID: "a", Protocol: "SFTP", Host: "nas", Path: "/srv/media", Username: "u", PrivateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nk\n", KeyPassphrase: "pp", HostKey: "SHA256:x"}
+	sftpB := store.MountServer{ID: "b", Protocol: "SFTP", Host: "NAS", Port: 22, Path: "/srv/media/"}
+	if serverIdentity(sftpA) == "" || serverIdentity(sftpA) != serverIdentity(sftpB) {
+		t.Fatalf("same SFTP folder: %q vs %q", serverIdentity(sftpA), serverIdentity(sftpB))
+	}
+	nfs := store.MountServer{ID: "n", Protocol: "NFS", Host: "nas", Path: "/volume1/video", UID: 1000, GID: 100}
+	ftp := store.MountServer{ID: "f", Protocol: "FTP", Scheme: "ftps", Host: "nas", Port: 2121, Path: "/pub"}
+	c := &syncCtx{st: store.State{Servers: []store.MountServer{sftpA, nfs, ftp}}}
+	for p, want := range map[string]string{
+		"sftp://nas/srv/media/Film.mkv":           serverIdentity(sftpA),
+		"nfs://nas/volume1/video/Movies/Film.mkv": serverIdentity(nfs),
+		"ftp://nas:2121/pub/a/b.mkv":              serverIdentity(ftp),
+		"ftp://nas/pub/a.mkv":                     "",
+	} {
+		if got := c.sidByPath(p); got != want {
+			t.Errorf("%s: %q, want %q", p, got, want)
+		}
+	}
+
+	c.st.Servers = []store.MountServer{sftpA, nfs}
+	recs, _ := collectServers(c)
+	for _, v := range recs {
+		s := string(v.V)
+		if strings.Contains(s, "PRIVATE KEY") || strings.Contains(s, "pp") || strings.Contains(s, "SHA256") {
+			t.Fatalf("server record carries a secret: %s", s)
+		}
+	}
+	if !strings.Contains(string(recs[serverIdentity(nfs)].V), `"uid":1000`) {
+		t.Fatalf("NFS record lacks its UID: %s", recs[serverIdentity(nfs)].V)
+	}
+	master := make([]byte, 32)
+	c.logins = newLoginKeys(&loginHeader{KDF: "argon2id"}, master)
+	logins, ok := collectLogins(c)
+	if !ok || len(logins) != 1 {
+		t.Fatalf("logins: %d %v", len(logins), ok)
+	}
+	v := logins[serverIdentity(sftpA)].V
+	if strings.Contains(string(v), "PRIVATE") {
+		t.Fatal("the key isn't sealed")
+	}
+	l, err := c.logins.open(serverIdentity(sftpA), v)
+	if err != nil || l.Key != sftpA.PrivateKey || l.KeyPassphrase != "pp" || l.User != "u" {
+		t.Fatalf("opened login: %+v %v", l, err)
+	}
+}

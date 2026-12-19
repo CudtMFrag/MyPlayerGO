@@ -38,7 +38,7 @@ func (a *AppAPI) ProbeMedia(serverID, path string) (mpv.ProbeResult, error) {
 	}
 	// A folder (no video extension, even with dots in its name such as
 	// "...TrueHD.7.1.Atmos-TMT") may be a BDMV disc: retry via disc detection.
-	if len(req.DiscStreams) == 0 && req.DiscDevice == "" && (strings.HasPrefix(strings.ToLower(path), "smb://") || strings.HasPrefix(strings.ToLower(path), "http://") || strings.HasPrefix(strings.ToLower(path), "https://")) && !vfs.IsVideoFile(path) {
+	if len(req.DiscStreams) == 0 && req.DiscDevice == "" && (strings.HasPrefix(strings.ToLower(path), "smb://") || strings.HasPrefix(strings.ToLower(path), "http://") || strings.HasPrefix(strings.ToLower(path), "https://") || a.isRemoteFSPath(serverID, path)) && !vfs.IsVideoFile(path) {
 		if dreq, handled, derr := a.resolveDiscPlayable(mpv.PlayRequest{Path: path, DisplayPath: path, ServerID: serverID, ForceDirect: true, HasBlurayMenu: true}); handled && derr == nil {
 			if dreq.ChaptersFile != "" {
 				defer os.Remove(dreq.ChaptersFile)

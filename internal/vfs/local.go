@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"path"
 	"strings"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
@@ -290,13 +290,9 @@ func ScanLocalDir(root, shortcutID string) ([]MediaItem, error) {
 	return items, nil
 }
 
-// localRoot is the folder a local or NFS server browses: a Windows path, or
-// for NFS the UNC path Windows' NFS client serves (\\host\export).
+// localRoot is the folder a local server browses.
 func localRoot(srv store.MountServer) string {
 	e := EndpointOf(srv)
-	if srv.Protocol == "NFS" {
-		return `\\` + e.Host + strings.ReplaceAll(strings.TrimRight(e.Path, "/"), "/", `\`)
-	}
 	if e.Path != "" {
 		return e.Path
 	}
@@ -308,9 +304,6 @@ func listLocalLike(srv store.MountServer, p string) ([]Entry, error) {
 	dir := filepath.Join(root, filepath.FromSlash(strings.Trim(p, "/")))
 	items, err := os.ReadDir(dir)
 	if err != nil {
-		if srv.Protocol == "NFS" && (os.IsNotExist(err) || strings.Contains(err.Error(), "network")) {
-			return nil, &UserError{Message: i18n.T("vfs.err.nfsAccess"), Detail: err.Error()}
-		}
 		return nil, Humanize(err, 0)
 	}
 	// If this folder itself is a Blu-ray disc root, show it as one disc item.

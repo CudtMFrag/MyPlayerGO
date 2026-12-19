@@ -62,6 +62,9 @@ func Humanize(err error, port int) *UserError {
 	if errors.As(err, &ue) {
 		return ue
 	}
+	if ue := humanizeRemote(err); ue != nil {
+		return ue
+	}
 
 	var re *smb2.ResponseError
 	if errors.As(err, &re) {
