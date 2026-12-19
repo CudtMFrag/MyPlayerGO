@@ -154,8 +154,6 @@ func plexHome(srv store.MountServer, gw string) (MSHome, error) {
 	for _, d := range secs {
 		home.Views = append(home.Views, plexSection(srv, gw, d))
 	}
-	home.User = plexUser(srv)
-
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	run := func(fn func()) {
@@ -165,6 +163,13 @@ func plexHome(srv store.MountServer, gw string) (MSHome, error) {
 			fn()
 		}()
 	}
+	// The account's name and picture come from plex.tv, alongside the rows.
+	run(func() {
+		u := plexUser(srv)
+		mu.Lock()
+		home.User = u
+		mu.Unlock()
+	})
 	run(func() {
 		var resume, next []MSItem
 		for _, m := range plexOnDeck(srv) {
@@ -287,11 +292,12 @@ func plexUser(srv store.MountServer) MSUser {
 		if strings.HasPrefix(r.Thumb, "https://") {
 			u.AvatarURL = r.Thumb
 		}
-		plexUsers.Store(srv.Password, u)
 	}
 	if u.Name == "" {
 		u.Name = "Plex"
 	}
+	// Kept either way: an unreachable plex.tv isn't asked on every visit.
+	plexUsers.Store(srv.Password, u)
 	return u
 }
 
