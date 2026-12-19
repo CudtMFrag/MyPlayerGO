@@ -21,6 +21,9 @@ import (
 type UserError struct {
 	Message string
 	Detail  string
+	// missing: it words a "no such file or folder" error (IsNotFound
+	// still recognises it after the rewording).
+	missing bool
 }
 
 func (e *UserError) Error() string {
@@ -55,6 +58,14 @@ const (
 // Humanize turns a network or protocol error into a sentence a user can act
 // on. port is the port that was tried, for the "port closed" case.
 func Humanize(err error, port int) *UserError {
+	ue := humanize(err, port)
+	if ue != nil && !ue.missing && IsNotFound(err) {
+		ue.missing = true
+	}
+	return ue
+}
+
+func humanize(err error, port int) *UserError {
 	if err == nil {
 		return nil
 	}

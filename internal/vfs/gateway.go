@@ -29,8 +29,11 @@ type Gateway struct {
 // which package service makes).
 func (g *Gateway) HandleFunc(pattern string, h http.HandlerFunc) { g.mux.HandleFunc(pattern, h) }
 
-func StartGateway(st *store.Manager) (*Gateway, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+func StartGateway(st *store.Manager) (*Gateway, error) { return startGateway(st, "127.0.0.1:0") }
+
+// startGateway listens on addr (tests reach it from a container).
+func startGateway(st *store.Manager, addr string) (*Gateway, error) {
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
@@ -47,6 +50,7 @@ func StartGateway(st *store.Manager) (*Gateway, error) {
 	mux.HandleFunc("/stream/iso/", g.handleISO)
 	mux.HandleFunc("/stream/m2ts", g.handleLocalClip)
 	mux.HandleFunc("/proxy/image/", g.handleImageProxy)
+	mux.HandleFunc("/bdfs/", g.handleBDFS)
 	g.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		_ = g.srv.Serve(ln)
@@ -80,7 +84,11 @@ func (g *Gateway) handleSMB(w http.ResponseWriter, r *http.Request) {
 	}
 	h, err := AcquireSMBHandle(srv, relPath)
 	if err != nil {
-		http.Error(w, Humanize(err, 0).Error(), http.StatusBadGateway)
+		code := http.StatusBadGateway
+		if IsNotFound(err) {
+			code = http.StatusNotFound
+		}
+		http.Error(w, Humanize(err, 0).Error(), code)
 		return
 	}
 	defer h.Release()

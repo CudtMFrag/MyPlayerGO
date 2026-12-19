@@ -264,6 +264,10 @@ func IsNotFound(err error) bool {
 	if errors.Is(err, os.ErrNotExist) {
 		return true
 	}
+	var ue *UserError
+	if errors.As(err, &ue) && ue.missing {
+		return true
+	}
 	var re *smb2.ResponseError
 	if errors.As(err, &re) {
 		return re.Code == statusObjectNameNotFound || re.Code == statusObjectPathNotFound
