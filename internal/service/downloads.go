@@ -539,7 +539,11 @@ func (d *downloads) run(ctx context.Context, id string, r *dlRun) {
 			e.Total = e.Bytes
 		}
 	case errors.Is(cause, errDlPaused):
-		e.State = "paused"
+		// Resumed again before this run wound down: it stays queued and
+		// the pump below starts it afresh.
+		if e.State != "queued" {
+			e.State = "paused"
+		}
 	case errors.Is(cause, errDlPlayback), errors.Is(cause, errDlRequeue), errors.Is(cause, errDlShutdown):
 		e.State = "queued"
 	case errors.Is(cause, errDlCancelled):
@@ -710,6 +714,7 @@ func (d *downloads) attempt(ctx context.Context, id string, r *dlRun) error {
 			if src.Optional && errors.As(err, &pe) {
 				// A subtitle that can't be fetched doesn't hold the film up.
 				_ = os.Remove(partial)
+				_ = os.Remove(partial + dlTagSuffix)
 				d.dropSource(id, i)
 				continue
 			}
@@ -722,6 +727,7 @@ func (d *downloads) attempt(ctx context.Context, id string, r *dlRun) error {
 		if err := os.Rename(partial, final); err != nil {
 			return permanent(dlUserErr("dl.err.write", err.Error()))
 		}
+		_ = os.Remove(partial + dlTagSuffix)
 		doneBytes += size
 		d.mu.Lock()
 		if ent := d.find(id); ent != nil && i < len(ent.Sources) {
@@ -897,6 +903,36 @@ func partialSize(p string) int64 {
 	return 0
 }
 
+// A partial file's sidecar records which version of the remote file it
+// holds (SMB: size and time; HTTP: the ETag or Last-Modified), so a resume
+// after the file was replaced starts over instead of mixing the two.
+const dlTagSuffix = ".tag"
+
+func readPartialTag(partial string) string {
+	b, err := os.ReadFile(partial + dlTagSuffix)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func writePartialTag(partial, tag string) {
+	if tag == "" {
+		_ = os.Remove(partial + dlTagSuffix)
+		return
+	}
+	_ = os.WriteFile(partial+dlTagSuffix, []byte(tag), 0o644)
+}
+
+// httpTag is a response's validator for If-Range: a strong ETag, else
+// Last-Modified.
+func httpTag(h http.Header) string {
+	if et := h.Get("ETag"); et != "" && !strings.HasPrefix(et, "W/") {
+		return et
+	}
+	return h.Get("Last-Modified")
+}
+
 func openPartial(p string, appendTo bool) (*os.File, error) {
 	flags := os.O_CREATE | os.O_WRONLY
 	if appendTo {
@@ -936,7 +972,10 @@ func (d *downloads) fetchSMB(ctx context.Context, srv store.MountServer, src dlF
 	defer h.Release()
 	size := h.Size()
 	off := partialSize(partial)
-	if off > size {
+	tag := fmt.Sprintf("smb:%d:%d", size, h.ModTime().UnixNano())
+	// A partial of another version of the file starts over (one left by a
+	// version without the sidecar is trusted).
+	if old := readPartialTag(partial); off > size || old != "" && old != tag {
 		off = 0
 	}
 	f, err := openPartial(partial, off > 0)
@@ -944,6 +983,7 @@ func (d *downloads) fetchSMB(ctx context.Context, srv store.MountServer, src dlF
 		return 0, err
 	}
 	defer f.Close()
+	writePartialTag(partial, tag)
 	if err := progress(off, size); err != nil {
 		return off, err
 	}
@@ -1007,6 +1047,10 @@ func (d *downloads) fetchHTTP(ctx context.Context, hc *http.Client, target strin
 	auth(req)
 	if off > 0 {
 		req.Header.Set("Range", "bytes="+strconv.FormatInt(off, 10)+"-")
+		// Only the rest of the same version: a changed file comes whole (200).
+		if tag := readPartialTag(partial); tag != "" {
+			req.Header.Set("If-Range", tag)
+		}
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
@@ -1072,6 +1116,9 @@ func (d *downloads) fetchHTTP(ctx context.Context, hc *http.Client, target strin
 		return off, err
 	}
 	defer f.Close()
+	if t := httpTag(resp.Header); t != "" || !appendTo {
+		writePartialTag(partial, t)
+	}
 	if err := progress(off, total); err != nil {
 		return off, err
 	}
@@ -1701,23 +1748,34 @@ func (d *downloads) remove(id string) error {
 // deleteEntryFiles deletes a download's files and partial files, then the
 // folders they leave empty, up to (not including) the download folder.
 func deleteEntryFiles(e dlEntry) error {
-	var paths []string
+	// A file not fetched yet has only its partial file to delete: whatever
+	// sits at its final name (a subtitle the user already had) isn't ours.
+	type owned struct {
+		path string
+		done bool
+	}
+	var paths []owned
 	if e.Listed {
 		for _, s := range e.Sources {
 			if s.Rel != "" {
-				paths = append(paths, filepath.Join(e.Root, filepath.FromSlash(s.Rel)))
+				paths = append(paths, owned{filepath.Join(e.Root, filepath.FromSlash(s.Rel)), s.Done})
 			}
 		}
 	} else if !e.Folder {
-		paths = append(paths, e.LocalPath)
+		paths = append(paths, owned{e.LocalPath, e.State == "done"})
 	}
-	if !e.Folder && e.LocalPath != "" && (len(paths) == 0 || paths[0] != e.LocalPath) {
-		paths = append(paths, e.LocalPath)
+	if !e.Folder && e.LocalPath != "" && (len(paths) == 0 || paths[0].path != e.LocalPath) {
+		paths = append(paths, owned{e.LocalPath, e.State == "done"})
 	}
 	var firstErr error
 	dirs := map[string]bool{}
-	for _, p := range paths {
-		for _, f := range []string{p, p + dlPartSuffix} {
+	for _, o := range paths {
+		p := o.path
+		files := []string{p + dlPartSuffix, p + dlPartSuffix + dlTagSuffix}
+		if o.done {
+			files = append(files, p)
+		}
+		for _, f := range files {
 			if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
 				firstErr = err
 			}
@@ -2046,7 +2104,16 @@ func (a *AppAPI) downloadsObserve(s mpv.LiveSnapshot) {
 		req := a.mpv.CurrentRequest()
 		id := ""
 		if req.LocalCopy {
-			_, id, _ = matchLocalCopy(d.doneItems(), req, fileExists)
+			items := d.doneItems()
+			_, id, _ = matchLocalCopy(items, req, fileExists)
+			// One file of a downloaded folder is not the whole download: an
+			// episode watched to the end must not delete the season with it.
+			// A Blu-ray folder is a single title and still counts.
+			for _, e := range items {
+				if e.ID == id && e.Folder && !e.Disc {
+					id = ""
+				}
+			}
 		}
 		return a.playsRemote(req), id
 	})

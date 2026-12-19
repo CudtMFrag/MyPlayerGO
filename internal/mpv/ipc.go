@@ -16,11 +16,16 @@ import (
 //
 //   - cmdConn: strictly request -> response, events disabled;
 //   - eventConn: registers its observers once, then only reads events.
+//
+// A command takes its turn (turn) only within its timeout, so calls don't
+// pile up behind one mpv never answers; closing takes the handle under fmu
+// alone and never waits for the read that hangs.
 type cmdConn struct {
-	mu  sync.Mutex
-	f   *os.File
-	r   *bufio.Reader
-	seq atomic.Int64
+	turn chan struct{}
+	fmu  sync.Mutex
+	f    *os.File
+	r    *bufio.Reader
+	seq  atomic.Int64
 }
 
 type ipcLine struct {
@@ -52,9 +57,15 @@ func dialPipe(path string, timeout time.Duration) (*os.File, error) {
 }
 
 func newCmdConn(f *os.File) *cmdConn {
-	c := &cmdConn{f: f, r: bufio.NewReaderSize(f, 256*1024)}
+	c := &cmdConn{turn: make(chan struct{}, 1), f: f, r: bufio.NewReaderSize(f, 256*1024)}
 	_, _ = c.call(time.Second, "disable_event", "all")
 	return c
+}
+
+func (c *cmdConn) file() *os.File {
+	c.fmu.Lock()
+	defer c.fmu.Unlock()
+	return c.f
 }
 
 // call sends one command and waits for its reply.
@@ -66,11 +77,18 @@ func (c *cmdConn) call(timeout time.Duration, args ...any) (json.RawMessage, err
 		data json.RawMessage
 		err  error
 	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case c.turn <- struct{}{}:
+	case <-timer.C:
+		return nil, errors.New("mpv IPC timeout")
+	}
 	done := make(chan result, 1)
 	go func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if c.f == nil {
+		defer func() { <-c.turn }()
+		f := c.file()
+		if f == nil {
 			done <- result{err: errNotConnected}
 			return
 		}
@@ -87,7 +105,7 @@ func (c *cmdConn) call(timeout time.Duration, args ...any) (json.RawMessage, err
 			done <- result{err: err}
 			return
 		}
-		if _, err := c.f.Write(append(payload, '\n')); err != nil {
+		if _, err := f.Write(append(payload, '\n')); err != nil {
 			done <- result{err: err}
 			return
 		}
@@ -116,21 +134,24 @@ func (c *cmdConn) call(timeout time.Duration, args ...any) (json.RawMessage, err
 	select {
 	case r := <-done:
 		return r.data, r.err
-	case <-time.After(timeout):
+	case <-timer.C:
 		return nil, errors.New("mpv IPC timeout")
 	}
 }
 
+// close drops the connection. A synchronous pipe handle closes only once a
+// read in flight returns (mpv answers or goes away), so that wait happens
+// off the caller: stopping must reach its kill of a hung mpv.
 func (c *cmdConn) close() {
 	if c == nil {
 		return
 	}
-	c.mu.Lock()
+	c.fmu.Lock()
 	f := c.f
 	c.f = nil
-	c.mu.Unlock()
+	c.fmu.Unlock()
 	if f != nil {
-		_ = f.Close()
+		go func() { _ = f.Close() }()
 	}
 }
 

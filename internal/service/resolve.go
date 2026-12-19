@@ -8,6 +8,7 @@ import (
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
 )
 
@@ -53,6 +54,29 @@ func (a *AppAPI) resolvePlayable(req mpv.PlayRequest) (mpv.PlayRequest, error) {
 		if u, err := url.Parse(p); err == nil && (u.Scheme == "http" || u.Scheme == "https") && strings.EqualFold(u.Hostname(), vfs.EndpointOf(srv).Host) {
 			req.Path = fmt.Sprintf("%s/stream/webdav/%s?target=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(p))
 		}
+	case "Jellyfin", "Emby":
+		// A stream address is signed with the current session: the history
+		// keeps it without its token, and an old token may have expired.
+		if !store.IsMediaStream(p) {
+			return req, nil
+		}
+		bare := store.StripMediaToken(p)
+		u, err := url.Parse(bare)
+		if err != nil || !strings.EqualFold(u.Hostname(), vfs.EndpointOf(srv).Host) {
+			return req, nil
+		}
+		tok, _, err := vfs.MediaServerToken(srv)
+		if err != nil {
+			if strings.Contains(p, "api_key=") {
+				return req, nil // try the address as it was
+			}
+			return req, err
+		}
+		q := u.Query()
+		q.Set("api_key", tok)
+		u.RawQuery = q.Encode()
+		req.Path = u.String()
+		req.DisplayPath = bare
 	}
 	return req, nil
 }

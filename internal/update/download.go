@@ -61,7 +61,24 @@ func Download(ctx context.Context, hc *http.Client, url, dst string, size int64,
 	return os.Rename(part, dst)
 }
 
+// idleTimeout ends a download that receives nothing for this long (from the
+// request on): the caller's retry then resumes it. Replaced in tests.
+var idleTimeout = 60 * time.Second
+
 func fetch(ctx context.Context, hc *http.Client, url, part string, offset, size int64, onProgress func(Progress)) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	errIdle := fmt.Errorf("no data for %s", idleTimeout)
+	idle := time.AfterFunc(idleTimeout, func() { cancel(errIdle) })
+	defer idle.Stop()
+	err := fetchBody(ctx, hc, url, part, offset, size, onProgress, func() { idle.Reset(idleTimeout) })
+	if err != nil && context.Cause(ctx) == errIdle {
+		return errIdle
+	}
+	return err
+}
+
+func fetchBody(ctx context.Context, hc *http.Client, url, part string, offset, size int64, onProgress func(Progress), alive func()) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -127,6 +144,7 @@ func fetch(ctx context.Context, hc *http.Client, url, part string, offset, size 
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
+			alive()
 			if _, werr := f.Write(buf[:n]); werr != nil {
 				return werr
 			}

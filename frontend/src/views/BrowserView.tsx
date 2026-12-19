@@ -76,7 +76,8 @@ function cacheListing(key: string, l: DirListing) {
 
 /** What a listing shows, to tell a fresh one that changes nothing from one that does. */
 function listingSig(l: DirListing): string {
-  return l.entries.map((e) => `${e.path}|${e.size}|${e.modTime}|${e.posterUrl ?? ''}|${e.media?.title ?? ''}|${e.childCount ?? ''}`).join('\n');
+  const head = `${l.title}\n${l.crumbs.map((c) => `${c.name}|${c.path}`).join('/')}`;
+  return `${head}\n${l.entries.map((e) => `${e.name}|${e.kind}|${e.path}|${e.size}|${e.modTime}|${e.posterUrl ?? ''}|${e.year ?? ''}|${e.childCount ?? ''}|${e.media ? JSON.stringify(e.media) : ''}`).join('\n')}`;
 }
 
 // How many folders and videos each folder had last time, so its skeleton

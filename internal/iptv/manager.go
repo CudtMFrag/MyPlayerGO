@@ -462,12 +462,27 @@ func (m *Manager) Refresh(ctx context.Context, id string, guide bool) error {
 		m.changed()
 	}()
 
-	pl, err := m.fetchPlaylist(ctx, s)
-	m.mu.Lock()
-	cur, ok := m.sourceLocked(id)
-	if !ok {
+	var pl Playlist
+	var err error
+	var cur Source
+	for {
+		pl, err = m.fetchPlaylist(ctx, s)
+		m.mu.Lock()
+		cur, ok = m.sourceLocked(id)
+		if !ok {
+			m.mu.Unlock()
+			return nil // removed meanwhile
+		}
+		if cur.URL == s.URL && cur.UserAgent == s.UserAgent {
+			break
+		}
+		// Edited while this ran (its refresh found this one busy): what was
+		// fetched is the old address's, so fetch the new one instead.
+		s = cur
 		m.mu.Unlock()
-		return nil // removed meanwhile
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 	}
 	if err != nil {
 		cur.LastError = err.Error()

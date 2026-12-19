@@ -219,15 +219,22 @@ func (u *updater) prefsChanged() {
 // downloaded installer; it deletes what is no longer needed.
 func (u *updater) restore() {
 	cur := buildinfo.Version
+	failedVer := ""
 	if r, ok := update.ReadResult(u.dir); ok {
 		if r.Code != 0 && update.Newer(r.Version, cur) {
 			u.st.Phase, u.st.Version, u.st.Error = "failed", r.Version, i18n.T("svc.update.installFailed")
+			failedVer = r.Version
 		}
 		_ = os.Remove(filepath.Join(u.dir, update.ResultFile))
 	}
 	var rf readyFile
 	if raw, err := os.ReadFile(filepath.Join(u.dir, "ready.json")); err == nil && json.Unmarshal(raw, &rf) == nil {
-		if fi, err := os.Stat(rf.File); err == nil && fi.Size() == rf.Size && update.Newer(rf.Version, cur) && u.canInstall {
+		if failedVer != "" && strings.EqualFold(rf.Version, failedVer) {
+			// The installer that just failed is not tried again on every
+			// quit: the failure stays shown and a check fetches it afresh.
+			_ = os.Remove(rf.File)
+			_ = os.Remove(filepath.Join(u.dir, "ready.json"))
+		} else if fi, err := os.Stat(rf.File); err == nil && fi.Size() == rf.Size && update.Newer(rf.Version, cur) && u.canInstall {
 			u.ready = &rf
 			u.st.Phase, u.st.Version, u.st.Notes, u.st.PageURL = "ready", rf.Version, rf.Notes, rf.PageURL
 			u.st.Installable, u.st.Error = true, ""

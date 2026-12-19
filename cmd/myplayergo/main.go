@@ -67,7 +67,15 @@ func main() {
 	// file opened from Explorer, or nothing) to the running one, which
 	// plays it or shows its window (OnSecondInstance below), and exits.
 	// Extra players (multiple players allowed) are that app's own processes.
-	if !slices.Contains(os.Args[1:], service.InstanceFlag) && !mygo.App.RequestSingleInstanceLock() {
+	// An extra player (multiple players allowed): a player only, reading the
+	// active account without ever writing it (the main process moves data
+	// into accounts on its first launch). Only a complete request skips the
+	// lock; a malformed one would otherwise run a second, writing main app.
+	instanceReq, instanceMode := service.ParseInstanceArgs(os.Args[1:])
+	if !instanceMode && slices.Contains(os.Args[1:], service.InstanceFlag) {
+		return
+	}
+	if !instanceMode && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
 
@@ -76,14 +84,10 @@ func main() {
 	portableRoot := store.ResolvePortableRoot()
 	layout := store.ResolveLayout(portableRoot)
 	var moveErr error
-	if !slices.Contains(os.Args[1:], service.InstanceFlag) {
+	if !instanceMode {
 		layout, moveErr = store.ApplyPending(layout)
 	}
 	service.SetLayout(layout, moveErr)
-	// An extra player (multiple players allowed): a player only, reading the
-	// active account without ever writing it (the main process moves data
-	// into accounts on its first launch).
-	instanceReq, instanceMode := service.ParseInstanceArgs(os.Args[1:])
 	st := store.OpenManager(portableRoot, layout.DataDir, instanceMode)
 	if st.MigrateErr != nil {
 		log.Printf("moving the data into accounts failed (still using state.json): %v", st.MigrateErr)

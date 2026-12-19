@@ -348,7 +348,8 @@ func applyHistory(c *syncCtx, ch syncChanges) map[string]bool {
 				continue
 			}
 			e := store.HistoryEntry{
-				MediaID: r.MediaID, Title: r.Title, Path: r.Path, ServerID: id, Container: r.Container, HdrFormat: r.HdrFormat,
+				// Entries synced by earlier versions may carry a media server's token.
+				MediaID: r.MediaID, Title: r.Title, Path: store.StripMediaToken(r.Path), ServerID: id, Container: r.Container, HdrFormat: r.HdrFormat,
 				DurationSec: r.DurationSec, PositionSec: r.PositionSec, PlayedAt: r.PlayedAt, IsRealFile: r.IsRealFile, RemoteID: r.RemoteID,
 			}
 			if i, ok := at[k]; ok {

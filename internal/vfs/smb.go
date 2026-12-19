@@ -93,6 +93,14 @@ func getSMB(srv store.MountServer) (*smbConn, error) {
 	c = &smbConn{key: key, tcp: tcp, sess: sess, shares: map[string]*smb2.Share{}, lastUsed: time.Now()}
 	smbPool.Lock()
 	if old := smbPool.m[key]; old != nil {
+		if !old.broken {
+			// Another caller connected meanwhile and may be using it: keep
+			// that session and drop this one.
+			old.lastUsed = time.Now()
+			smbPool.Unlock()
+			go c.close()
+			return old, nil
+		}
 		go old.close()
 	}
 	smbPool.m[key] = c

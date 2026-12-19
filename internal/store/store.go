@@ -1054,6 +1054,7 @@ func normalizeState(st *State) {
 	if st.History == nil {
 		st.History = []HistoryEntry{}
 	}
+	st.History = stripHistoryTokens(st.History)
 	if st.Pins == nil {
 		st.Pins = []SidebarPin{}
 	}
@@ -1110,6 +1111,7 @@ func (m *Manager) Reload() {
 }
 
 func (m *Manager) UpsertHistory(entry HistoryEntry) []HistoryEntry {
+	entry.Path = StripMediaToken(entry.Path)
 	if m.ReadOnly && m.OnHistory != nil {
 		m.OnHistory(entry)
 	}
@@ -1118,7 +1120,7 @@ func (m *Manager) UpsertHistory(entry HistoryEntry) []HistoryEntry {
 	out := make([]HistoryEntry, 0, len(m.state.History)+1)
 	out = append(out, entry)
 	for _, h := range m.state.History {
-		if h.Path == entry.Path {
+		if StripMediaToken(h.Path) == entry.Path {
 			continue
 		}
 		out = append(out, h)

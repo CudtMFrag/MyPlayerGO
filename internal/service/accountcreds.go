@@ -424,6 +424,10 @@ func (a *AppAPI) AccountPasswordSet(current, next string) (SyncResult, error) {
 	}
 	s := a.acct()
 	s.mu.Lock()
+	if cur, err := a.activeCloud(); err != nil || cur.ID != prof.ID {
+		s.mu.Unlock() // switched to another account meanwhile
+		return SyncResult{}, errors.New(i18n.T("svc.err.accountNotFound"))
+	}
 	remote, err := remoteAccountHeader(prof)
 	if err != nil {
 		s.mu.Unlock()
@@ -488,6 +492,10 @@ func (a *AppAPI) AccountPasswordEnter(pass string) (SyncResult, error) {
 	}
 	s := a.acct()
 	s.mu.Lock()
+	if cur, err := a.activeCloud(); err != nil || cur.ID != prof.ID {
+		s.mu.Unlock() // switched to another account meanwhile
+		return SyncResult{}, errors.New(i18n.T("svc.err.accountNotFound"))
+	}
 	remote, err := remoteAccountHeader(prof)
 	if err != nil {
 		s.mu.Unlock()

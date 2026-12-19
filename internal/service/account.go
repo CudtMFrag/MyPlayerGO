@@ -213,6 +213,18 @@ func (a *AppAPI) AccountSyncNow() (SyncResult, error) {
 func (a *AppAPI) syncAccount(prof store.LocalProfile) (SyncResult, error) {
 	s := a.acct()
 	s.mu.Lock()
+	// The account may have been switched while this waited for the lock:
+	// the sync reads the active account's data, so it must still be prof's.
+	cur, ok := a.activeProfile()
+	if !ok || cur.ID != prof.ID {
+		s.mu.Unlock()
+		return SyncResult{}, errors.New(i18n.T("svc.err.accountNotFound"))
+	}
+	if !cur.SyncEnabled || cur.SyncHost == "" {
+		s.mu.Unlock()
+		return SyncResult{}, errors.New(i18n.T("svc.err.syncNotConfigured"))
+	}
+	prof = cur
 	res, id, prec, err := a.syncAccountLocked(s, prof)
 	s.mu.Unlock()
 	stamp := time.Now().Format("2006-01-02 15:04")

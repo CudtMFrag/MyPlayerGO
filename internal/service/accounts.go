@@ -156,7 +156,9 @@ func (a *AppAPI) AccountSwitch(id string) (BackendStatePayload, error) {
 		return a.GetState(), errors.New(i18n.T("svc.err.accountNotFound"))
 	}
 	a.stopAllPlayback()
-	// The account being left syncs once more (bounded, as on quitting).
+	// The account being left syncs once more. The wait below only stops
+	// waiting for its result; the switch still takes the sync lock after
+	// it, so a slow sync finishes on the old account's data first.
 	if p, ok := a.autoSyncProfile(); ok {
 		done := make(chan struct{})
 		go func() {
