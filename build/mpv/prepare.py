@@ -13,6 +13,7 @@ import shutil
 import sys
 
 LIBBLURAY_TAG = "1.5.1"
+OPENSSL_TAG = "openssl-3.6.5"
 
 here = pathlib.Path(__file__).resolve().parent
 root = pathlib.Path(sys.argv[1]).resolve()
@@ -24,7 +25,7 @@ for p in patches:
 
 mpv = packages / "mpv.cmake"
 s = mpv.read_text()
-if "MyPlayerGO patches" not in s:
+if "MyPlayerGO patches" not in s and not all(p.name in s for p in patches):
     cmds = "\n".join(
         "    PATCH_COMMAND ${EXEC} git am --3way ${CMAKE_CURRENT_SOURCE_DIR}/" + p.name if i == 0
         else "        COMMAND ${EXEC} git am --3way ${CMAKE_CURRENT_SOURCE_DIR}/" + p.name
@@ -35,13 +36,32 @@ if "MyPlayerGO patches" not in s:
     s = s.replace(marker, '    UPDATE_COMMAND ""\n    # MyPlayerGO patches\n' + cmds + "\n    CONFIGURE_COMMAND", 1)
     mpv.write_text(s)
 
-lb = packages / "libbluray.cmake"
-s = lb.read_text()
-if "GIT_TAG" not in s:
-    repo = "    GIT_REPOSITORY https://code.videolan.org/videolan/libbluray.git\n"
+def pin(name, repo_url, tag):
+    f = packages / (name + ".cmake")
+    s = f.read_text()
+    if "GIT_TAG" in s:
+        return
+    repo = "    GIT_REPOSITORY " + repo_url + "\n"
     if repo not in s:
-        sys.exit("libbluray.cmake changed: GIT_REPOSITORY not found")
-    s = s.replace(repo, repo + "    GIT_TAG " + LIBBLURAY_TAG + "\n", 1)
-    lb.write_text(s)
+        sys.exit(name + ".cmake changed: GIT_REPOSITORY not found")
+    f.write_text(s.replace(repo, repo + "    GIT_TAG " + tag + "\n", 1))
 
-print("prepared:", ", ".join(p.name for p in patches), "| libbluray", LIBBLURAY_TAG)
+
+pin("libbluray", "https://code.videolan.org/videolan/libbluray.git", LIBBLURAY_TAG)
+# OpenSSL's development branch breaks ngtcp2's QUIC check (curl's HTTP/3):
+# a release.
+pin("openssl", "https://github.com/openssl/openssl.git", OPENSSL_TAG)
+
+# curl without HTTP/3: ngtcp2's QUIC check can't link a static OpenSSL that
+# has Brotli in it with GNU ld (library order), and mpv only needs HTTP/1.1
+# and HTTP/2.
+curl = packages / "curl.cmake"
+s = curl.read_text()
+if "-DUSE_NGTCP2=OFF" not in s:
+    for dep in ("        ngtcp2\n", "        nghttp3\n"):
+        s = s.replace(dep, "", 1)
+    for opt in ("NGHTTP3", "NGTCP2", "PROXY_HTTP3"):
+        s = s.replace("-DUSE_" + opt + "=ON", "-DUSE_" + opt + "=OFF")
+    curl.write_text(s)
+
+print("prepared:", ", ".join(p.name for p in patches), "| libbluray", LIBBLURAY_TAG, "| openssl", OPENSSL_TAG)
