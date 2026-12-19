@@ -9,9 +9,10 @@ param(
     [switch]$SkipFrontend,
     [switch]$SkipTests
 )
-# Builds dist\MyPlayerGO-Setup-<version>.exe and its .sha256: the installer
-# is also the update payload (the app downloads it from the GitHub release,
-# checks the SHA-256 and runs it silently). See scripts\README.md.
+# Builds dist\MyPlayerGO-Setup-<version>.exe: the installer is also the
+# update payload (the app downloads it from the GitHub release, checks it
+# against the SHA-256 GitHub records for the asset, and runs it silently).
+# See scripts\README.md.
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $Root
@@ -100,8 +101,7 @@ $Out = Join-Path $Root 'dist'
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
 $Setup = Join-Path $Out "MyPlayerGO-Setup-$Version.exe"
 $Hash = (Get-FileHash -LiteralPath $Setup -Algorithm SHA256).Hash.ToLowerInvariant()
-$Name = Split-Path -Leaf $Setup
-Set-Content -Encoding ascii -NoNewline -Path "$Setup.sha256" -Value "$Hash  $Name`n"
+Remove-Item -LiteralPath "$Setup.sha256" -ErrorAction SilentlyContinue
 $Size = [math]::Round((Get-Item $Setup).Length / 1MB, 1)
 Write-Host "Installer: $Setup ($Size MB)"
 Write-Host "SHA-256:   $Hash"

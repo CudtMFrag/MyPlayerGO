@@ -260,6 +260,19 @@ html[data-material="system"] .surface-canvas {
 .btn[data-size="sm"] { height: 28px; padding: 0 11px; font-size: var(--text-xs); gap: 5px; }
 .btn[data-size="lg"] { height: 40px; padding: 0 19px; }
 
+/* 关于 › 检查更新: the button keeps its place and changes (its width eases to
+   the new content, which fades in); a download's progress is a hairline
+   along the row's bottom edge, so the row never changes height. */
+.upd-morph { overflow: hidden; justify-content: center; transition: width 280ms var(--ease-out), background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-spring); }
+.upd-morph[data-busy] { cursor: default; }
+.upd-morph[data-busy]:active { transform: none; }
+.upd-morph-in { display: inline-flex; flex-shrink: 0; align-items: center; gap: 5px; animation: tip-swap 240ms var(--ease-out) backwards; }
+.upd-status { animation: fade-in 240ms var(--ease-out) backwards; }
+.upd-notes { animation: fade-in 240ms var(--ease-out) backwards; }
+.upd-bar { position: absolute; right: 16px; bottom: 0; left: 60px; height: 2px; overflow: hidden; border-radius: 9999px; background: var(--line); opacity: 0; transition: opacity 320ms var(--ease-out); pointer-events: none; }
+.upd-bar[data-on] { opacity: 1; }
+.upd-bar > span { position: absolute; inset: 0; background: var(--accent); transform-origin: left center; transition: transform 400ms var(--ease-out); }
+
 /* ---------- Fields ---------- */
 .field {
   display: flex;

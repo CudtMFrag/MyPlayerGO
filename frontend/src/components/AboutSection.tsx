@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppStore';
 import { errorMessage, isMyGoDesktop, onDesktopEvent } from '../lib/bridge';
 import { formatBytes } from '../lib/servers';
 import { appApi, mpvVersionLabel, noteBlocks, previewAppInfo, REPO_URL, useUpdateState, vLabel, type AppInfo, type DataDirProgress, type UpdateState } from '../lib/appUpdate';
 import { Button, SettingGroup, SettingRow, Switch } from './ui/Primitives';
-import { Icon, type IconName } from './icons/Icon';
+import { Glyph, Icon, type IconName } from './icons/Icon';
 import { Sheet } from './ui/Overlay';
 import { Select } from './ui/Select';
 import { BrandMark } from './Sidebar';
@@ -12,8 +12,8 @@ import { openOnboarding } from './Onboarding';
 import { useLocale, useT } from '../i18n';
 
 /** A settings row whose description can hold more than text (a path, a progress bar). */
-const Row: React.FC<{ icon: IconName; label: string; desc?: React.ReactNode; searchDesc?: string; control?: React.ReactNode; last?: boolean }> = ({ icon, label, desc, searchDesc, control, last }) => (
-  <div className={`flex min-h-[56px] items-center justify-between gap-4 px-4 py-3 ${last ? '' : 'hairline-b'}`} data-setting={label} data-setting-desc={searchDesc || undefined} data-setting-icon={icon}>
+const Row: React.FC<{ icon: IconName; label: string; desc?: React.ReactNode; searchDesc?: string; control?: React.ReactNode; last?: boolean; extra?: React.ReactNode }> = ({ icon, label, desc, searchDesc, control, last, extra }) => (
+  <div className={`relative flex min-h-[56px] items-center justify-between gap-4 px-4 py-3 ${last ? '' : 'hairline-b'}`} data-setting={label} data-setting-desc={searchDesc || undefined} data-setting-icon={icon}>
     <div className="flex min-w-0 flex-1 items-center gap-3">
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: 'var(--ctl-base)', color: 'var(--ink-2)' }}>
         <Icon name={icon} size={16} still />
@@ -26,6 +26,7 @@ const Row: React.FC<{ icon: IconName; label: string; desc?: React.ReactNode; sea
       </div>
     </div>
     {control && <div className="flex shrink-0 items-center gap-2">{control}</div>}
+    {extra}
   </div>
 );
 
@@ -37,7 +38,36 @@ const Bar: React.FC<{ value: number; running?: boolean }> = ({ value, running })
   </div>
 );
 
-/** What the update row says and offers in each phase. */
+/**
+ * One button that changes with the update's phase: its content swaps with a
+ * short fade and its width follows the new content, so 检查更新 turns into
+ * 已是最新 (or 下载并安装, a percentage…) in place rather than jumping.
+ */
+const MorphButton: React.FC<{ k: string; variant?: 'primary' | 'secondary'; busy?: boolean; onClick?: () => void; children: React.ReactNode }> = ({ k, variant = 'secondary', busy, onClick, children }) => {
+  const inner = useRef<HTMLSpanElement>(null);
+  const [w, setW] = useState<number>();
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el) return;
+    const measure = () => setW(el.offsetWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [k]);
+  return (
+    <Button size="sm" variant={variant} className="upd-morph" data-busy={busy || undefined} aria-busy={busy || undefined} style={w ? { width: w + 22 } : undefined} onClick={busy ? undefined : onClick}>
+      <span ref={inner} key={k} className="upd-morph-in">
+        {children}
+      </span>
+    </Button>
+  );
+};
+
+/** The update row: its label stays 检查更新; the line under it says where
+ * things are and the button on the right offers what comes next. The line
+ * is always there and a download's progress runs along the row's bottom
+ * edge, so the row keeps its height through every phase. */
 const UpdateRow: React.FC<{ st: UpdateState | null; info: AppInfo | null; onNotes: () => void; setSt: (s: UpdateState) => void }> = ({ st, info, onNotes, setSt }) => {
   const tr = useT();
   const { showToast } = useApp();
@@ -61,88 +91,116 @@ const UpdateRow: React.FC<{ st: UpdateState | null; info: AppInfo | null; onNote
       })
       .catch((e) => showToast(errorMessage(e)));
   };
-  const notesBtn = st?.notes ? (
-    <Button size="sm" variant="ghost" onClick={onNotes}>
-      {tr('settings.about.notes')}
-    </Button>
-  ) : null;
-  const checkBtn = (
-    <Button size="sm" loading={phase === 'checking'} disabled={phase === 'checking'} onClick={check}>
+  const current = info && /^\d/.test(info.version) ? tr('settings.about.currentVersion', { version: vLabel(info.version) }) : info ? tr('settings.about.devVersion') : '';
+  const frac = phase === 'downloading' && st && st.total > 0 ? st.bytes / st.total : 0;
+  let status = current;
+  let statusTone = 'var(--ink-3)';
+  let btn: React.ReactNode = (
+    <MorphButton k="check" onClick={check}>
       {tr('settings.about.checkUpdateLabel')}
-    </Button>
+    </MorphButton>
   );
-  let label = tr('settings.about.checkUpdateLabel');
-  let desc: React.ReactNode = null;
-  let control: React.ReactNode = checkBtn;
   switch (phase) {
     case 'checking':
-      label = tr('settings.about.checking');
+      btn = (
+        <MorphButton k="checking" busy>
+          <span className="spinner" style={{ width: 12, height: 12 }} />
+          {tr('settings.about.checkingShort')}
+        </MorphButton>
+      );
       break;
     case 'latest':
-      label = tr('settings.about.latest');
+      // Still a button: pressing it checks again.
+      btn = (
+        <MorphButton k="latest" onClick={check}>
+          <Glyph name="check" size={13} strokeWidth={2.2} />
+          {tr('settings.about.upToDate')}
+        </MorphButton>
+      );
       break;
     case 'unavailable':
-      label = tr('settings.about.unavailable');
+      status = tr('settings.about.unavailable');
+      btn = (
+        <MorphButton k="again" onClick={check}>
+          {tr('settings.about.checkAgain')}
+        </MorphButton>
+      );
       break;
     case 'available':
-      label = tr('settings.about.available', { version: v });
-      control = (
-        <>
-          {notesBtn}
-          {st?.installable ? (
-            <Button size="sm" variant="primary" onClick={run(appApi.updateInstall)}>
-              {tr('settings.about.downloadInstall')}
-            </Button>
-          ) : (
-            <Button size="sm" variant="primary" glyph="arrow-up-right" onClick={run(() => appApi.openExternal(st?.pageUrl || REPO_URL + '/releases/latest'))}>
-              {tr('settings.about.goDownload')}
-            </Button>
-          )}
-        </>
+      status = tr('settings.about.available', { version: v });
+      statusTone = 'var(--ink-2)';
+      btn = st?.installable ? (
+        <MorphButton k="install" variant="primary" onClick={run(appApi.updateInstall)}>
+          {tr('settings.about.downloadInstall')}
+        </MorphButton>
+      ) : (
+        <MorphButton k="get" variant="primary" onClick={run(() => appApi.openExternal(st?.pageUrl || REPO_URL + '/releases/latest'))}>
+          {tr('settings.about.goDownload')}
+          <Glyph name="arrow-up-right" size={12} strokeWidth={2} />
+        </MorphButton>
       );
       break;
-    case 'downloading': {
-      const frac = st && st.total > 0 ? st.bytes / st.total : 0;
+    case 'downloading':
       // All bytes in: the checksum (and Windows' scan of the new file) follows.
-      label = st && st.total > 0 && st.bytes >= st.total ? tr('settings.about.verifying', { version: v }) : tr('settings.about.downloading', { version: v });
-      desc = (
-        <>
-          <Bar value={frac} running />
-          <div className="t-xs t-num mt-1.5" style={{ color: 'var(--ink-3)' }}>
-            {tr('settings.about.progress', { done: formatBytes(st?.bytes || 0), total: formatBytes(st?.total || 0), speed: formatBytes(st?.speed || 0) })}
-            {st?.installAfter ? tr('settings.about.installAfter') : ''}
-          </div>
-        </>
-      );
-      control = (
-        <span className="t-sm t-num w-[44px] text-right" style={{ color: 'var(--ink-2)' }}>
-          {Math.floor(frac * 100)}%
-        </span>
+      status =
+        st && st.total > 0 && st.bytes >= st.total
+          ? tr('settings.about.verifying', { version: v })
+          : `${tr('settings.about.downloadingProgress', { version: v, done: formatBytes(st?.bytes || 0), total: formatBytes(st?.total || 0), speed: formatBytes(st?.speed || 0) })}${st?.installAfter ? tr('settings.about.installAfter') : ''}`;
+      btn = (
+        <MorphButton k="downloading" busy>
+          <span className="t-num">{Math.floor(frac * 100)}%</span>
+        </MorphButton>
       );
       break;
-    }
     case 'ready':
     case 'applying':
-      label = phase === 'ready' ? tr('settings.about.ready', { version: v }) : tr('settings.about.applying');
-      control = (
-        <>
-          {notesBtn}
-          <Button size="sm" variant="primary" loading={phase === 'applying'} disabled={phase === 'applying'} onClick={run(appApi.updateApply)}>
-            {tr('settings.about.restartUpdate')}
-          </Button>
-        </>
+      status = phase === 'ready' ? tr('settings.about.ready', { version: v }) : tr('settings.about.applying');
+      statusTone = 'var(--ink-2)';
+      btn = (
+        <MorphButton k="restart" variant="primary" busy={phase === 'applying'} onClick={run(appApi.updateApply)}>
+          {phase === 'applying' && <span className="spinner" style={{ width: 12, height: 12 }} />}
+          {tr('settings.about.restartUpdate')}
+        </MorphButton>
       );
       break;
     case 'failed':
-      label = st?.error || tr('settings.about.unavailable');
-      control = (
-        <Button size="sm" onClick={run(appApi.updateDownload)}>
+      status = st?.error || tr('settings.about.unavailable');
+      statusTone = 'var(--err)';
+      btn = (
+        <MorphButton k="retry" onClick={run(appApi.updateDownload)}>
           {tr('common.retry')}
-        </Button>
+        </MorphButton>
       );
       break;
   }
-  return <Row icon="download" label={label} searchDesc={info ? tr('settings.about.version', { version: vLabel(info.version) }) : undefined} desc={desc} control={control} />;
+  const showNotes = Boolean(st?.notes) && (phase === 'available' || phase === 'ready');
+  return (
+    <Row
+      icon="download"
+      label={tr('settings.about.checkUpdateLabel')}
+      searchDesc={info ? tr('settings.about.version', { version: vLabel(info.version) }) : undefined}
+      desc={
+        <div key={phase} className="upd-status t-xs t-num mt-0.5 truncate" style={{ color: statusTone }} title={status || undefined}>
+          {status || ' '}
+        </div>
+      }
+      control={
+        <>
+          {showNotes && (
+            <Button size="sm" variant="ghost" className="upd-notes" onClick={onNotes}>
+              {tr('settings.about.notes')}
+            </Button>
+          )}
+          {btn}
+        </>
+      }
+      extra={
+        <div className="upd-bar" data-on={phase === 'downloading' || undefined} aria-hidden>
+          <span style={{ transform: `scaleX(${Math.max(0, Math.min(1, frac))})` }} />
+        </div>
+      }
+    />
+  );
 };
 
 type MoveAsk = { path: string; folder: string };
@@ -366,7 +424,8 @@ export const AboutSection: React.FC = () => {
           </>
         }
       >
-        <div className="max-h-[50vh] overflow-y-auto pr-1" style={{ userSelect: 'text' }}>
+        {/* The notes scroll with the app's overlay scrollbar: seen only while scrolling. */}
+        <div className="scroll-area max-h-[50vh] pr-1" style={{ userSelect: 'text' }}>
           {notes.length === 0 ? (
             <div className="t-sm" style={{ color: 'var(--ink-3)' }}>
               {tr('settings.about.noNotes')}

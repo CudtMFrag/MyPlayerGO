@@ -34,10 +34,11 @@ go build -ldflags -H=windowsgui -o dist\MyPlayerGO-Portable\MyPlayerGO.exe ./cmd
 
 # 发布新版本
 
-MyPlayerGO 通过 GitHub Releases 分发和自动更新。每个版本只需上传两个文件：
+MyPlayerGO 通过 GitHub Releases 分发和自动更新。每个版本只上传一个文件：
 
 - `MyPlayerGO-Setup-<版本>.exe`：安装包，同时也是自动更新下载的文件
-- `MyPlayerGO-Setup-<版本>.exe.sha256`：校验值（GitHub 也会为附件生成 SHA-256，两者都会被读取）
+
+校验值不用另外上传：GitHub 会为每个附件生成 SHA-256（API 里的 `digest`），客户端读的就是它。附件没有 `digest` 时，客户端才会去找 `<安装包名>.sha256` 或 `SHA256SUMS.txt`。
 
 已安装的 MyPlayerGO 会自动检查 `https://api.github.com/repos/WhiteBr1ck/MyPlayerGO/releases/latest`（设置 › 关于 › 自动检查更新，默认打开）：按「检查频率」每天、每 3 天（默认）或每周一次。上次检查的时间记在 `%LOCALAPPDATA%\MyPlayerGO\updates\last-check.json`，重启后不会重新计时；从没检查过时在启动约 20 秒后检查，检查失败一小时后重试。关闭自动检查时也不会自动下载。自动检查发现新版本后会在后台下载（「自动下载更新」，支持断点续传），校验 SHA-256，然后显示「重启并更新」。「检查更新」按钮始终可用，但只提示：发现新版本时弹出版本号和更新内容，用户点「下载并安装」才下载，下载校验完成后直接重启安装。安装时应用退出，显示一个进度条，安装包静默安装到原目录（无需管理员权限），然后自动启动新版本。用户不点击的话，退出应用时也会静默安装，下次打开就是新版本。
 
@@ -57,10 +58,7 @@ Set-Content -NoNewline VERSION 0.2.0
 ./scripts/build-installer.ps1
 ```
 
-生成的文件：
-
-- `dist\MyPlayerGO-Setup-0.2.0.exe`
-- `dist\MyPlayerGO-Setup-0.2.0.exe.sha256`
+生成 `dist\MyPlayerGO-Setup-0.2.0.exe`，并打印它的 SHA-256（发布后可以和 GitHub 上显示的对照）。
 
 `secrets\tmdb.key` 存在时会内置 TMDB Key（不会打印，也不会进入 git）。
 
@@ -70,7 +68,7 @@ Set-Content -NoNewline VERSION 0.2.0
 
 ```powershell
 $v = (Get-Content -Raw VERSION).Trim()
-gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "v$v" --notes-file notes.md "dist/MyPlayerGO-Setup-$v.exe" "dist/MyPlayerGO-Setup-$v.exe.sha256"
+gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "v$v" --notes-file notes.md "dist/MyPlayerGO-Setup-$v.exe"
 ```
 
 - 标签必须是 `v` 加上 `VERSION` 里的版本号，附件名里的版本号必须与标签一致，否则客户端不会把它当作这个版本的安装包。
