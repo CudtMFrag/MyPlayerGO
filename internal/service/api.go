@@ -74,6 +74,7 @@ func NewAppAPI(st *store.Manager, fi *fonts.Indexer, gw *vfs.Gateway, mc *mpv.Co
 
 	i18n.SetLang(st.Snapshot().Settings.Language)
 	api.setupPlex()
+	api.migrateNFSPaths()
 	api.syncExtensions()
 	api.startFrameThumbs()
 	mc.OnState = api.onMpvState

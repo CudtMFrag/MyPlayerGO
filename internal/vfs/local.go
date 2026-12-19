@@ -119,6 +119,9 @@ var paletteThemes = []PosterTheme{
 	{Base: "#121819", Mid: "#233b3b", Accent: "#78a6a0", Highlight: "#e2eceb", Motif: "corridor"},
 }
 
+// MediaIDForPath is the ID BuildMediaItemFromPath gives a file at p.
+func MediaIDForPath(p string) string { return stableID("media", p) }
+
 func stableID(prefix, s string) string {
 	sum := sha1.Sum([]byte(s))
 	return prefix + "-" + hex.EncodeToString(sum[:6])
