@@ -37,13 +37,71 @@ type discMenuState struct {
 	playlist string  // its MPLS ("00800")
 	dur      float64 // its length in seconds
 	timer    *time.Timer
-	done     bool // handed over (once per launch)
+	timerPL  string // the playlist timer is armed for
+	done     bool   // handed over (once per launch)
 	// pickedAt is the user's last select in the menu; picked says the
 	// current title started right after one.
 	pickedAt time.Time
 	picked   bool
 	// topSent: the jump to the top menu asked for by the request is done.
 	topSent bool
+	// poll identifies the running pollDiscEdition loop (nil: none).
+	poll *struct{}
+}
+
+// discPollEvery: mpv sends no change of current-edition while a disc's
+// menu plays (the title changes inside the menu playback), so the menu's
+// title is also read this often.
+const discPollEvery = time.Second
+
+// pollDiscEdition follows the menu's title until the disc is handed over or
+// another file plays.
+func (c *Controller) pollDiscEdition() {
+	c.mu.Lock()
+	if c.disc.poll != nil || !c.currentReq.BlurayMenu {
+		c.mu.Unlock()
+		return
+	}
+	mine := &struct{}{}
+	c.disc.poll = mine
+	seq := c.sessionSeq.Load()
+	c.mu.Unlock()
+	t := time.NewTicker(discPollEvery)
+	defer t.Stop()
+	for range t.C {
+		c.mu.Lock()
+		live := c.disc.poll == mine && seq == c.sessionSeq.Load() && c.currentReq.BlurayMenu && !c.disc.done
+		last := c.disc.edition
+		c.mu.Unlock()
+		if !live {
+			return
+		}
+		cc := c.conn()
+		if cc == nil {
+			return
+		}
+		if raw, err := cc.call(2*time.Second, "get_property", "disc-menu-active"); err == nil {
+			var on bool
+			if json.Unmarshal(raw, &on) == nil {
+				c.mu.Lock()
+				changed := c.disc.poll == mine && c.snap.DiscMenuActive != on
+				if changed {
+					c.snap.DiscMenuActive = on
+					c.dirty = true
+				}
+				c.mu.Unlock()
+				if changed {
+					c.checkHandoff()
+				}
+			}
+		}
+		raw, err := cc.call(2*time.Second, "get_property", "current-edition")
+		var n int
+		if err != nil || json.Unmarshal(raw, &n) != nil || n == last {
+			continue
+		}
+		c.readDiscEdition(n)
+	}
 }
 
 // resetDiscMenu forgets the menu's title. c.mu held.
@@ -139,15 +197,25 @@ func (c *Controller) checkHandoff() {
 		}
 		return
 	}
-	if c.disc.timer != nil {
-		return
-	}
 	pl, seq := c.disc.playlist, c.sessionSeq.Load()
+	if c.disc.timer != nil {
+		if c.disc.timerPL == pl {
+			return
+		}
+		// Another title since it was armed (a pick passes through the
+		// menu's background loop on its way to the feature): start over.
+		c.disc.timer.Stop()
+	}
+	c.disc.timerPL = pl
 	c.disc.timer = time.AfterFunc(handoffSettle, func() { c.fireHandoff(pl, seq) })
 }
 
 func (c *Controller) fireHandoff(playlist string, seq int64) {
 	c.mu.Lock()
+	if c.disc.timerPL != playlist {
+		c.mu.Unlock()
+		return // re-armed for another title
+	}
 	c.disc.timer = nil
 	if seq != c.sessionSeq.Load() || c.disc.playlist != playlist || !c.handoffWanted() {
 		c.mu.Unlock()

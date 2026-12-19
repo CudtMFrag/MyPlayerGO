@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 )
@@ -75,6 +76,28 @@ func TestImageSubPeak(t *testing.T) {
 	}
 	if math.Abs(nitsOfPQ(pqOf(400))-400) > 0.01 {
 		t.Error("pq round trip")
+	}
+}
+
+// A pick passes through the menu's background loop (a short title, armed
+// as picked) on its way to the feature: the feature is what's handed over.
+func TestHandoffRearmsForNextTitle(t *testing.T) {
+	got := make(chan string, 2)
+	c := &Controller{OnDiscFeature: func(pl string, _ float64, _ int) { got <- pl }}
+	c.currentReq.BlurayMenu = true
+	c.disc = discMenuState{edition: 17, playlist: "00093", dur: 124, picked: true}
+	c.checkHandoff()
+	c.mu.Lock()
+	c.disc.edition, c.disc.playlist, c.disc.dur = 19, "00800", 9318
+	c.mu.Unlock()
+	c.checkHandoff()
+	select {
+	case pl := <-got:
+		if pl != "00800" {
+			t.Errorf("handed over %s, want the feature 00800", pl)
+		}
+	case <-time.After(handoffSettle + 2*time.Second):
+		t.Fatal("nothing handed over")
 	}
 }
 

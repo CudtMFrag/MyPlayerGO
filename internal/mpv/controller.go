@@ -1158,6 +1158,7 @@ func (c *Controller) onEvent(m ipcLine) {
 		if menu {
 			go c.checkHandoff()
 			go c.jumpTopMenu()
+			go c.pollDiscEdition()
 		}
 	case "end-file":
 		c.mu.Lock()
