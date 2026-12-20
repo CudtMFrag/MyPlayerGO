@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 package update
 
@@ -18,8 +18,10 @@ type Result struct {
 	Time    time.Time `json:"time"`
 }
 
+func CanSelfUpdate() bool { return false }
+
 func StartApply(installer, sum, version string, relaunch bool, title string) error {
-	return errors.New("updates are installed on Windows only")
+	return errors.New("updates are not supported on this platform")
 }
 
 func RunHelper(args []string) int { return 2 }

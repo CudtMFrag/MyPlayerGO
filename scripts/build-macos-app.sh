@@ -15,13 +15,15 @@ APP_OUT="${APP_OUT:-$REPO_ROOT/dist/MyPlayerGO.app}"
 BUNDLE_ID="${BUNDLE_ID:-io.github.whitebr1ck.myplayergo}"
 INSTALL_APP=0
 SKIP_FRONTEND=0
+MAKE_ZIP=1
 
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL_APP=1 ;;
     --skip-frontend) SKIP_FRONTEND=1 ;;
+    --no-zip) MAKE_ZIP=0 ;;
     *)
-      echo "usage: $0 [--install] [--skip-frontend]" >&2
+      echo "usage: $0 [--install] [--skip-frontend] [--no-zip]" >&2
       exit 1
       ;;
   esac
@@ -422,6 +424,15 @@ LC_ALL=C grep -aFq "Opening Blu-ray folder over HTTP." "$APP_OUT/Contents/Framew
 
 echo "==> Bundle size:"
 du -sh "$APP_OUT"
+
+if [ "$MAKE_ZIP" -eq 1 ]; then
+  ZIP_OUT="$REPO_ROOT/dist/MyPlayerGO-${VERSION}-macos-arm64.zip"
+  echo "==> Packaging update archive at $ZIP_OUT..."
+  rm -f "$ZIP_OUT" "$ZIP_OUT.sha256"
+  ditto -c -k --sequesterRsrc --keepParent "$APP_OUT" "$ZIP_OUT"
+  (cd "$(dirname "$ZIP_OUT")" && shasum -a 256 "$(basename "$ZIP_OUT")" > "$(basename "$ZIP_OUT").sha256")
+  ls -lh "$ZIP_OUT" "$ZIP_OUT.sha256"
+fi
 
 if [ "$INSTALL_APP" -eq 1 ]; then
   mkdir -p "$HOME/Applications"

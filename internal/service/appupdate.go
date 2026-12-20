@@ -114,15 +114,33 @@ var (
 
 func (a *AppAPI) updater() *updater {
 	updOnce.Do(func() {
-		base := os.Getenv("LOCALAPPDATA")
+		var base string
+		if runtime.GOOS == "darwin" {
+			if c, err := os.UserCacheDir(); err == nil && c != "" {
+				base = c
+			}
+		} else {
+			base = os.Getenv("LOCALAPPDATA")
+		}
 		if base == "" {
 			base = os.TempDir()
 		}
+		canInstall := false
+		switch runtime.GOOS {
+		case "windows":
+			canInstall = appLayout.Installed && buildinfo.IsRelease()
+		case "darwin":
+			canInstall = buildinfo.IsRelease() && update.CanSelfUpdate()
+		}
+		hc := &http.Client{Timeout: 0}
+		if runtime.GOOS == "darwin" {
+			hc.Transport = extHTTPClient().Transport
+		}
 		u := &updater{
 			api:        a,
-			hc:         &http.Client{Timeout: 0},
+			hc:         hc,
 			dir:        filepath.Join(base, mygo.App.Name(), "updates"),
-			canInstall: appLayout.Installed && buildinfo.IsRelease() && runtime.GOOS == "windows",
+			canInstall: canInstall,
 		}
 		u.st = UpdateState{Phase: "idle", Current: buildinfo.Version, AutoDownload: u.autoDownload(), CheckedAt: u.lastChecked().UnixMilli()}
 		if u.st.CheckedAt < 0 {
@@ -249,10 +267,18 @@ func (u *updater) restore() {
 		p := filepath.Join(u.dir, name)
 		switch {
 		case u.ready != nil && strings.EqualFold(p, u.ready.File):
-		case strings.HasPrefix(name, "MyPlayerGO-update") && strings.HasSuffix(name, ".exe"):
+		case strings.HasPrefix(name, "MyPlayerGO-update") && (strings.HasSuffix(name, ".exe") || runtime.GOOS == "darwin"):
 			_ = os.Remove(p)
 		case strings.HasPrefix(name, "MyPlayerGO-Setup-"):
 			v := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(name, "MyPlayerGO-Setup-"), ".part"), ".exe")
+			if !update.Newer(v, cur) {
+				_ = os.Remove(p)
+			}
+		case runtime.GOOS == "darwin" && strings.HasPrefix(name, "MyPlayerGO-") && strings.Contains(name, "-macos-"):
+			v := strings.TrimPrefix(name, "MyPlayerGO-")
+			if i := strings.Index(v, "-macos-"); i > 0 {
+				v = v[:i]
+			}
 			if !update.Newer(v, cur) {
 				_ = os.Remove(p)
 			}
