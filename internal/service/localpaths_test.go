@@ -121,3 +121,12 @@ func TestForeignLocalRecordsHiddenAndKept(t *testing.T) {
 		t.Fatalf("after clearing: %+v", h)
 	}
 }
+
+// localFile is a local path of this system (tests' local files must stay
+// visible here: another system's paths are hidden from the pages).
+func localFile(name string) string {
+	if runtime.GOOS == "windows" {
+		return `D:\` + name
+	}
+	return "/Users/someone/" + name
+}

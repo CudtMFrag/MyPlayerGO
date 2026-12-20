@@ -45,7 +45,7 @@ func writeIptv(t *testing.T, a *AppAPI, src ...iptv.Source) {
 // IPTV, recent searches, the library index and the corrections.
 func TestAccountSwitchFollowsServices(t *testing.T) {
 	pc := newLocalPC(t)
-	film := `D:\Films\Dune.mkv`
+	film := localFile(`Films\Dune.mkv`)
 	var home, kid string
 	pc.run(func(a *AppAPI) {
 		home = a.store.ActiveAccountID()
@@ -525,7 +525,7 @@ func TestAccountServersMerge(t *testing.T) {
 	pcA := newTestPC(t, "Alice", port)
 	_ = pcA.a.store.Update(func(s *store.State) {
 		s.Servers = []store.MountServer{vfs.NormalizeServer(store.MountServer{ID: "srv-a1", Name: "NAS", Protocol: "SMB", Host: "nas", Path: "movies"})}
-		s.Shortcuts = []store.FolderShortcut{{ID: "sc-1", Name: "Films", SourceLabel: "本地", Path: `D:\Films`}}
+		s.Shortcuts = []store.FolderShortcut{{ID: "sc-1", Name: "Films", SourceLabel: "本地", Path: localFile(`Films`)}}
 		s.Pins = []store.SidebarPin{{ID: "p1", ServerID: "sc-1", Kind: "shortcut", Path: "/4K", Name: "4K"}}
 	})
 	pcA.sync(t)
@@ -541,7 +541,7 @@ func TestAccountServersMerge(t *testing.T) {
 		if len(st.Servers) != 2 {
 			t.Errorf("%s has %d servers", name, len(st.Servers))
 		}
-		if len(st.Shortcuts) != 1 || st.Shortcuts[0].Path != `D:\Films` {
+		if len(st.Shortcuts) != 1 || st.Shortcuts[0].Path != localFile(`Films`) {
 			t.Errorf("%s shortcuts: %+v", name, st.Shortcuts)
 		}
 		if len(st.Pins) != 1 || st.Pins[0].Kind != "shortcut" || st.Pins[0].ServerID != st.Shortcuts[0].ID {

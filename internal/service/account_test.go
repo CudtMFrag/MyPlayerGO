@@ -278,7 +278,7 @@ func TestAccountSyncTwoPCs(t *testing.T) {
 		raw, _ := json.Marshal(iptv.State{Sources: []iptv.Source{
 			{ID: "tv-1", Name: "Science", URL: "http://127.0.0.1:1/science.m3u"},
 			{ID: "tv-2", Name: "Paid", URL: "http://127.0.0.1:1/get.php?username=me&password=iptv-secret"},
-			{ID: "tv-3", Name: "File", URL: `C:\lists\mine.m3u`},
+			{ID: "tv-3", Name: "File", URL: localFile(`lists\mine.m3u`)},
 		}})
 		_ = os.WriteFile(filepath.Join(a.store.AccountDir(), "iptv", "iptv.json"), raw, 0o644)
 		_ = a.meta().store.Put("srv-a1|"+film, scrape.Meta{Source: "custom", Custom: true, Locked: true, Kind: "movie", Title: "盗梦空间（我的版本）", Year: 2010})
@@ -305,7 +305,7 @@ func TestAccountSyncTwoPCs(t *testing.T) {
 	pcB := newTestPC(t, "Alice", port)
 	_ = pcB.a.store.Update(func(s *store.State) {
 		s.Profiles[0].Emoji = "🐧"
-		s.History = []store.HistoryEntry{{MediaID: "media-9", Title: "Home video", Path: `D:\v.mkv`, ServerID: "local", PlayedAt: 2000}}
+		s.History = []store.HistoryEntry{{MediaID: "media-9", Title: "Home video", Path: localFile(`v.mkv`), ServerID: "local", PlayedAt: 2000}}
 	})
 	pcB.sync(t)
 	stB := pcB.a.store.Snapshot()
@@ -325,7 +325,7 @@ func TestAccountSyncTwoPCs(t *testing.T) {
 	if h == nil || h.ServerID != sb.ID || h.PositionSec != 600 {
 		t.Fatalf("history must point at this PC's server: %+v", stB.History)
 	}
-	if len(stB.History) != 2 || stB.History[0].Path != `D:\v.mkv` {
+	if len(stB.History) != 2 || stB.History[0].Path != localFile(`v.mkv`) {
 		t.Errorf("own history kept, newest first: %+v", stB.History)
 	}
 	if len(stB.FavoriteIDs) != 2 {

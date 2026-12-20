@@ -39,7 +39,7 @@ func TestCloudEnableUsernameConflict(t *testing.T) {
 	dav, port := testDav(t)
 	pcA := newTestPC(t, "Alice", port)
 	_ = pcA.a.store.Update(func(s *store.State) {
-		s.History = []store.HistoryEntry{{MediaID: "a", Title: "A", Path: `D:\a.mkv`, ServerID: "local", PlayedAt: 1000}}
+		s.History = []store.HistoryEntry{{MediaID: "a", Title: "A", Path: localFile(`a.mkv`), ServerID: "local", PlayedAt: 1000}}
 	})
 	pcA.sync(t)
 
@@ -99,7 +99,7 @@ func TestCloudEnableMerge(t *testing.T) {
 	dav, port := testDav(t)
 	pcA := newTestPC(t, "Alice", port)
 	_ = pcA.a.store.Update(func(s *store.State) {
-		s.History = []store.HistoryEntry{{MediaID: "a", Title: "A", Path: `D:\from-cloud.mkv`, ServerID: "local", PlayedAt: 1000}}
+		s.History = []store.HistoryEntry{{MediaID: "a", Title: "A", Path: localFile(`from-cloud.mkv`), ServerID: "local", PlayedAt: 1000}}
 		s.FavoriteIDs = []string{"fav-cloud"}
 	})
 	pcA.sync(t)
@@ -107,7 +107,7 @@ func TestCloudEnableMerge(t *testing.T) {
 
 	pcL := newNamedLocalPC(t, "Alice")
 	_ = pcL.a.store.Update(func(s *store.State) {
-		s.History = []store.HistoryEntry{{MediaID: "l", Title: "L", Path: `D:\from-local.mkv`, ServerID: "local", PlayedAt: 2000}}
+		s.History = []store.HistoryEntry{{MediaID: "l", Title: "L", Path: localFile(`from-local.mkv`), ServerID: "local", PlayedAt: 2000}}
 		s.FavoriteIDs = []string{"fav-local"}
 	})
 	pcL.run(func(a *AppAPI) {
@@ -119,7 +119,7 @@ func TestCloudEnableMerge(t *testing.T) {
 			t.Errorf("merged profile: %+v", p)
 		}
 		st := a.store.Snapshot()
-		if h := historyPaths(st); !h[`D:\from-cloud.mkv`] || !h[`D:\from-local.mkv`] || len(st.FavoriteIDs) != 2 {
+		if h := historyPaths(st); !h[localFile(`from-cloud.mkv`)] || !h[localFile(`from-local.mkv`)] || len(st.FavoriteIDs) != 2 {
 			t.Errorf("local after merging: %v %v", h, st.FavoriteIDs)
 		}
 	})
@@ -128,7 +128,7 @@ func TestCloudEnableMerge(t *testing.T) {
 	}
 	pcA.sync(t)
 	st := pcA.a.store.Snapshot()
-	if h := historyPaths(st); !h[`D:\from-local.mkv`] || len(st.FavoriteIDs) != 2 {
+	if h := historyPaths(st); !h[localFile(`from-local.mkv`)] || len(st.FavoriteIDs) != 2 {
 		t.Errorf("cloud side after merging: %v %v", h, st.FavoriteIDs)
 	}
 
@@ -149,7 +149,7 @@ func TestAddFromCloudSeparateAccount(t *testing.T) {
 	pcA := newTestPC(t, "Alice", port)
 	_ = pcA.a.store.Update(func(s *store.State) {
 		s.Servers = []store.MountServer{vfs.NormalizeServer(store.MountServer{ID: "srv-a1", Name: "NAS", Protocol: "SMB", Host: "nas", Path: "movies"})}
-		s.History = []store.HistoryEntry{{MediaID: "a", Title: "A", Path: `D:\cloud.mkv`, ServerID: "local", PlayedAt: 1000}}
+		s.History = []store.HistoryEntry{{MediaID: "a", Title: "A", Path: localFile(`cloud.mkv`), ServerID: "local", PlayedAt: 1000}}
 		s.Settings.Theme = "dark"
 		s.Profiles[0].Signature = "周末电影院"
 	})
@@ -158,7 +158,7 @@ func TestAddFromCloudSeparateAccount(t *testing.T) {
 	pcX := newNamedLocalPC(t, "Alice") // same username here: still separate
 	_ = pcX.a.store.Update(func(s *store.State) {
 		s.Servers = []store.MountServer{vfs.NormalizeServer(store.MountServer{ID: "srv-x1", Name: "Mine", Protocol: "SMB", Host: "x-nas", Path: "x"})}
-		s.History = []store.HistoryEntry{{MediaID: "x", Title: "X", Path: `D:\mine.mkv`, ServerID: "local", PlayedAt: 5}}
+		s.History = []store.HistoryEntry{{MediaID: "x", Title: "X", Path: localFile(`mine.mkv`), ServerID: "local", PlayedAt: 5}}
 	})
 	pcX.run(func(a *AppAPI) {
 		home := a.store.ActiveAccountID()
@@ -179,14 +179,14 @@ func TestAddFromCloudSeparateAccount(t *testing.T) {
 			t.Errorf("added profile: %+v", p)
 		}
 		cur := a.store.Snapshot()
-		if len(cur.Servers) != 1 || cur.Servers[0].Host != "nas" || !historyPaths(cur)[`D:\cloud.mkv`] || historyPaths(cur)[`D:\mine.mkv`] || cur.Settings.Theme != "dark" {
+		if len(cur.Servers) != 1 || cur.Servers[0].Host != "nas" || !historyPaths(cur)[localFile(`cloud.mkv`)] || historyPaths(cur)[localFile(`mine.mkv`)] || cur.Settings.Theme != "dark" {
 			t.Errorf("added account's data: %+v %+v", cur.Servers, cur.History)
 		}
 		if _, err := a.AccountAddFromCloud(davLoc(port), id, ""); err == nil {
 			t.Errorf("added the same account twice")
 		}
 		st, _ = a.AccountSwitch(home)
-		if len(st.Servers) != 1 || st.Servers[0].Host != "x-nas" || len(st.History) != 1 || st.History[0].Path != `D:\mine.mkv` {
+		if len(st.Servers) != 1 || st.Servers[0].Host != "x-nas" || len(st.History) != 1 || st.History[0].Path != localFile(`mine.mkv`) {
 			t.Errorf("the current account changed: %+v %+v", st.Servers, st.History)
 		}
 		_, _ = a.AccountSwitch(added)
@@ -324,7 +324,7 @@ func aliceInCloud(t *testing.T, port int, pass string) *testPC {
 	pcA := newTestPC(t, "Alice", port)
 	_ = pcA.a.store.Update(func(s *store.State) {
 		s.Servers = []store.MountServer{vfs.NormalizeServer(store.MountServer{ID: "srv-a1", Name: "NAS", Protocol: "SMB", Host: "nas", Path: "movies", Username: "nasuser", Password: "smb-secret"})}
-		s.History = []store.HistoryEntry{{MediaID: "a", Title: "A", Path: `D:\from-cloud.mkv`, ServerID: "local", PlayedAt: 1000}}
+		s.History = []store.HistoryEntry{{MediaID: "a", Title: "A", Path: localFile(`from-cloud.mkv`), ServerID: "local", PlayedAt: 1000}}
 		s.FavoriteIDs = []string{"fav-cloud"}
 		s.Settings.Theme, s.Settings.SeekForwardSec = "dark", 30
 		s.Profiles[0].Signature = "周末电影院"
@@ -382,7 +382,7 @@ func TestSignInFreshInstallBecomesAccount(t *testing.T) {
 		if !ok || nas.Password != "smb-secret" || nas.Username != "nasuser" || len(st.Servers) != 1 {
 			t.Errorf("servers: %+v", st.Servers)
 		}
-		if h := historyPaths(st); !h[`D:\from-cloud.mkv`] || len(st.FavoriteIDs) != 1 {
+		if h := historyPaths(st); !h[localFile(`from-cloud.mkv`)] || len(st.FavoriteIDs) != 1 {
 			t.Errorf("records: %v %v", h, st.FavoriteIDs)
 		}
 		if st.Settings.Theme != "dark" || st.Settings.SeekForwardSec != 30 || !st.Settings.AccountEnabled {
@@ -407,7 +407,7 @@ func TestSignInWithLocalDataAsks(t *testing.T) {
 
 	pcL := newFreshPC(t)
 	_ = pcL.a.store.Update(func(s *store.State) {
-		s.History = []store.HistoryEntry{{MediaID: "l", Title: "L", Path: `D:\from-local.mkv`, ServerID: "local", PlayedAt: 2000}}
+		s.History = []store.HistoryEntry{{MediaID: "l", Title: "L", Path: localFile(`from-local.mkv`), ServerID: "local", PlayedAt: 2000}}
 	})
 	pcL.run(func(a *AppAPI) {
 		home := a.store.ActiveAccountID()
@@ -427,12 +427,12 @@ func TestSignInWithLocalDataAsks(t *testing.T) {
 		if len(res.Profiles) != 1 || p.ID != home || p.SyncID != id || p.Name != "Alice" || p.SyncError != "" {
 			t.Errorf("merged account: %+v", res.Profiles)
 		}
-		if h := historyPaths(a.store.Snapshot()); !h[`D:\from-cloud.mkv`] || !h[`D:\from-local.mkv`] {
+		if h := historyPaths(a.store.Snapshot()); !h[localFile(`from-cloud.mkv`)] || !h[localFile(`from-local.mkv`)] {
 			t.Errorf("local after merging: %v", h)
 		}
 	})
 	pcA.sync(t)
-	if h := historyPaths(pcA.a.store.Snapshot()); !h[`D:\from-local.mkv`] {
+	if h := historyPaths(pcA.a.store.Snapshot()); !h[localFile(`from-local.mkv`)] {
 		t.Errorf("cloud side after merging: %v", h)
 	}
 
@@ -448,7 +448,7 @@ func TestSignInWithLocalDataAsks(t *testing.T) {
 		if err != nil || res.Ask {
 			t.Fatalf("new: %v", err)
 		}
-		if len(res.Profiles) != 2 || res.ActiveProfileID == home || !historyPaths(a.store.Snapshot())[`D:\from-cloud.mkv`] {
+		if len(res.Profiles) != 2 || res.ActiveProfileID == home || !historyPaths(a.store.Snapshot())[localFile(`from-cloud.mkv`)] {
 			t.Errorf("added as a new account: %s %+v", res.ActiveProfileID, res.Profiles)
 		}
 		st, _ := a.AccountSwitch(home)

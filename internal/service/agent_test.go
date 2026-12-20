@@ -199,7 +199,7 @@ func TestAgentSetSettingsKeepsSecrets(t *testing.T) {
 
 func TestAgentConfirmationGating(t *testing.T) {
 	s, a := newTestAgent(t)
-	a.store.UpsertHistory(store.HistoryEntry{MediaID: "m1", Title: "One", Path: `C:\v\one.mkv`, ServerID: "local", PositionSec: 10, DurationSec: 100})
+	a.store.UpsertHistory(store.HistoryEntry{MediaID: "m1", Title: "One", Path: localFile(`v\one.mkv`), ServerID: "local", PositionSec: 10, DurationSec: 100})
 	code, out := serve(s, agentReq("POST", "/api/clear_history", `{}`, auth))
 	if code != http.StatusAccepted || out["status"] != "needs_confirmation" {
 		t.Fatalf("clear_history: got %d %v", code, out)
@@ -295,7 +295,7 @@ func TestAgentActivityHasNoSecrets(t *testing.T) {
 
 func TestAgentCleanPath(t *testing.T) {
 	cases := map[string]string{
-		`C:\Films\a.mkv`: `C:\Films\a.mkv`,
+		localFile(`Films\a.mkv`): localFile(`Films\a.mkv`),
 		"smb://nas/share/a.mkv": "smb://nas/share/a.mkv",
 		"http://user:pw@host:8096/Videos/1/stream?api_key=abc&static=true": "http://host:8096/Videos/1/stream?static=true",
 		"https://h/x?X-Emby-Token=t&MediaSourceId=1":                       "https://h/x?MediaSourceId=1",
