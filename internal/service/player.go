@@ -691,7 +691,18 @@ func (a *AppAPI) recordHistory(req mpv.PlayRequest, pos, dur float64, broadcast 
 	if req.DisplayPath != "" {
 		req.Path = req.DisplayPath
 	}
-	if req.Path == "" || pos < 2 {
+	if req.Path == "" {
+		return
+	}
+	// A disc's menu playing a short title (its intros, trailers, the menu's
+	// background loop) says nothing of how far the film got: the disc is
+	// listed, without a position, unless it already is.
+	if req.BlurayMenu && dur < 20*60 {
+		if a.inHistory(req.Path) {
+			return
+		}
+		pos, dur = 0, 0
+	} else if pos < 2 {
 		return
 	}
 	if dur > 0 && pos > dur-20 {
@@ -699,7 +710,8 @@ func (a *AppAPI) recordHistory(req mpv.PlayRequest, pos, dur float64, broadcast 
 		pos = dur
 	}
 	container := containerOf(req.Path)
-	if (req.HasBlurayMenu || len(req.DiscTitles) > 0) && container == "FILE" {
+	// A disc folder's name has dots of its own ("…TrueHD.7.1.Atmos-TMT").
+	if (req.HasBlurayMenu || len(req.DiscTitles) > 0) && container != "ISO" {
 		container = "BDMV"
 	}
 	hist := a.store.UpsertHistory(store.HistoryEntry{
@@ -723,6 +735,17 @@ func (a *AppAPI) recordHistory(req mpv.PlayRequest, pos, dur float64, broadcast 
 			go func() { _ = vfs.ReportPlayback(srv, req.ReportItemID, pos, broadcast) }()
 		}
 	}
+}
+
+// inHistory reports whether the history lists the address p.
+func (a *AppAPI) inHistory(p string) bool {
+	p = store.StripMediaToken(p)
+	for _, h := range a.store.Snapshot().History {
+		if store.StripMediaToken(h.Path) == p {
+			return true
+		}
+	}
+	return false
 }
 
 func containerOf(p string) string {

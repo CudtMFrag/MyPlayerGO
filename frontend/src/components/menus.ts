@@ -8,6 +8,9 @@ import { metaOf, openMatchPicker, rescrapeItems, resetMatch, scrapable } from '.
 import { canDownload, requestForFolder, requestFromItem } from '../lib/downloads';
 import { useDownloadActions } from './DownloadControls';
 
+/** The ways a menu plays an item. */
+export type MediaPlayOpts = { fromStart?: boolean; blurayMenu?: boolean; forceDirect?: boolean };
+
 /** A path on this PC (drive letter or UNC), which Explorer can show. */
 export function isLocalPath(p: string): boolean {
   return /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('\\\\');
@@ -70,22 +73,28 @@ export function useItemMenus() {
       .catch((e) => showToast(errorMessage(e)));
   };
 
-  const media = (item: MediaItem, extra: MenuEntry[] = []): MenuEntry[] => {
+  /**
+   * A media item's menu. opts.play plays it another way than playItem (the
+   * history's own entries); opts.favorite false leaves out 收藏 (an item
+   * the library doesn't have, which 收藏 couldn't show).
+   */
+  const media = (item: MediaItem, extra: MenuEntry[] = [], opts: { play?: (o?: MediaPlayOpts) => void; favorite?: boolean } = {}): MenuEntry[] => {
     const local = isLocalPath(item.path);
     const fav = favoriteIds.has(item.id);
     const remote = !local && item.serverId !== 'local';
     const isDisc = item.hasBlurayMenu || item.container === 'BDMV' || item.container === 'ISO';
+    const play = opts.play ?? ((o?: MediaPlayOpts) => playItem(item, o));
     return [
-      { label: item.progress > 0.02 && item.progress < 0.95 ? t('menus.continuePlay') : t('common.play'), icon: 'play', onSelect: () => playItem(item) },
-      ...(item.progress > 0.02 && item.progress < 0.95 ? [{ label: t('detail.fromStart'), icon: 'rewind' as const, onSelect: () => playItem(item, { fromStart: true }) }] : []),
+      { label: item.progress > 0.02 && item.progress < 0.95 ? t('menus.continuePlay') : t('common.play'), icon: 'play', onSelect: () => play() },
+      ...(item.progress > 0.02 && item.progress < 0.95 ? [{ label: t('detail.fromStart'), icon: 'rewind' as const, onSelect: () => play({ fromStart: true }) }] : []),
       ...(isDisc
         ? [
-            { label: t('detail.openBlurayMenu'), icon: 'disc' as const, onSelect: () => playItem(item, { blurayMenu: true }) },
-            ...(app.settings.blurayMenuEnabled ? [{ label: t('menus.playDirectFeature'), icon: 'film' as const, onSelect: () => playItem(item, { forceDirect: true }) }] : []),
+            { label: t('detail.openBlurayMenu'), icon: 'disc' as const, onSelect: () => play({ blurayMenu: true }) },
+            ...(app.settings.blurayMenuEnabled ? [{ label: t('menus.playDirectFeature'), icon: 'film' as const, onSelect: () => play({ forceDirect: true }) }] : []),
           ]
         : []),
       { type: 'sep' },
-      { label: fav ? t('detail.unfavorite') : t('detail.favorite'), icon: 'heart', onSelect: () => toggleFavorite(item.id) },
+      ...(opts.favorite === false ? [] : [{ label: fav ? t('detail.unfavorite') : t('detail.favorite'), icon: 'heart' as const, onSelect: () => toggleFavorite(item.id) }]),
       { label: t('detail.mediaInfo'), icon: 'info', kbd: 'I', onSelect: () => openMediaInfo({ title: item.title, serverId: item.serverId, path: playablePath(item), display: item.path }) },
       ...(remote ? [{ label: t('servers.speedTest'), icon: 'gauge' as const, onSelect: () => openSpeedTest({ label: item.title, serverId: item.serverId, path: playablePath(item), isFile: true }) }] : []),
       ...(canDownload(item, servers) ? downloads.itemEntries(item, () => requestFromItem(item)) : []),

@@ -125,7 +125,7 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 		}
 		sharePath = trimBDMVLeaf(sharePath)
 		looksBDMV := req.HasBlurayMenu || req.BlurayMenu || req.DiscPlaylist != "" ||
-			strings.HasSuffix(lower, "/bdmv") || strings.HasSuffix(lower, "/index.bdmv")
+			strings.HasSuffix(lower, "/bdmv") || strings.HasSuffix(lower, "/index.bdmv") || mayBeDiscFolder(p)
 		if !looksBDMV {
 			return req, false, nil
 		}
@@ -175,7 +175,7 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 			return req, false, nil
 		}
 		looksBDMV := req.HasBlurayMenu || req.BlurayMenu || req.DiscPlaylist != "" ||
-			strings.HasSuffix(lower, "/bdmv") || strings.HasSuffix(lower, "/index.bdmv")
+			strings.HasSuffix(lower, "/bdmv") || strings.HasSuffix(lower, "/index.bdmv") || mayBeDiscFolder(p)
 		if !looksBDMV {
 			return req, false, nil
 		}
@@ -211,7 +211,7 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 			return req, false, nil
 		}
 		looksBDMV := req.HasBlurayMenu || req.BlurayMenu || req.DiscPlaylist != "" ||
-			strings.HasSuffix(lower, "/bdmv") || strings.HasSuffix(lower, "/index.bdmv")
+			strings.HasSuffix(lower, "/bdmv") || strings.HasSuffix(lower, "/index.bdmv") || mayBeDiscFolder(p)
 		if !looksBDMV {
 			return req, false, nil
 		}
@@ -273,6 +273,16 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 	}
 	out, err := applyDirectDisc(req, info, clipURL)
 	return out, true, err
+}
+
+// mayBeDiscFolder: an address that names no media file can only be a
+// folder, and a folder that plays is a disc (one recorded in the history
+// or handed in by the AI API, which don't say so).
+func mayBeDiscFolder(p string) bool {
+	if strings.Contains(p, "?") {
+		return false // a stream address
+	}
+	return !vfs.IsMediaFile(strings.TrimRight(p, `/\`))
 }
 
 // playISODirect plays an ISO's main title (or req.DiscPlaylist) from the

@@ -10,7 +10,8 @@ import { isMyGoDesktop } from '../lib/bridge';
 import { Art } from '../components/MediaCard';
 import { ServerLogo } from '../components/ServerLogo';
 import { Icon } from '../components/icons/Icon';
-import { relativeTime } from '../lib/servers';
+import { REMOTE_FS, relativeTime } from '../lib/servers';
+import { isLocalPath, useItemMenus, type MediaPlayOpts } from '../components/menus';
 import { showsScrapedTitle, useMeta, withMeta } from '../lib/meta';
 import { mediaFromHistory } from './HomeView';
 import { t, useT } from '../i18n';
@@ -89,33 +90,60 @@ function entryTitle(item: MediaItem, m: MetaView | null): string {
   return m.title || item.title;
 }
 
+/** Media and disc images the player opens by their extension. */
+const MEDIA_EXT = /\.(mkv|mp4|m4v|mov|avi|ts|m2ts|mts|webm|flv|wmv|mpg|mpeg|vob|rmvb|rm|3gp|iso|mp3|flac|m4a|aac|alac|wav|aif|aiff|ape|ogg|oga|opus|wma|dsf|dff|wv)$/i;
+
+/** An entry of a disc folder recorded before discs were marked as such: a
+ * file share's address that names no media file (only a folder plays). */
+function discFolderEntry(h: HistoryEntry, server?: MountServer): boolean {
+  if (h.container === 'BDMV' || h.container === 'ISO') return true;
+  const share = server ? server.protocol === 'SMB' || server.protocol === 'WebDAV' || REMOTE_FS.has(server.protocol) : isLocalPath(h.path);
+  return share && !h.path.includes('?') && !MEDIA_EXT.test(h.path.replace(/[/\\]+$/, ''));
+}
+
 const HistoryRow: React.FC<{ h: HistoryEntry; index: number }> = ({ h, index }) => {
   const tr = useT();
   const { media, servers, playRawPath, playItem, removeHistory } = useApp();
   const m = media.find((x) => x.id === h.mediaId || x.path === h.path);
   const server = servers.find((s) => s.id === h.serverId);
-  const base = useMemo(() => lookupItem(m ?? mediaFromHistory(h), server), [m, h, server]);
+  const base = useMemo(() => {
+    const it = m ?? mediaFromHistory(h);
+    return lookupItem(!m && discFolderEntry(h, server) ? { ...it, hasBlurayMenu: true, container: h.container === 'ISO' ? 'ISO' : 'BDMV' } : it, server);
+  }, [m, h, server]);
   const scraped = useMeta(base);
   const item = useMemo(() => withMeta(base, scraped), [base, scraped]);
   const title = entryTitle(base, scraped);
   const pct = h.durationSec > 0 ? Math.min(1, h.positionSec / h.durationSec) : 0;
   const done = pct > 0.95;
-  const play = () => (m ? playItem(m) : void playRawPath(h.path, h.title));
+  // The library's own item when it has one; else the entry as recorded
+  // (its media server item, its progress), and the menu's other ways
+  // (from the start, the disc's menu) through playItem.
+  const play = (o?: MediaPlayOpts) => {
+    if (m) playItem(m, o);
+    else if (o) playItem({ ...item, remoteId: remoteIdOf(h) || undefined }, o);
+    else void playRawPath(h.path, h.title);
+  };
   const menu = useContextMenu();
+  const menus = useItemMenus();
   const makeTicket = useMakeTicket();
   const canTicket = ticketable(h.path);
   return (
     <div
       role="button"
       tabIndex={0}
-      onClick={play}
+      onClick={() => play()}
       onContextMenu={(e) =>
-        menu.open(e, [
-          { label: tr('common.play'), icon: 'play', onSelect: play },
-          ...(canTicket ? [{ label: tr('ticket.make'), icon: 'ticket' as const, onSelect: () => makeTicket(sourceFromHistory(h, m)) }] : []),
-          { type: 'sep' },
-          { label: tr('history.removeFromHistory'), icon: 'trash', danger: true, onSelect: () => removeHistory(h.mediaId) },
-        ])
+        menu.open(
+          e,
+          menus.media(
+            { ...item, progress: done ? 1 : pct },
+            [
+              ...(canTicket ? [{ label: tr('ticket.make'), icon: 'ticket' as const, onSelect: () => makeTicket(sourceFromHistory(h, m)) }] : []),
+              { label: tr('history.removeFromHistory'), icon: 'trash', danger: true, onSelect: () => removeHistory(h.mediaId) },
+            ],
+            { play, favorite: Boolean(m) },
+          ),
+        )
       }
       data-kubai-trigger
       className="anim-item ease-ui group flex h-[84px] items-center gap-4 rounded-[12px] px-2.5 hover:bg-[var(--row-hover)]"
