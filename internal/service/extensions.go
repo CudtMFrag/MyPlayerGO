@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"golang.org/x/sys/windows/registry"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/buildinfo"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/extcat"
@@ -943,20 +942,6 @@ func extHTTPClient() *http.Client {
 		return systemProxy(r.URL)
 	}
 	return &http.Client{Transport: tr}
-}
-
-func systemProxy(target *url.URL) (*url.URL, error) {
-	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Internet Settings`, registry.QUERY_VALUE)
-	if err != nil {
-		return nil, nil
-	}
-	defer k.Close()
-	if on, _, err := k.GetIntegerValue("ProxyEnable"); err != nil || on == 0 {
-		return nil, nil
-	}
-	server, _, _ := k.GetStringValue("ProxyServer")
-	bypass, _, _ := k.GetStringValue("ProxyOverride")
-	return pickProxy(server, bypass, target), nil
 }
 
 // pickProxy reads a ProxyServer value ("host:port" or

@@ -10,9 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 )
 
 // Locate returns the bundled MediaInfo.exe under portableRoot, or "".
@@ -56,7 +57,7 @@ func Run(ctx context.Context, exe, target string, timeout time.Duration, extra .
 	args := append([]string{"--Output=JSON", "--Full", "--LogFile=" + logPath}, extra...)
 	cmd := exec.CommandContext(ctx, exe, append(args, target)...)
 	// No console window; below-normal priority (it may parse a big file).
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000 | 0x00004000}
+	sysproc.Background(cmd, true, sysproc.CreateNoWindow|sysproc.BelowNormalPriority)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {

@@ -12,10 +12,10 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 )
 
 // Frame thumbnails: a still from about a third into a file, for wide cards
@@ -157,7 +157,7 @@ func (ft *frameThumbs) grab(exe, src, dst string) error {
 		"--no-config", "--vo=image", "--vo-image-format=jpg", "--vo-image-jpeg-quality=82",
 		"--vo-image-outdir="+tmp, "--frames=1", "--start=33%", "--ao=null", "--aid=no", "--sid=no",
 		"--hwdec=no", "--hr-seek=no", "--vf=scale=480:-2", "--msg-level=all=no", "--", src)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00004000}
+	sysproc.Background(cmd, true, sysproc.BelowNormalPriority)
 	if err := cmd.Run(); err != nil && ctx.Err() != nil {
 		return ctx.Err()
 	}
