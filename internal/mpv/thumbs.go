@@ -4,6 +4,7 @@ import (
 	"container/list"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -42,6 +43,12 @@ type thumbnailer struct {
 	walkGen    int        // bumps to stop a running walk
 
 	lastAsk atomic.Int64 // unix ms of the latest user request
+
+	// procMu / stopGen let Close() kill an in-flight thumbnail mpv immediately
+	// without waiting for ensureLocked()'s startup/waitNewFrame timeout.
+	procMu   sync.Mutex
+	liveProc *os.Process
+	stopGen  atomic.Int64
 
 	// ipt: the film is Dolby Vision profile 5, whose picture is coded in
 	// IPTPQc2, not YCbCr: converted as if it were (swscale), it comes out
@@ -173,7 +180,7 @@ func (t *thumbnailer) grab(path string, b int) ([]byte, error) {
 		t.Close()
 		return nil, err
 	}
-	img, err := waitNewFrame(dir, before, 5*time.Second)
+	img, err := waitNewFrame(dir, before, 5*time.Second, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -260,6 +267,7 @@ func (t *thumbnailer) ensureLocked() error {
 	if t.cmd != nil && t.conn != nil {
 		return nil
 	}
+	gen := t.stopGen.Load()
 	dir, err := os.MkdirTemp("", "myplayergo-thumbs-")
 	if err != nil {
 		return err
@@ -279,23 +287,71 @@ func (t *thumbnailer) ensureLocked() error {
 	}
 	cmd := exec.Command(t.exe, args...)
 	sysproc.Background(cmd, true, sysproc.BelowNormalPriority) // below normal priority
+	t.procMu.Lock()
+	if t.stopGen.Load() != gen {
+		t.procMu.Unlock()
+		cleanup()
+		_ = os.RemoveAll(dir)
+		return errThumbStale
+	}
 	if err := cmd.Start(); err != nil {
+		t.procMu.Unlock()
 		cleanup()
 		_ = os.RemoveAll(dir)
 		return err
 	}
-	f, err := dialIPC(pipe, 6*time.Second)
+	t.liveProc = cmd.Process
+	t.procMu.Unlock()
+
+	exited := make(chan struct{})
+	go func(c *exec.Cmd) {
+		_ = c.Wait()
+		t.procMu.Lock()
+		if t.liveProc == c.Process {
+			t.liveProc = nil
+		}
+		t.procMu.Unlock()
+		close(exited)
+	}(cmd)
+
+	cancelled := func() bool {
+		if t.stopGen.Load() != gen {
+			return true
+		}
+		select {
+		case <-exited:
+			return true
+		default:
+			return false
+		}
+	}
+	var f io.ReadWriteCloser
+	deadline := time.Now().Add(6 * time.Second)
+	for {
+		if cancelled() {
+			err = errThumbStale
+			break
+		}
+		f, err = dialIPC(pipe, 250*time.Millisecond)
+		if err == nil || time.Now().After(deadline) {
+			break
+		}
+	}
 	if err != nil {
 		_ = cmd.Process.Kill()
+		<-exited
 		cleanup()
 		_ = os.RemoveAll(dir)
 		return err
 	}
 	t.cmd, t.conn, t.dir, t.ipcCleanup = cmd, newCmdConn(f), dir, cleanup
-	go func(c *exec.Cmd) { _ = c.Wait() }(cmd)
 	// The paused start shows (and writes) the first frame: discard it, so a
 	// seek is never answered with it.
-	_, _ = waitNewFrame(dir, "", 4*time.Second)
+	_, _ = waitNewFrame(dir, "", 4*time.Second, cancelled)
+	if t.stopGen.Load() != gen {
+		t.stopLocked()
+		return errThumbStale
+	}
 	return nil
 }
 
@@ -350,6 +406,13 @@ func (t *thumbnailer) stopLocked() {
 
 // Close stops the hidden mpv and forgets the cache.
 func (t *thumbnailer) Close() {
+	t.stopGen.Add(1)
+	t.procMu.Lock()
+	p := t.liveProc
+	t.procMu.Unlock()
+	if p != nil {
+		_ = p.Kill()
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.stopLocked()
@@ -370,9 +433,12 @@ func newestFile(dir string) string {
 
 // waitNewFrame waits for vo=image to write a frame newer than `after`, reads
 // it once complete and removes it.
-func waitNewFrame(dir, after string, timeout time.Duration) ([]byte, error) {
+func waitNewFrame(dir, after string, timeout time.Duration, cancelled func() bool) ([]byte, error) {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
+		if cancelled != nil && cancelled() {
+			return nil, errThumbStale
+		}
 		if n := newestFile(dir); n != "" && n != after {
 			// Let the writer finish: the size settles.
 			var last int64 = -1

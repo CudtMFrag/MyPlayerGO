@@ -463,6 +463,7 @@ func (c *Controller) Stop() {
 	c.evc = nil
 	c.wid = 0
 	thumbs := c.thumbs
+	c.thumbs = nil
 	chFile := c.chaptersTempFile
 	c.chaptersTempFile = ""
 	cleanup := c.ipcCleanup
@@ -478,7 +479,11 @@ func (c *Controller) Stop() {
 	}
 
 	if thumbs != nil {
-		go thumbs.Close()
+		if runtime.GOOS == "windows" {
+			go thumbs.Close()
+		} else {
+			thumbs.Close()
+		}
 	}
 	if cc != nil {
 		_, _ = cc.call(300*time.Millisecond, "quit")
