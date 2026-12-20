@@ -1852,6 +1852,8 @@ export const zhCN = {
       needApp: '需要 MyPlayerGO {version}',
       outdated: '需要更新',
       incompatible: '扩展目录里暂无适配这个版本的更新',
+      platformUnavailable: '暂未提供当前系统版本的安装包',
+      platformUnavailableBadge: '待发布',
       toggleExtAria: '切换 {name}',
       ext: {
         bdjName: '蓝光菜单',

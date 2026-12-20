@@ -558,7 +558,7 @@ export type EnhanceFeatureKey = 'anime4k' | 'sdrToHdr' | 'hdrToSdr' | 'rtx';
 /** The extension catalogue (ExtensionCatalog): state ok | none (not published) | unavailable. */
 export interface ExtensionCatalog {
   state: 'ok' | 'none' | 'unavailable';
-  items: { id: string; version: string; size: number; newer: boolean; compatible: boolean; minApp?: string }[];
+  items: { id: string; version: string; size: number; newer: boolean; compatible: boolean; minApp?: string; platformUnavailable?: boolean }[];
   /** Installed version of each downloadable extension ('' when not installed). */
   installed: Record<string, string>;
 }

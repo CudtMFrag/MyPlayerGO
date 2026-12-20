@@ -755,3 +755,29 @@ func TestDiscMenuFallsBackWithoutBlurayMenu(t *testing.T) {
 		t.Fatalf("installed: %+v %v", out, err)
 	}
 }
+
+func TestCatalogPlatformUnavailable(t *testing.T) {
+	a := newTestAPI(t)
+	z, sum := bdjZip(t)
+	srv := catalogServer(t, map[string][]byte{"bdj-menu-1.0.zip": z}, []extcat.Entry{
+		{ID: extBDJ, Version: "1.0", Category: extcat.CatInteract, Platform: "plan9-386", Size: int64(len(z)), SHA256: sum, URL: "bdj-menu-1.0.zip"},
+	}, nil)
+	useCatalog(t, srv.URL+"/rel/extensions.json")
+	cat := a.ExtensionCatalog(true)
+	if cat.State != "ok" {
+		t.Fatalf("state = %q, want ok", cat.State)
+	}
+	var found *ExtCatalogItem
+	for i := range cat.Items {
+		if cat.Items[i].ID == extBDJ {
+			found = &cat.Items[i]
+			break
+		}
+	}
+	if found == nil || !found.PlatformUnavailable || found.Compatible || found.Newer {
+		t.Fatalf("expected PlatformUnavailable for %s, got %+v", extBDJ, found)
+	}
+	if _, err := a.ExtensionInstall(extBDJ); err == nil || !strings.Contains(err.Error(), i18n.T("ext.err.platformUnavailable")) {
+		t.Fatalf("expected platformUnavailable error, got %v", err)
+	}
+}

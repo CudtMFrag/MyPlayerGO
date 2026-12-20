@@ -1187,14 +1187,26 @@ const ExtensionList: React.FC<{ list: ExtensionItem[] }> = ({ list }) => {
         <SettingGroup title={tr('settings.lab.groupAvailable')}>
           {available.map((ext, idx) => {
             const o = offer(ext.id);
-            const blocked = o && !o.compatible;
+            const platformUnavailable = Boolean(o?.platformUnavailable);
+            const blocked = Boolean(o && !o.compatible && !platformUnavailable);
             return (
-              <ExtRow key={ext.id} ext={ext} last={idx === available.length - 1} sub={blocked ? tr('settings.lab.needApp', { version: vLabel(o.minApp) }) : extDescLabel(ext.id) || extTagLabel(ext.tag)}>
-                <span className="t-xs t-num whitespace-nowrap" style={{ color: 'var(--ink-3)' }}>
-                  {sizeOf(ext)}
-                </span>
+              <ExtRow
+                key={ext.id}
+                ext={ext}
+                last={idx === available.length - 1}
+                sub={platformUnavailable ? tr('settings.lab.platformUnavailable') : blocked ? tr('settings.lab.needApp', { version: vLabel(o!.minApp) }) : extDescLabel(ext.id) || extTagLabel(ext.tag)}
+              >
+                {!platformUnavailable && (
+                  <span className="t-xs t-num whitespace-nowrap" style={{ color: 'var(--ink-3)' }}>
+                    {sizeOf(ext)}
+                  </span>
+                )}
                 <Slot w={120}>
-                  <DownloadButton prog={extProgress[ext.id]} disabled={Boolean(blocked)} onClick={() => installExtension(ext.id)} />
+                  {platformUnavailable ? (
+                    <Badge tone="neutral">{tr('settings.lab.platformUnavailableBadge')}</Badge>
+                  ) : (
+                    <DownloadButton prog={extProgress[ext.id]} disabled={blocked} onClick={() => installExtension(ext.id)} />
+                  )}
                 </Slot>
               </ExtRow>
             );

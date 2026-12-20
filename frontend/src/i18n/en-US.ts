@@ -1853,6 +1853,8 @@ export const enUS = {
       needApp: 'Needs MyPlayerGO {version}',
       outdated: 'Needs an update',
       incompatible: 'No fitting version in the catalogue yet',
+      platformUnavailable: 'No package for this platform yet',
+      platformUnavailableBadge: 'Unavailable',
       toggleExtAria: 'Toggle {name}',
       ext: {
         bdjName: 'Blu-ray Menu',
