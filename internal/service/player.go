@@ -23,10 +23,11 @@ import (
 
 // PlayerWindowState tells the player pages how their window is shown.
 type PlayerWindowState struct {
-	Fullscreen bool `json:"fullscreen"`
-	Maximized  bool `json:"maximized"`
-	OnTop      bool `json:"onTop"`
-	Focused    bool `json:"focused"`
+	Fullscreen    bool `json:"fullscreen"`
+	Transitioning bool `json:"transitioning,omitempty"`
+	Maximized     bool `json:"maximized"`
+	OnTop         bool `json:"onTop"`
+	Focused       bool `json:"focused"`
 }
 
 var (
@@ -42,15 +43,20 @@ type playerShell struct {
 	mu sync.Mutex
 	// closing is open while a closed player window's mpv is being stopped
 	// and its progress saved (off the UI thread).
-	closing    chan struct{}
-	win        *mygo.Window
-	overlay    *mygo.Window
-	host       *winx.VideoHost
-	insets     winx.Insets
-	onTop      bool
-	fullscreen bool
-	showVideo  bool
-	lastSaved  time.Time
+	closing         chan struct{}
+	win             *mygo.Window
+	overlay         *mygo.Window
+	host            *winx.VideoHost
+	insets          winx.Insets
+	onTop           bool
+	fullscreen      bool
+	fsTransition    bool
+	fsTransitionGen int
+	stopFS          func()
+	lastWinState    PlayerWindowState
+	hasWinState     bool
+	showVideo       bool
+	lastSaved       time.Time
 	// popup is how the overlay window serves the windowed player as its
 	// popup layer over the picture: "off", "passive" (shows tooltips and
 	// the scrub preview, lets the mouse through) or "interactive" (a card).
@@ -222,12 +228,20 @@ func (a *AppAPI) ensurePlayerWindow(title string) (*mygo.Window, *winx.VideoHost
 	ps.host = host
 	ps.overlay = overlay
 	ps.fullscreen = false
+	ps.fsTransition = false
+	ps.hasWinState = false
 	ps.showVideo = false
 	ps.lastFS, ps.lastMax, ps.curtainOn = false, false, false
 	ps.popup, ps.popupWant, ps.hot = "", "", nil
 	in := ps.insets
 	ps.mu.Unlock()
 	host.SetInsets(in)
+	if !playerNeedsOverlay {
+		stopFS := winx.ObserveFullScreen(w.NativeHandle(), a.onPlayerFullscreenPhase)
+		ps.mu.Lock()
+		ps.stopFS = stopFS
+		ps.mu.Unlock()
+	}
 	a.setupThumbBar(w)
 
 	w.OnResize(func() {
@@ -237,15 +251,22 @@ func (a *AppAPI) ensurePlayerWindow(title string) (*mygo.Window, *winx.VideoHost
 		// full-screen event comes: that second layout was the jump.
 		ps.mu.Lock()
 		in := ps.insets
+		trans := ps.fsTransition
+		fsTarget := ps.fullscreen
 		ps.mu.Unlock()
 		fs, mx := w.IsFullScreen(), w.IsMaximized()
+		if trans {
+			fs = fsTarget
+		}
 		ow, oh := host.Size()
 		if fs {
 			host.SetInsets(winx.Insets{})
 		} else {
 			host.SetInsets(in)
 		}
-		a.curtainIfReshaped(host, ow, oh, fs, mx)
+		if playerNeedsCurtain {
+			a.curtainIfReshaped(host, ow, oh, fs, mx)
+		}
 		a.placePopupLayer()
 		a.emitPlayerWindowState()
 	})
@@ -442,12 +463,16 @@ func (a *AppAPI) onPlayerClosed(w *mygo.Window) {
 		ps.mu.Unlock()
 		return
 	}
-	host, overlay := ps.host, ps.overlay
-	ps.win, ps.host, ps.overlay = nil, nil, nil
-	ps.fullscreen = false
+	host, overlay, stopFS := ps.host, ps.overlay, ps.stopFS
+	ps.win, ps.host, ps.overlay, ps.stopFS = nil, nil, nil, nil
+	ps.fullscreen, ps.fsTransition, ps.hasWinState = false, false, false
 	done := make(chan struct{})
 	ps.closing = done
 	ps.mu.Unlock()
+
+	if stopFS != nil {
+		stopFS()
+	}
 
 	if overlay != nil && !overlay.IsDestroyed() {
 		overlay.Close()
@@ -491,7 +516,84 @@ func (a *AppAPI) onPlayerClosed(w *mygo.Window) {
 	go work()
 }
 
+// onPlayerFullscreenPhase handles AppKit's will/did/fail full-screen
+// notifications on macOS so the page switches layout once before the Spaces
+// animation starts (not after it finishes) and fades the title cleanly across
+// the transition.
+func (a *AppAPI) onPlayerFullscreenPhase(phase string) {
+	ps := a.playerShell()
+	ps.mu.Lock()
+	host, insets := ps.host, ps.insets
+	switch phase {
+	case "will-enter":
+		ps.fullscreen = true
+		ps.fsTransition = true
+		ps.fsTransitionGen++
+	case "did-enter":
+		ps.fullscreen = true
+		ps.fsTransition = false
+		ps.fsTransitionGen++
+	case "will-exit":
+		ps.fullscreen = false
+		ps.fsTransition = true
+		ps.fsTransitionGen++
+	case "did-exit":
+		ps.fullscreen = false
+		ps.fsTransition = true
+		ps.fsTransitionGen++
+		gen := ps.fsTransitionGen
+		time.AfterFunc(45*time.Millisecond, func() {
+			ps.mu.Lock()
+			if ps.fsTransitionGen != gen {
+				ps.mu.Unlock()
+				return
+			}
+			ps.fsTransition = false
+			ps.mu.Unlock()
+			a.emitPlayerWindowState()
+		})
+	case "fail-enter":
+		ps.fullscreen = false
+		ps.fsTransition = false
+		ps.fsTransitionGen++
+	case "fail-exit":
+		ps.fullscreen = true
+		ps.fsTransition = false
+		ps.fsTransitionGen++
+	default:
+		ps.mu.Unlock()
+		return
+	}
+	fs := ps.fullscreen
+	ps.mu.Unlock()
+
+	if phase == "will-enter" || phase == "will-exit" {
+		go a.mpv.ResetIslandBlur()
+	}
+	// Do not resize the video surface at will-enter / will-exit while the
+	// window still has its old bounds: that triggered an extra intermediate
+	// Vulkan swapchain (e.g. fullscreen width minus windowed bars). w.OnResize
+	// applies the target insets atomically with the window's new bounds; we
+	// only enforce them here on completion/failure as a safety net.
+	if host != nil && phase != "will-enter" && phase != "will-exit" {
+		if fs {
+			host.SetInsets(winx.Insets{})
+		} else {
+			host.SetInsets(insets)
+		}
+	}
+	a.emitPlayerWindowState()
+}
+
 func (a *AppAPI) onPlayerFullscreen(on bool) {
+	if !playerNeedsOverlay {
+		// macOS updates layout, insets, and blur via onPlayerFullscreenPhase
+		// at will-enter / will-exit so the transition never flips at the end.
+		if s := a.mpv.Snapshot(); s.Running {
+			a.emitMpvState(s, false)
+		}
+		return
+	}
 	go a.mpv.ResetIslandBlur()
 	ps := a.playerShell()
 	ps.mu.Lock()
@@ -547,6 +649,15 @@ func (a *AppAPI) playerWindows() []*mygo.Window {
 
 func (a *AppAPI) emitPlayerWindowState() {
 	st := a.PlayerGetWindowState()
+	ps := a.playerShell()
+	ps.mu.Lock()
+	if ps.hasWinState && ps.lastWinState == st {
+		ps.mu.Unlock()
+		return
+	}
+	ps.lastWinState = st
+	ps.hasWinState = true
+	ps.mu.Unlock()
 	for _, w := range a.playerWindows() {
 		_ = PlayerWindowEvent.Emit(w, st)
 	}
@@ -861,9 +972,9 @@ func (a *AppAPI) PlayerSetInsets(top, right, bottom, left float64) {
 func (a *AppAPI) PlayerGetWindowState() PlayerWindowState {
 	ps := a.playerShell()
 	ps.mu.Lock()
-	w, onTop, fs := ps.win, ps.onTop, ps.fullscreen
+	w, onTop, fs, trans := ps.win, ps.onTop, ps.fullscreen, ps.fsTransition
 	ps.mu.Unlock()
-	st := PlayerWindowState{OnTop: onTop, Fullscreen: fs}
+	st := PlayerWindowState{OnTop: onTop, Fullscreen: fs, Transitioning: trans}
 	if w != nil && !w.IsDestroyed() {
 		st.Maximized = w.IsMaximized()
 		st.Focused = w.IsFocused()
@@ -896,9 +1007,17 @@ func (a *AppAPI) PlayerWindowAction(ctx context.Context, action string) {
 	case "close":
 		w.Close()
 	case "fullscreen":
-		w.SetFullScreen(!w.IsFullScreen())
+		ps.mu.Lock()
+		busy := ps.fsTransition
+		ps.mu.Unlock()
+		if !busy {
+			w.SetFullScreen(!w.IsFullScreen())
+		}
 	case "exit-fullscreen":
-		if w.IsFullScreen() {
+		ps.mu.Lock()
+		busy := ps.fsTransition
+		ps.mu.Unlock()
+		if !busy && w.IsFullScreen() {
 			w.SetFullScreen(false)
 		}
 	case "ontop":

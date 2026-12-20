@@ -343,3 +343,6 @@ func (v *VideoHost) Destroy() {
 		procDestroyWindow.Call(h)
 	}
 }
+
+// ObserveFullScreen is a no-op on Windows.
+func ObserveFullScreen(parent uintptr, cb func(phase string)) func() { return func() {} }

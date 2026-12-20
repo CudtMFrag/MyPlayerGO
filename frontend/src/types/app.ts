@@ -957,6 +957,7 @@ export interface MpvLiveSnapshot {
 
 export interface PlayerWindowState {
   fullscreen: boolean;
+  transitioning?: boolean;
   maximized: boolean;
   onTop: boolean;
   focused: boolean;

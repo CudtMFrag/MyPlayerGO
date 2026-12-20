@@ -7,4 +7,5 @@ package service
 const (
 	playerPageURL      = "/?mode=player&unified=1"
 	playerNeedsOverlay = false
+	playerNeedsCurtain = false
 )

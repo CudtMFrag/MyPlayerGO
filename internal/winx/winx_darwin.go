@@ -429,7 +429,13 @@ func (v *VideoHost) applyMain() {
 				Origin: nsPoint{X: xPts, Y: yPts},
 				Size:   nsSize{Width: wPts, Height: hPts},
 			}
-			msgSetRect(view, sel("setFrame:"), frame)
+			cur := msgRect(view, sel("frame"))
+			if math.Abs(cur.Origin.X-frame.Origin.X) > 0.01 ||
+				math.Abs(cur.Origin.Y-frame.Origin.Y) > 0.01 ||
+				math.Abs(cur.Size.Width-frame.Size.Width) > 0.01 ||
+				math.Abs(cur.Size.Height-frame.Size.Height) > 0.01 {
+				msgSetRect(view, sel("setFrame:"), frame)
+			}
 
 			scale := 1.0
 			if win != 0 {
@@ -449,6 +455,111 @@ func (v *VideoHost) applyMain() {
 		if show {
 			hidden = 0
 		}
-		send(view, "setHidden:", hidden)
+		if sendBool(view, "isHidden") != (hidden != 0) {
+			send(view, "setHidden:", hidden)
+		}
 	})
+}
+
+var (
+	fsObsOnce sync.Once
+	fsObsCls  objc.Class
+	fsObsMu   sync.Mutex
+	fsObsMap  = map[objc.ID]func(string){}
+)
+
+func initFullScreenObserverClass() {
+	fsObsOnce.Do(func() {
+		initObjC()
+		dispatch := func(self objc.ID, phase string) {
+			fsObsMu.Lock()
+			cb := fsObsMap[self]
+			fsObsMu.Unlock()
+			if cb != nil {
+				cb(phase)
+			}
+		}
+		cls, err := objc.RegisterClass(
+			"MPGFullScreenObserver",
+			objc.GetClass("NSObject"),
+			nil,
+			nil,
+			[]objc.MethodDef{
+				{Cmd: sel("onWillEnter:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { dispatch(self, "will-enter") }},
+				{Cmd: sel("onDidEnter:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { dispatch(self, "did-enter") }},
+				{Cmd: sel("onWillExit:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { dispatch(self, "will-exit") }},
+				{Cmd: sel("onDidExit:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { dispatch(self, "did-exit") }},
+				{Cmd: sel("onDidFailEnter:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { dispatch(self, "fail-enter") }},
+				{Cmd: sel("onDidFailExit:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { dispatch(self, "fail-exit") }},
+			},
+		)
+		if err == nil {
+			fsObsCls = cls
+		}
+	})
+}
+
+// ObserveFullScreen subscribes to AppKit's native full-screen lifecycle
+// notifications (will-enter, did-enter, will-exit, did-exit, fail-enter,
+// fail-exit) for parent (NSWindow*). Call the returned stop function on close.
+func ObserveFullScreen(parent uintptr, cb func(phase string)) func() {
+	if parent == 0 || cb == nil {
+		return func() {}
+	}
+	initFullScreenObserverClass()
+	if fsObsCls == 0 {
+		return func() {}
+	}
+	var obs objc.ID
+	attach := func() {
+		withPool(func() {
+			obs = send(send(objc.ID(fsObsCls), "alloc"), "init")
+			if obs == 0 {
+				return
+			}
+			fsObsMu.Lock()
+			fsObsMap[obs] = cb
+			fsObsMu.Unlock()
+			nc := send(objc.ID(objc.GetClass("NSNotificationCenter")), "defaultCenter")
+			pairs := [][2]string{
+				{"onWillEnter:", "NSWindowWillEnterFullScreenNotification"},
+				{"onDidEnter:", "NSWindowDidEnterFullScreenNotification"},
+				{"onWillExit:", "NSWindowWillExitFullScreenNotification"},
+				{"onDidExit:", "NSWindowDidExitFullScreenNotification"},
+				{"onDidFailEnter:", "NSWindowDidFailToEnterFullScreenNotification"},
+				{"onDidFailExit:", "NSWindowDidFailToExitFullScreenNotification"},
+			}
+			for _, p := range pairs {
+				send(nc, "addObserver:selector:name:object:", uintptr(obs), uintptr(sel(p[0])), uintptr(nsString(p[1])), parent)
+			}
+		})
+	}
+	if isMainThread() {
+		attach()
+	} else {
+		mygo.RunOnMain(attach)
+	}
+	if obs == 0 {
+		return func() {}
+	}
+	var stopOnce sync.Once
+	return func() {
+		stopOnce.Do(func() {
+			detach := func() {
+				withPool(func() {
+					nc := send(objc.ID(objc.GetClass("NSNotificationCenter")), "defaultCenter")
+					send(nc, "removeObserver:", uintptr(obs))
+					fsObsMu.Lock()
+					delete(fsObsMap, obs)
+					fsObsMu.Unlock()
+					send(obs, "release")
+				})
+			}
+			if isMainThread() {
+				detach()
+			} else {
+				mygo.RunOnMain(detach)
+			}
+		})
+	}
 }

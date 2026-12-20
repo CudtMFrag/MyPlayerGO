@@ -39,3 +39,6 @@ func (v *VideoHost) Hide() {}
 
 // Destroy is a no-op on unsupported platforms.
 func (v *VideoHost) Destroy() {}
+
+// ObserveFullScreen is a no-op on non-macOS platforms.
+func ObserveFullScreen(parent uintptr, cb func(phase string)) func() { return func() {} }

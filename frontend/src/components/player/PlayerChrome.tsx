@@ -81,6 +81,7 @@ export const PlayerChrome: React.FC<{
   const tr = useT();
   const s = ctl.snap;
   const fullscreen = ctl.win.fullscreen;
+  const transitioning = Boolean(ctl.win.transitioning);
   // Overlay layout: the desktop overlay window, or unified/simulator in full screen.
   const overlayLayout = surface === 'overlay' || ((surface === 'sim' || surface === 'unified') && fullscreen);
   const desktopWin = surface === 'window' || surface === 'unified';
@@ -391,7 +392,7 @@ export const PlayerChrome: React.FC<{
   const rootRef = useRef<HTMLDivElement | null>(null);
   const blur = useRef({ level: 0, timer: 0, rects: [] as number[], title: [] as number[], key: '' });
   const blurOff = useBlurOff();
-  const islandBlurOn = (surface === 'overlay' || (surface === 'unified' && fullscreen)) && ctl.kind === 'mpv';
+  const islandBlurOn = (surface === 'overlay' || (surface === 'unified' && fullscreen)) && ctl.kind === 'mpv' && !transitioning;
   useEffect(() => {
     if (!islandBlurOn) return;
     const b = blur.current;
@@ -490,13 +491,13 @@ export const PlayerChrome: React.FC<{
   /* ---------- Insets for the native picture (window) ---------- */
   const lastInsets = useRef('');
   const reportInsets = useCallback(() => {
-    if (!desktopWin || overlayLayout || !onInsets) return;
+    if (!desktopWin || overlayLayout || transitioning || !onInsets) return;
     const bottom = bottomRef.current?.offsetHeight ?? 0;
     const key = `${TOP_H},${bottom}`;
     if (key === lastInsets.current) return;
     lastInsets.current = key;
     onInsets(TOP_H, 0, bottom, 0);
-  }, [desktopWin, overlayLayout, onInsets]);
+  }, [desktopWin, overlayLayout, transitioning, onInsets]);
   useLayoutEffect(() => {
     if (overlayLayout) lastInsets.current = '';
     else reportInsets();
@@ -849,7 +850,7 @@ export const PlayerChrome: React.FC<{
   // Windowed: a bar above the picture with the window's caption buttons.
   // Full screen: no bar at all, only floating islands over the picture.
   const topBar = overlayLayout ? (
-    <div className={`pointer-events-none relative z-20 flex shrink-0 items-start justify-between gap-3 px-4 pt-4 chrome-fade ${chromeShown ? '' : 'chrome-hidden-top'}`} data-tip-mode={tipMode}>
+    <div className={`pointer-events-none relative z-20 flex shrink-0 items-start justify-between gap-3 px-4 pt-4 chrome-fade ${chromeShown && !transitioning ? '' : 'chrome-hidden-top'} ${transitioning ? 'chrome-snap' : ''}`} data-tip-mode={tipMode}>
       <div className="fs-title pointer-events-auto max-w-[min(680px,62vw)] pt-2 pl-2" {...hover}>
         {titleBlock}
       </div>
@@ -865,7 +866,7 @@ export const PlayerChrome: React.FC<{
       data-tip-mode={tipMode}
       {...hover}
     >
-      <div className="min-w-0 flex-1">{titleBlock}</div>
+      <div className={`player-title-fade min-w-0 flex-1 ${transitioning ? 'player-title-hidden' : ''}`}>{titleBlock}</div>
       {desktopWin && !s.discMenuActive && (
         <button
           type="button"
@@ -887,7 +888,7 @@ export const PlayerChrome: React.FC<{
   const bottomBar = (
     <div
       ref={bottomRef}
-      className={`relative z-20 shrink-0 px-3 pt-2 pb-3 ${overlayLayout ? `pointer-events-none chrome-fade px-4 pb-4 ${chromeShown ? '' : 'chrome-hidden-bottom'}` : 'player-bar player-bar-bottom'}`}
+      className={`relative z-20 shrink-0 px-3 pt-2 pb-3 ${overlayLayout ? `pointer-events-none chrome-fade px-4 pb-4 ${chromeShown && !transitioning ? '' : 'chrome-hidden-bottom'} ${transitioning ? 'chrome-snap' : ''}` : 'player-bar player-bar-bottom'}`}
       data-tip-mode={tipMode}
     >
       <div className={`pod scrub-pod pointer-events-auto relative ${overlayLayout ? 'glass' : ''}`} {...hover}>
