@@ -110,6 +110,7 @@ func main() {
 	standaloneMode := instanceMode || (directFile != "" && st.Snapshot().Settings.StandaloneOnOpen)
 
 	api := service.NewAppAPI(st, fontIndexer, gw, mpvCtrl, standaloneMode)
+	defer api.CloseFrameThumbs()
 	mygo.Bind(api)
 	service.StartDebugBridge(api)
 	// AI 接入: the local agent API (when turned on); never in an extra player.
@@ -220,6 +221,7 @@ func main() {
 			stopAndQuit()
 			return
 		}
+		api.CloseFrameThumbs()
 		service.MarkQuitting()
 		service.AccountSyncOnQuit(api)
 	})

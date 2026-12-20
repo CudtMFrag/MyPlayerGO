@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
 )
 
 func TestDarwinPlatformHelpers(t *testing.T) {
@@ -48,6 +50,11 @@ func TestDarwinPlatformHelpers(t *testing.T) {
 	}
 	if isLocalFile("local", "https://example.com/stream.m3u8") {
 		t.Fatal("expected URL not to be local")
+	}
+
+	// Audio files never trigger video frame-thumbnail extraction.
+	if vfs.IsAudioFile("/Users/example/song.flac") != true {
+		t.Fatal("expected flac to be recognized as audio")
 	}
 
 	// macOS CJK subtitle fonts are discovered from system font folders.
