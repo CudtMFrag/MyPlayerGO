@@ -3,6 +3,7 @@ package vfs
 import (
 	"crypto/tls"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,12 +19,32 @@ import (
 )
 
 var (
-	httpStrict   = &http.Client{Timeout: 15 * time.Second, Transport: newTransport(false)}
-	httpInsecure = &http.Client{Timeout: 15 * time.Second, Transport: newTransport(true)}
+	httpStrict   = &http.Client{Timeout: 15 * time.Second, Transport: newTransport(false), CheckRedirect: keepTokensHome}
+	httpInsecure = &http.Client{Timeout: 15 * time.Second, Transport: newTransport(true), CheckRedirect: keepTokensHome}
 	// Streaming clients have no overall timeout: a film streams for hours.
-	streamStrict   = &http.Client{Transport: newTransport(false)}
-	streamInsecure = &http.Client{Transport: newTransport(true)}
+	streamStrict   = &http.Client{Transport: newTransport(false), CheckRedirect: keepTokensHome}
+	streamInsecure = &http.Client{Transport: newTransport(true), CheckRedirect: keepTokensHome}
 )
+
+// tokenHeaders are the media servers' own login headers; Go drops only
+// Authorization and cookies on a redirect to another host.
+var tokenHeaders = []string{"X-Plex-Token", "X-Emby-Token", "X-MediaBrowser-Token", "X-Emby-Authorization"}
+
+// keepTokensHome follows redirects (at most 10, as Go does) but sends no
+// login header to another host, nor over plain HTTP after HTTPS.
+func keepTokensHome(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	first := via[0].URL
+	if !strings.EqualFold(req.URL.Host, first.Host) || (first.Scheme == "https" && req.URL.Scheme != "https") {
+		for _, h := range tokenHeaders {
+			req.Header.Del(h)
+		}
+		req.Header.Del("Authorization")
+	}
+	return nil
+}
 
 func newTransport(insecure bool) *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
@@ -92,9 +113,7 @@ func propfind(srv store.MountServer, target, depth string) (*davMultistatus, err
 	}
 	req.Header.Set("Depth", depth)
 	req.Header.Set("Content-Type", "application/xml; charset=utf-8")
-	if srv.Username != "" {
-		req.SetBasicAuth(srv.Username, srv.Password)
-	}
+	davAuth(req, srv)
 	resp, err := clientFor(srv).Do(req)
 	if err != nil {
 		return nil, Humanize(err, EndpointOf(srv).Port)
@@ -237,9 +256,7 @@ func isDAVBdmv(srv store.MountServer, baseURL string) bool {
 	found := false
 	req, err := http.NewRequest(http.MethodHead, strings.TrimRight(baseURL, "/")+"/BDMV/index.bdmv", nil)
 	if err == nil {
-		if srv.Username != "" {
-			req.SetBasicAuth(srv.Username, srv.Password)
-		}
+		davAuth(req, srv)
 		if resp, err := clientFor(srv).Do(req); err == nil {
 			resp.Body.Close()
 			found = resp.StatusCode >= 200 && resp.StatusCode < 300

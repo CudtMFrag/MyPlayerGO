@@ -465,6 +465,8 @@ func (c *Controller) Stop() {
 	c.chaptersTempFile = ""
 	c.discStreams = nil
 	c.discLangApplied = false
+	// A handover the menu armed must not open the disc again once closed.
+	c.resetDiscMenu()
 	c.mu.Unlock()
 
 	if chFile != "" {
@@ -855,6 +857,7 @@ func (c *Controller) watchExit(launched *exec.Cmd) {
 	c.cmdc, c.evc = nil, nil
 	c.snap.Running = false
 	c.dirty = true
+	c.resetDiscMenu()
 	onExit := c.OnExit
 	c.mu.Unlock()
 	cc.close()

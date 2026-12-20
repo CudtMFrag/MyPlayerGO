@@ -111,9 +111,9 @@ var enUS = map[string]string{
 	"svc.err.accountPassRequired": "Enter this account's password",
 	"svc.err.smbParse":            "Unable to parse SMB address: %s",
 	"svc.err.smbNotFound":         "Matching SMB server not found",
-	"svc.err.webdavIsoMenu":       "Blu-ray menus are not supported for ISO images over WebDAV; use a local file or SMB share",
+	"svc.err.webdavIsoMenu":       "This player's mpv can't open Blu-ray menus of ISO images over WebDAV; update MyPlayerGO, or play the main feature directly",
 	"svc.err.smbMenuAccess":       "Unable to access Blu-ray menu via Windows share: %v",
-	"svc.err.webdavDiscMenu":      "Interactive menus are not supported for Blu-ray discs over WebDAV; use direct playback or SMB",
+	"svc.err.webdavDiscMenu":      "This player's mpv can't open Blu-ray menus of discs over WebDAV; update MyPlayerGO, or play the main feature directly",
 	"svc.err.remoteIso":           "Can't read this ISO image",
 	"svc.err.discNoTitle":         "No playable titles found on this Blu-ray disc",
 	"svc.err.smbPathParse":        "Unable to parse SMB path: %s",
@@ -164,7 +164,7 @@ var enUS = map[string]string{
 	"ext.err.incompatible":  "The catalogue's version doesn't fit this version of MyPlayerGO",
 	"ext.err.badZipPath":    "The archive contains an unsafe path",
 	"svc.disc.menuMissing":  "Blu-ray Menu isn't installed, so the main feature plays directly. Download it in Settings › Extensions",
-	"svc.disc.remoteNoMenu": "Disc menus aren't available on this kind of server, so the main feature plays directly",
+	"svc.disc.remoteNoMenu": "This player's mpv can't open disc menus on this kind of server, so the main feature plays directly. Update MyPlayerGO to get them",
 	"svc.disc.menuOff":      "Blu-ray Menu is turned off, so the main feature plays directly",
 
 	// Scraper providers & errors

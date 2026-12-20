@@ -2,6 +2,7 @@ package mpv
 
 import (
 	"math"
+	"os/exec"
 	"strconv"
 	"testing"
 	"time"
@@ -84,6 +85,7 @@ func TestImageSubPeak(t *testing.T) {
 func TestHandoffRearmsForNextTitle(t *testing.T) {
 	got := make(chan string, 2)
 	c := &Controller{OnDiscFeature: func(pl string, _ float64, _ int) { got <- pl }}
+	c.cmd = &exec.Cmd{}
 	c.currentReq.BlurayMenu = true
 	c.disc = discMenuState{edition: 17, playlist: "00093", dur: 124, picked: true}
 	c.checkHandoff()
@@ -98,6 +100,22 @@ func TestHandoffRearmsForNextTitle(t *testing.T) {
 		}
 	case <-time.After(handoffSettle + 2*time.Second):
 		t.Fatal("nothing handed over")
+	}
+}
+
+// The player closed while a handover was armed: the disc doesn't open again.
+func TestHandoffDroppedOnStop(t *testing.T) {
+	got := make(chan string, 1)
+	c := &Controller{OnDiscFeature: func(pl string, _ float64, _ int) { got <- pl }}
+	c.cmd = &exec.Cmd{}
+	c.currentReq.BlurayMenu = true
+	c.disc = discMenuState{edition: 19, playlist: "00800", dur: 9318}
+	c.checkHandoff()
+	c.Stop()
+	select {
+	case pl := <-got:
+		t.Fatalf("handed over %s after the player closed", pl)
+	case <-time.After(handoffSettle + time.Second):
 	}
 }
 

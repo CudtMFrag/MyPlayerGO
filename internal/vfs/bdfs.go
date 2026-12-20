@@ -3,6 +3,7 @@ package vfs
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -120,7 +121,18 @@ func (g *Gateway) listBDFS(w http.ResponseWriter, root bdRoot, rel string) {
 	var out []ent
 	addr := discAddr(root, rel)
 	if isLocalDisc(root) {
-		des, err := os.ReadDir(addr)
+		// Through os.Root: a link inside the disc can't lead out of it.
+		r, err := os.OpenRoot(root.addr)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		defer r.Close()
+		name := rel
+		if name == "" {
+			name = "."
+		}
+		des, err := fs.ReadDir(r.FS(), name)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
@@ -161,7 +173,13 @@ func (g *Gateway) listBDFS(w http.ResponseWriter, root bdRoot, rel string) {
 func (g *Gateway) serveBDFS(w http.ResponseWriter, r *http.Request, root bdRoot, rel string) {
 	addr := discAddr(root, rel)
 	if isLocalDisc(root) {
-		http.ServeFile(w, r, addr)
+		dr, err := os.OpenRoot(root.addr)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer dr.Close()
+		http.ServeFileFS(w, r, dr.FS(), rel)
 		return
 	}
 	r2 := r.Clone(r.Context())

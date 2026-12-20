@@ -31,9 +31,7 @@ func davDo(srv store.MountServer, method, target string, body []byte) (*http.Res
 	if err != nil {
 		return nil, userErr(i18n.T("vfs.err.badAddress"), err)
 	}
-	if srv.Username != "" {
-		req.SetBasicAuth(srv.Username, srv.Password)
-	}
+	davAuth(req, srv)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -117,9 +115,7 @@ func DavList(srv store.MountServer, sub string) ([]string, error) {
 	}
 	req.Header.Set("Depth", "1")
 	req.Header.Set("Content-Type", "application/xml; charset=utf-8")
-	if srv.Username != "" {
-		req.SetBasicAuth(srv.Username, srv.Password)
-	}
+	davAuth(req, srv)
 	resp, err := clientFor(srv).Do(req)
 	if err != nil {
 		return nil, Humanize(err, EndpointOf(srv).Port)

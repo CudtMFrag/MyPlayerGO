@@ -1,6 +1,8 @@
 package vfs
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -87,6 +89,17 @@ func rfsKey(srv store.MountServer) string {
 	return strings.Join([]string{srv.ID, srv.Protocol, e.Scheme, e.HostPort(), e.Path, srv.Username, srv.Password,
 		srv.PrivateKey, srv.KeyPassphrase, strconv.Itoa(srv.UID), strconv.Itoa(srv.GID), strconv.Itoa(srv.MountPort),
 		strconv.FormatBool(srv.SkipTLSVerify)}, "\x00")
+}
+
+// cacheSpace names where a server's data comes from (protocol, address,
+// root, account) for the block cache, so a server edited to point
+// elsewhere under the same ID reads nothing of the old one. A hash: no
+// login detail is in it.
+func cacheSpace(srv store.MountServer) string {
+	e := EndpointOf(srv)
+	sum := sha256.Sum256([]byte(strings.Join([]string{srv.ID, srv.Protocol, e.Scheme, strings.ToLower(e.HostPort()), e.Path, srv.Username,
+		strconv.Itoa(srv.UID), strconv.Itoa(srv.GID), strconv.Itoa(srv.MountPort)}, "\x00")))
+	return hex.EncodeToString(sum[:12])
 }
 
 /* ---------- Addresses ---------- */
@@ -439,15 +452,26 @@ func isRFSTransportErr(err error) bool {
 		strings.Contains(s, "timeout") || strings.Contains(s, "deadline exceeded")
 }
 
+// rfsOpTimeout bounds one call on a pooled connection (a listing, a stat,
+// an open, a small file): a server that stops answering on a connection
+// that stays up would otherwise hold the call, and its gateway request,
+// forever.
+const rfsOpTimeout = 60 * time.Second
+
 // withRFSEntry runs fn on a pooled connection, reconnecting once when the
-// connection has gone stale (server restart, network change).
+// connection has gone stale (server restart, network change) or stalls.
 func withRFSEntry(srv store.MountServer, fn func(e *rfsEntry) error) error {
 	for attempt := 0; attempt < 2; attempt++ {
 		e, err := rfsAcquire(srv)
 		if err != nil {
 			return err
 		}
+		// Closing the connection ends the stuck call with a transport error.
+		dog := time.AfterFunc(rfsOpTimeout, func() { _ = e.c.Close() })
 		err = fn(e)
+		if !dog.Stop() && err == nil {
+			err = os.ErrDeadlineExceeded // finished as it was closed: not to be used
+		}
 		if err == nil {
 			rfsRelease(e)
 			return nil
@@ -711,7 +735,7 @@ func AcquireRFSHandle(srv store.MountServer, p string) (*rfsHandle, error) {
 		return nil, err
 	}
 	h := &rfsHandle{srv: srv, path: p, hk: hk, size: o.f.Size(), mod: o.f.ModTime(), cur: o, refs: 1}
-	h.key = fmt.Sprintf("rfs\x00%s\x00%s\x00%d\x00%d", srv.ID, p, h.size, h.mod.UnixNano())
+	h.key = fmt.Sprintf("rfs\x00%s\x00%s\x00%d\x00%d", cacheSpace(srv), p, h.size, h.mod.UnixNano())
 	rfsHandles.Lock()
 	if old := rfsHandles.m[hk]; old != nil {
 		old.refs++

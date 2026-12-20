@@ -3,6 +3,7 @@ package vfs
 import (
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -91,6 +92,32 @@ func (e Endpoint) BaseURL(protocol string) string {
 		p = ""
 	}
 	return e.Scheme + "://" + host + p
+}
+
+// OnHTTPServer reports whether target is an address of srv's own HTTP
+// server (same scheme, host and port): its login goes nowhere else.
+func OnHTTPServer(srv store.MountServer, target string) bool {
+	u, err := url.Parse(target)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	e := EndpointOf(srv)
+	port := defaultHTTPPort(u.Scheme)
+	if p := u.Port(); p != "" {
+		port, _ = strconv.Atoi(p)
+	}
+	want := e.Port
+	if want == 0 {
+		want = defaultHTTPPort(e.Scheme)
+	}
+	return strings.EqualFold(u.Scheme, e.Scheme) && strings.EqualFold(u.Hostname(), e.Host) && port == want
+}
+
+// davAuth adds srv's login to req, only when req goes to srv itself.
+func davAuth(req *http.Request, srv store.MountServer) {
+	if srv.Username != "" && OnHTTPServer(srv, req.URL.String()) {
+		req.SetBasicAuth(srv.Username, srv.Password)
+	}
 }
 
 func defaultHTTPPort(scheme string) int {

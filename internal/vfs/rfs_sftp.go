@@ -133,13 +133,15 @@ func dialSFTP(srv store.MountServer, timeout time.Duration, learn bool) (*sftpCo
 		}
 		return nil, seen, err
 	}
-	_ = tcp.SetDeadline(time.Time{})
 	client := ssh.NewClient(cc, chans, reqs)
+	// The deadline also covers starting the SFTP subsystem: a server that
+	// logs in and then never answers there would hang the dial.
 	sc, err := sftp.NewClient(client, sftp.UseConcurrentReads(true), sftp.MaxConcurrentRequestsPerFile(16))
 	if err != nil {
 		_ = client.Close()
 		return nil, seen, err
 	}
+	_ = tcp.SetDeadline(time.Time{})
 	if learn && strings.TrimSpace(srv.HostKey) == "" && srv.ID != "" && HostKeyLearned != nil {
 		HostKeyLearned(srv.ID, seen)
 	}

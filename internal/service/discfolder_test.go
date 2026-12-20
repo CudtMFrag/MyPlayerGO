@@ -1,6 +1,25 @@
 package service
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
+)
+
+// The menu started a title direct playback doesn't list (a short extra):
+// the handover fails, so the menu goes on, instead of opening the film.
+func TestHandoffToUnlistedTitle(t *testing.T) {
+	info := &vfs.DiscInfo{Titles: []vfs.DiscTitle{{Playlist: "00800", Duration: 7200, Main: true, Clips: []vfs.DiscClip{{}}}}}
+	clip := func(string) string { return "http://gw/x.m2ts" }
+	if _, err := applyDirectDisc(mpv.PlayRequest{FromMenu: true, DiscPlaylist: "00100"}, info, clip); err == nil {
+		t.Fatal("handed over to the main feature")
+	}
+	out, err := applyDirectDisc(mpv.PlayRequest{DiscPlaylist: "00100"}, info, clip)
+	if err != nil || out.DiscPlaylist != "00800" {
+		t.Fatalf("a direct play of an unknown playlist still plays the film: %v %s", err, out.DiscPlaylist)
+	}
+}
 
 func TestMayBeDiscFolder(t *testing.T) {
 	cases := map[string]bool{

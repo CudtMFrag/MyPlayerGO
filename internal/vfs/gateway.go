@@ -113,7 +113,7 @@ func (g *Gateway) handleWebDAV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Only proxy to the server's own host.
-	if tu, err := url.Parse(target); err != nil || !strings.EqualFold(tu.Hostname(), EndpointOf(srv).Host) {
+	if !OnHTTPServer(srv, target) {
 		http.Error(w, "forbidden target", http.StatusForbidden)
 		return
 	}

@@ -111,9 +111,9 @@ var zhCN = map[string]string{
 	"svc.err.accountPassRequired": "请输入这个账户的密码",
 	"svc.err.smbParse":            "无法解析 SMB 地址：%s",
 	"svc.err.smbNotFound":         "找不到对应的 SMB 服务器",
-	"svc.err.webdavIsoMenu":       "WebDAV 上的 ISO 镜像暂不支持蓝光菜单，请改用本地或 SMB 共享",
+	"svc.err.webdavIsoMenu":       "当前的播放组件打不开 WebDAV 上 ISO 镜像的蓝光菜单，请更新 MyPlayerGO，或改为直接播放正片",
 	"svc.err.smbMenuAccess":       "无法通过 Windows 共享访问蓝光菜单：%v",
-	"svc.err.webdavDiscMenu":      "WebDAV 蓝光原盘暂不支持交互菜单，请使用直播模式或 SMB 共享",
+	"svc.err.webdavDiscMenu":      "当前的播放组件打不开 WebDAV 上蓝光原盘的菜单，请更新 MyPlayerGO，或改为直接播放正片",
 	"svc.err.remoteIso":           "无法读取这个 ISO 镜像",
 	"svc.err.discNoTitle":         "这个蓝光原盘里没有可播放的标题",
 	"svc.err.smbPathParse":        "无法解析 SMB 路径：%s",
@@ -164,7 +164,7 @@ var zhCN = map[string]string{
 	"ext.err.incompatible":  "扩展目录里的版本不适用于这个版本的 MyPlayerGO",
 	"ext.err.badZipPath":    "压缩包里有不安全的路径",
 	"svc.disc.menuMissing":  "未安装蓝光菜单，已直接播放正片。可在 设置 › 扩展插件 下载",
-	"svc.disc.remoteNoMenu": "这类服务器不支持蓝光菜单，已直接播放正片",
+	"svc.disc.remoteNoMenu": "当前的播放组件打不开这类服务器上的蓝光菜单，已直接播放正片。更新 MyPlayerGO 后可用",
 	"svc.disc.menuOff":      "蓝光菜单已关闭，已直接播放正片",
 
 	// Scraper providers & errors

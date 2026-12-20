@@ -871,7 +871,7 @@ func (d *downloads) fetch(ctx context.Context, srv store.MountServer, e dlEntry,
 			return 0, permanent(dlUserErr("dl.err.unsupported"))
 		}
 		auth := func(r *http.Request) {
-			if srv.Username != "" {
+			if srv.Username != "" && vfs.OnHTTPServer(srv, r.URL.String()) {
 				r.SetBasicAuth(srv.Username, srv.Password)
 			}
 		}

@@ -92,13 +92,18 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 			}
 		}
 		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
-			if srv, ok := a.serverByID(req.ServerID); ok && srv.Protocol == "WebDAV" && wantMenu && a.mpv.HTTPDiscs() {
+			if srv, ok := a.serverByID(req.ServerID); ok && srv.Protocol == "WebDAV" && wantMenu && a.mpv.HTTPDiscs() && vfs.OnHTTPServer(srv, p) {
 				req.DiscDevice = fmt.Sprintf("%s/stream/webdav/%s?target=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(p))
 				req.BlurayMenu = true
 				return req, true, nil
 			}
 			if req.BlurayMenu {
 				return req, true, errors.New(i18n.T("svc.err.webdavIsoMenu"))
+			}
+			if req.FromMenu {
+				// No direct playback of one playlist from a WebDAV image: the
+				// menu goes on playing what it picked.
+				return req, true, errors.New(i18n.T("svc.err.discNoTitle"))
 			}
 			return req, false, nil
 		}
@@ -207,7 +212,7 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 	// ---- 3. WebDAV BDMV folder ----
 	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
 		srv, ok := a.serverByID(req.ServerID)
-		if !ok || srv.Protocol != "WebDAV" {
+		if !ok || srv.Protocol != "WebDAV" || !vfs.OnHTTPServer(srv, p) {
 			return req, false, nil
 		}
 		looksBDMV := req.HasBlurayMenu || req.BlurayMenu || req.DiscPlaylist != "" ||
@@ -310,6 +315,11 @@ func (a *AppAPI) playISODirect(req mpv.PlayRequest, srv store.MountServer, src, 
 
 func applyDirectDisc(req mpv.PlayRequest, info *vfs.DiscInfo, clipURL func(clip string) string) (mpv.PlayRequest, error) {
 	t := info.Title(req.DiscPlaylist)
+	if t == nil && req.FromMenu && req.DiscPlaylist != "" {
+		// The title the menu started isn't among those direct playback
+		// knows (a short extra): the menu plays it, not the main feature.
+		return req, errors.New(i18n.T("svc.err.discNoTitle"))
+	}
 	if t == nil {
 		t = info.Main()
 	}
@@ -530,8 +540,8 @@ func (a *AppAPI) MpvSwitchDiscMode(menu bool, playlist string) (mpv.LiveSnapshot
 // read directly the menu playback simply goes on.
 func (a *AppAPI) discHandoff(playlist string, pos float64, audioPID int) {
 	cur := a.mpv.CurrentRequest()
-	if !cur.BlurayMenu {
-		return
+	if !cur.BlurayMenu || !a.mpv.IsRunning() {
+		return // closed meanwhile
 	}
 	src := cur.DisplayPath
 	if src == "" {

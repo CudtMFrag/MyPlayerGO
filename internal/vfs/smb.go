@@ -484,7 +484,7 @@ func AcquireSMBHandle(srv store.MountServer, sharePath string) (*smbHandle, erro
 		return nil, err
 	}
 	h := &smbHandle{srv: srv, path: sharePath, hk: hk, size: size, mod: mod, cur: o, refs: 1}
-	h.key = fmt.Sprintf("%s\x00%s\x00%d\x00%d", srv.ID, sharePath, size, mod.UnixNano())
+	h.key = fmt.Sprintf("%s\x00%s\x00%d\x00%d", cacheSpace(srv), sharePath, size, mod.UnixNano())
 	smbHandles.Lock()
 	if old := smbHandles.m[hk]; old != nil { // another request opened it meanwhile
 		old.refs++
