@@ -601,6 +601,30 @@ if bad:
         print(f"ERROR: unrelocated reference in {path}: {dep}", file=sys.stderr)
     sys.exit(1)
 
+# Verify a single self-built FFmpeg copy (from libmpv's prefix, not Homebrew)
+# serves both libmpv and the mpv helper.
+libmpv_lib_real = os.path.realpath(os.path.dirname(libmpv_dylib))
+ffmpeg_prefixes = (
+    "libavcodec.",
+    "libavdevice.",
+    "libavfilter.",
+    "libavformat.",
+    "libavutil.",
+    "libswresample.",
+    "libswscale.",
+)
+ffmpeg_found: dict[str, str] = {}
+for base, real_src in bundled_sources.items():
+    for pref in ffmpeg_prefixes:
+        if base.startswith(pref):
+            if not real_src.startswith(libmpv_lib_real + os.sep):
+                print(f"ERROR: FFmpeg dylib {base} came from {real_src}, expected under {libmpv_lib_real}", file=sys.stderr)
+                sys.exit(1)
+            if pref in ffmpeg_found:
+                print(f"ERROR: duplicate FFmpeg dylibs bundled for {pref}: {ffmpeg_found[pref]} and {base}", file=sys.stderr)
+                sys.exit(1)
+            ffmpeg_found[pref] = base
+
 print(f"Relocated {len(bundled_sources)} dylibs into {frameworks_dir}")
 PYEOF
 
@@ -620,6 +644,11 @@ codesign --verify --deep --strict "$APP_OUT"
 
 echo "==> Verifying HTTP Blu-ray marker in bundled libmpv..."
 LC_ALL=C grep -aFq "Opening Blu-ray folder over HTTP." "$APP_OUT/Contents/Frameworks/libmpv.2.dylib"
+
+if [ -x "$APP_OUT/Contents/MacOS/mpv" ]; then
+  echo "==> Verifying libplacebo avfilter in bundled mpv..."
+  "$APP_OUT/Contents/MacOS/mpv" --no-config --vf=help | grep -F "  libplacebo " >/dev/null
+fi
 
 echo "==> Bundle size:"
 du -sh "$APP_OUT"

@@ -322,4 +322,12 @@ Every HDR and Dolby Vision format was verified live inside `MyPlayerGO.app` on A
 
 All HDR and Dolby Vision badges displayed by MyPlayerGO on macOS reflect real active processing in `libplacebo` and Metal EDR output; no macOS badge downgrade was necessary.
 
+### 6.3 Dolby Vision Profile 5 Scrub Thumbnails (`libplacebo` avfilter)
+
+Homebrew's `ffmpeg` formula builds with `--disable-vulkan` and without `--enable-libplacebo`, which previously caused `internal/mpv/thumbs.go` (`hasLibplaceboFilter`) to fall back to `scale` for Dolby Vision Profile 5 scrub thumbnails (producing un-reshaped IPTPQc2 purple/green previews).
+
+- **Single self-built FFmpeg 9.1 (`build/mpv/macos/build-libmpv.sh`)**: FFmpeg 9.1 is now built from its pinned release tarball alongside `libbluray` 1.5.1 and `mpv` into `dist/libmpv-macos/`, preserving the bundled codec/TLS/VideoToolbox/AudioToolbox configuration while enabling `--enable-vulkan --enable-libplacebo` (disabling unused embedded `*_vulkan` SPIR-V codecs/filters and debug symbols, plus a fallback definition in `build/mpv/macos/patches/ffmpeg-0001-vulkan-portability-subset.patch` for `VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME`, removed from `vulkan_beta.h` in Vulkan-Headers 1.4.370).
+- **Single bundled copy (`scripts/build-macos-app.sh`)**: Both `Contents/Frameworks/libmpv.2.dylib` and `Contents/MacOS/mpv` link the same relocated FFmpeg 9.1 dylibs inside `Contents/Frameworks/` (no duplicate FFmpeg dylibs, zero Homebrew references). The thumbnailer's `mpv` helper inherits `VK_DRIVER_FILES` / `VK_ICD_FILENAMES` pointing to the bundled `Contents/Resources/vulkan/icd.d/MoltenVK_icd.json` configured by `libmpv_darwin.go`, so `vf=lavfi=[libplacebo=w=320:h=-2:apply_dolbyvision=1:tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=yuv420p]` runs headlessly over MoltenVK with no runtime Homebrew dependency.
+- **Verified**: `Contents/MacOS/mpv --no-config --vf=help` lists `libplacebo`. Against a 1280×720 IPTPQc2 DV P5 sample via `AppAPI.PlayerThumbnail`, mean RGB moved from `(128.57, 108.90, 123.47)` (`MAD = 47.200` vs playback GPU screenshot `(143.58, 138.63, 123.31)`) under the old `scale` fallback to `(142.41, 136.06, 121.22)` (`MAD = 3.155`), with ~`688 ms` cold first frame and `121–147 ms` later uncached seeks (`<1 ms` cached). Update archive size changed from `48.14 MB` (`48,138,327` bytes) to `50.98 MB` (`50,980,395` bytes).
+
 
