@@ -12,6 +12,9 @@ export PATH="$BREW_PREFIX/bin:$BREW_PREFIX/sbin:$PATH"
 
 MPV_REPO="${MPV_REPO:-https://github.com/mpv-player/mpv.git}"
 MPV_COMMIT="${MPV_COMMIT:-ec87451370bfe19ad36976bc27658cce1648828d}"
+LIBBLURAY_REPO="${LIBBLURAY_REPO:-https://code.videolan.org/videolan/libbluray.git}"
+LIBBLURAY_TAG="${LIBBLURAY_TAG:-1.5.1}"
+LIBBLURAY_COMMIT="${LIBBLURAY_COMMIT:-a24f4fad4d62893de647abc8671397747b2359dd}"
 BUILD_DIR="${BUILD_DIR:-${TMPDIR:-/tmp}/myplayergo-libmpv-macos}"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/dist/libmpv-macos}"
 
@@ -35,8 +38,20 @@ done
 
 SRC_DIR="$BUILD_DIR/mpv"
 MESON_DIR="$BUILD_DIR/build"
+BLURAY_SRC_DIR="$BUILD_DIR/libbluray"
+BLURAY_MESON_DIR="$BUILD_DIR/build-libbluray"
 
 mkdir -p "$BUILD_DIR"
+
+if [ ! -d "$BLURAY_SRC_DIR/.git" ]; then
+  echo "==> Cloning libbluray $LIBBLURAY_TAG..."
+  git clone --filter=blob:none "$LIBBLURAY_REPO" "$BLURAY_SRC_DIR"
+fi
+
+echo "==> Checking out libbluray $LIBBLURAY_TAG ($LIBBLURAY_COMMIT)..."
+git -C "$BLURAY_SRC_DIR" fetch --tags origin "$LIBBLURAY_TAG" 2>/dev/null || git -C "$BLURAY_SRC_DIR" fetch --tags origin
+git -C "$BLURAY_SRC_DIR" reset --hard "$LIBBLURAY_COMMIT"
+git -C "$BLURAY_SRC_DIR" clean -fdx
 
 if [ ! -d "$SRC_DIR/.git" ]; then
   echo "==> Cloning mpv..."
@@ -56,10 +71,34 @@ git -C "$SRC_DIR" apply "$PATCH_MACVK_WID"
 git -C "$SRC_DIR" apply --check "$PATCH_DISPLAYLINK"
 git -C "$SRC_DIR" apply "$PATCH_DISPLAYLINK"
 
-rm -rf "$MESON_DIR" "$OUT_DIR"
+rm -rf "$BLURAY_MESON_DIR" "$MESON_DIR" "$OUT_DIR"
 
-export PKG_CONFIG_PATH="$BREW_PREFIX/lib/pkgconfig:$BREW_PREFIX/share/pkgconfig:${PKG_CONFIG_PATH:-}"
+export PKG_CONFIG_PATH="$OUT_DIR/lib/pkgconfig:$BREW_PREFIX/lib/pkgconfig:$BREW_PREFIX/share/pkgconfig:${PKG_CONFIG_PATH:-}"
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
+
+echo "==> Building libbluray $LIBBLURAY_TAG from source..."
+BDJ_JAR_OPT="${BDJ_JAR_OPT:-auto}"
+meson setup "$BLURAY_MESON_DIR" "$BLURAY_SRC_DIR" \
+  --prefix="$OUT_DIR" \
+  --buildtype=release \
+  -Ddefault_library=shared \
+  -Denable_docs=false \
+  -Denable_tools=false \
+  -Denable_devtools=false \
+  -Denable_examples=false \
+  -Dbdj_jar="$BDJ_JAR_OPT" \
+  -Dfreetype=enabled \
+  -Dfontconfig=enabled \
+  -Dlibxml2=enabled
+meson compile -C "$BLURAY_MESON_DIR"
+meson install -C "$BLURAY_MESON_DIR"
+
+BLURAY_VER="$(pkg-config --modversion libbluray)"
+if [ "$BLURAY_VER" != "$LIBBLURAY_TAG" ]; then
+  echo "error: expected libbluray $LIBBLURAY_TAG from pkg-config, got $BLURAY_VER" >&2
+  exit 1
+fi
+echo "==> Installed libbluray $BLURAY_VER into $OUT_DIR"
 
 echo "==> Configuring mpv with Meson..."
 meson setup "$MESON_DIR" "$SRC_DIR" \
@@ -112,4 +151,14 @@ fi
 
 echo "==> libmpv dynamic dependencies:"
 otool -L "$DYLIB"
+if ! otool -L "$DYLIB" | grep -Fq "$OUT_DIR/lib/libbluray"; then
+  if ! otool -L "$DYLIB" | grep -Fq "@rpath/libbluray"; then
+    echo "error: $DYLIB is not linked against libbluray built in $OUT_DIR" >&2
+    exit 1
+  fi
+fi
+if otool -L "$DYLIB" | grep -Fq "$BREW_PREFIX/opt/libbluray"; then
+  echo "error: $DYLIB unexpectedly linked Homebrew libbluray instead of $LIBBLURAY_TAG" >&2
+  exit 1
+fi
 echo "==> Done: $OUT_DIR"

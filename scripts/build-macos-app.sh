@@ -293,15 +293,16 @@ def resolve_dep(dep: str, loader_src: str, rpaths: list[str]) -> str:
             cand = os.path.normpath(os.path.join(base, rel))
             if os.path.exists(cand):
                 return cand
-        for fallback in (os.path.join(brew_prefix, "lib"), os.path.dirname(libmpv_dylib)):
+        for fallback in (os.path.dirname(libmpv_dylib), os.path.join(brew_prefix, "lib")):
             cand = os.path.join(fallback, rel)
             if os.path.exists(cand):
                 return cand
-    # Last resort: look up by basename in Homebrew lib/opt.
+    # Last resort: look up by basename in libmpv prefix, then Homebrew lib.
     base = os.path.basename(dep)
-    cand = os.path.join(brew_prefix, "lib", base)
-    if os.path.exists(cand):
-        return cand
+    for fallback in (os.path.dirname(libmpv_dylib), os.path.join(brew_prefix, "lib")):
+        cand = os.path.join(fallback, base)
+        if os.path.exists(cand):
+            return cand
     raise RuntimeError(f"cannot resolve dependency {dep!r} referenced by {loader_src!r}")
 
 # Map target basename -> source path on disk (for Frameworks dylibs)

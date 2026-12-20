@@ -11,7 +11,7 @@ import (
 // itself, but not while something plays: it waits for the player.
 func TestExtensionAutoUpdateWaitsForPlayback(t *testing.T) {
 	z, sum := bdjZip(t)
-	entries := []extcat.Entry{{ID: extBDJ, Version: "1.0", Category: "interact", Size: int64(len(z)), SHA256: sum, URL: "bdj-menu-1.0.zip"}}
+	entries := []extcat.Entry{{ID: extBDJ, Platform: extcat.CurrentPlatform(), Version: "1.0", Category: "interact", Size: int64(len(z)), SHA256: sum, URL: "bdj-menu-1.0.zip"}}
 	srv := catalogServer(t, map[string][]byte{"bdj-menu-1.0.zip": z}, entries, nil)
 	useCatalog(t, srv.URL+"/rel/extensions.json")
 	oldClient, oldBusy := extClient, extAutoBusy
@@ -28,8 +28,8 @@ func TestExtensionAutoUpdateWaitsForPlayback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	z2, sum2 := zipOf(t, map[string]string{"libbluray-j2se-1.5.2.jar": "jar2", "jre/bin/server/jvm.dll": "dll"})
-	entries2 := []extcat.Entry{{ID: extBDJ, Version: "1.1", Category: "interact", Size: int64(len(z2)), SHA256: sum2, URL: "bdj-menu-1.1.zip"}}
+	z2, sum2 := zipOf(t, map[string]string{"libbluray-j2se-1.5.2.jar": "jar2", testJVMLibRel(): "jvm"})
+	entries2 := []extcat.Entry{{ID: extBDJ, Platform: extcat.CurrentPlatform(), Version: "1.1", Category: "interact", Size: int64(len(z2)), SHA256: sum2, URL: "bdj-menu-1.1.zip"}}
 	srv2 := catalogServer(t, map[string][]byte{"bdj-menu-1.1.zip": z2}, entries2, nil)
 	useCatalog(t, srv2.URL+"/rel/extensions.json")
 	extClient = srv2.Client

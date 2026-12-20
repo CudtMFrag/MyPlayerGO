@@ -48,17 +48,18 @@ func main() {
 	presets := flag.String("presets", filepath.Join("build", "extensions"), "the folder of the HDR mapping presets (<dir>/preset.json)")
 	only := flag.String("only", "", "comma-separated package ids to build (default: all)")
 	minApp := flag.String("min-app", "", "oldest app version the built packages need")
+	platform := flag.String("platform", "", "target platform (<os>-<arch>) for platform-specific packages (e.g. darwin-arm64; empty keeps legacy Windows entry)")
 	var versions multi
 	flag.Var(&versions, "v", "id=version, to publish a package version other than the app's (repeatable)")
 	flag.Parse()
 
-	if err := run(*out, *bdj, *a4k, *presets, *only, *minApp, versions); err != nil {
+	if err := run(*out, *bdj, *a4k, *presets, *only, *minApp, strings.TrimSpace(*platform), versions); err != nil {
 		fmt.Fprintln(os.Stderr, "extpack:", err)
 		os.Exit(1)
 	}
 }
 
-func run(out, bdj, a4k, presets, only, minApp string, versions []string) error {
+func run(out, bdj, a4k, presets, only, minApp, platform string, versions []string) error {
 	ver := map[string]string{}
 	for _, v := range versions {
 		id, n, ok := strings.Cut(v, "=")
@@ -96,25 +97,40 @@ func run(out, bdj, a4k, presets, only, minApp string, versions []string) error {
 		if ver[p.ID] != "" {
 			v = ver[p.ID]
 		}
-		files, err := sources(p, bdj, a4k, presets)
+		plat := ""
+		if p.PlatformSpecific {
+			plat = platform
+			if plat == "" && extcat.CurrentPlatform() != extcat.DefaultWindowsPlatform {
+				plat = extcat.CurrentPlatform()
+			}
+		}
+		files, err := sources(p, bdj, a4k, presets, plat)
 		if err != nil {
 			return fmt.Errorf("%s: %w", p.ID, err)
 		}
-		name := extcat.ZipName(p.ID, v)
+		name := extcat.ZipNameFor(p.ID, v, plat)
 		dst := filepath.Join(out, name)
 		size, sum, err := writeZip(dst, files)
 		if err != nil {
 			return fmt.Errorf("%s: %w", p.ID, err)
 		}
-		e := extcat.Entry{ID: p.ID, Version: v, Category: p.Category, Size: size, SHA256: sum, URL: name, MinApp: minApp}
+		e := extcat.Entry{ID: p.ID, Version: v, Category: p.Category, Platform: plat, Size: size, SHA256: sum, URL: name, MinApp: minApp}
 		if p.ID == "ext-hdr-falsecolor" {
 			e.ABI = shaders.HDRAnalysisABI
 		}
-		man.Extensions = slices.DeleteFunc(man.Extensions, func(x extcat.Entry) bool { return x.ID == p.ID })
+		man.Extensions = slices.DeleteFunc(man.Extensions, func(x extcat.Entry) bool { return x.ID == p.ID && x.Platform == plat })
 		man.Extensions = append(man.Extensions, e)
-		fmt.Printf("%-14s %-8s %8.1f MB  %s\n", p.ID, v, float64(size)/(1<<20), name)
+		fmt.Printf("%-14s %-14s %-8s %8.1f MB  %s\n", p.ID, plat, v, float64(size)/(1<<20), name)
 	}
-	slices.SortFunc(man.Extensions, func(a, b extcat.Entry) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(man.Extensions, func(a, b extcat.Entry) int {
+		if c := strings.Compare(a.ID, b.ID); c != 0 {
+			return c
+		}
+		if ra, rb := extcat.PlatformRank(a.Platform), extcat.PlatformRank(b.Platform); ra != rb {
+			return ra - rb
+		}
+		return strings.Compare(a.Platform, b.Platform)
+	})
 	man.Generated = time.Now().UTC().Format(time.RFC3339)
 	raw, err := json.MarshalIndent(man, "", "  ")
 	if err != nil {
@@ -135,14 +151,14 @@ type file struct {
 	data []byte
 }
 
-func sources(p extcat.Package, bdj, a4k, presets string) ([]file, error) {
+func sources(p extcat.Package, bdj, a4k, presets, platform string) ([]file, error) {
 	switch p.ID {
 	case "ext-bdj-menu":
 		if bdj == "" {
 			return nil, errors.New("-bdj is required")
 		}
-		if !mpv.BDJValid(bdj) {
-			return nil, fmt.Errorf("%s is not a BD-J runtime (libbluray-j2se-*.jar and jre\\bin\\server\\jvm.dll)", bdj)
+		if !mpv.BDJValidForPlatform(bdj, platform) {
+			return nil, fmt.Errorf("%s is not a valid BD-J runtime for platform %q", bdj, platform)
 		}
 		return walk(bdj)
 	case "ext-enhance":
@@ -191,6 +207,8 @@ text.
 `
 
 // walk lists a folder's files (the marker of an installed copy left out).
+// Symlinks to regular files are dereferenced so every archive entry is a
+// regular file that extractAll accepts on all platforms.
 func walk(root string) ([]file, error) {
 	var out []file
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -198,6 +216,10 @@ func walk(root string) ([]file, error) {
 			return err
 		}
 		if d.IsDir() {
+			return nil
+		}
+		fi, err := os.Stat(p)
+		if err != nil || fi.IsDir() || !fi.Mode().IsRegular() {
 			return nil
 		}
 		rel, err := filepath.Rel(root, p)
@@ -279,6 +301,17 @@ func writeZip(dst string, files []file) (int64, string, error) {
 	for _, x := range files {
 		h := &zip.FileHeader{Name: x.name, Method: zip.Deflate}
 		h.Modified = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		if x.data == nil {
+			if fi, err := os.Stat(x.path); err == nil {
+				if fi.Mode()&0o111 != 0 {
+					h.SetMode(0o755)
+				} else {
+					h.SetMode(0o644)
+				}
+			}
+		} else {
+			h.SetMode(0o644)
+		}
 		w, err := zw.CreateHeader(h)
 		if err != nil {
 			f.Close()

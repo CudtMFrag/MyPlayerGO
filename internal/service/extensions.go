@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -329,8 +330,9 @@ func (a *AppAPI) ExtensionCatalog(refresh bool) ExtCatalog {
 	if m == nil {
 		return out
 	}
+	curPlat := extcat.CurrentPlatform()
 	for _, e := range m.Extensions {
-		if _, ok := extSources[e.ID]; !ok {
+		if _, ok := extSources[e.ID]; !ok || !e.MatchesPlatform(curPlat) {
 			continue
 		}
 		it := ExtCatalogItem{ID: e.ID, Version: e.Version, Size: e.Size, MinApp: e.MinApp, Compatible: extCompatible(e)}
@@ -908,7 +910,13 @@ func copyZipEntryMax(f *zip.File, dst string, limit int64) error {
 		w.Close()
 		return err
 	}
-	return w.Close()
+	if err := w.Close(); err != nil {
+		return err
+	}
+	if runtime.GOOS != "windows" && f.Mode()&0o111 != 0 {
+		_ = os.Chmod(dst, 0o755)
+	}
+	return nil
 }
 
 // removeDir deletes dir: renamed aside first, so a half-deleted folder is

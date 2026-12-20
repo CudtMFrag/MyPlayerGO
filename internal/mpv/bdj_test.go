@@ -3,20 +3,32 @@ package mpv
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
+
+func testJVMLibPath(home string) string {
+	switch runtime.GOOS {
+	case "windows":
+		return filepath.Join(home, "bin", "server", "jvm.dll")
+	case "darwin":
+		return filepath.Join(home, "lib", "server", "libjvm.dylib")
+	default:
+		return filepath.Join(home, "lib", "server", "libjvm.so")
+	}
+}
 
 // fakeBDJ lays out a runtime folder (a jar and a JRE) in dir.
 func fakeBDJ(t *testing.T, bdjDir, ver string) {
 	t.Helper()
-	jreBin := filepath.Join(bdjDir, "jre", "bin", "server")
-	if err := os.MkdirAll(jreBin, 0o755); err != nil {
+	jvmPath := testJVMLibPath(filepath.Join(bdjDir, "jre"))
+	if err := os.MkdirAll(filepath.Dir(jvmPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(bdjDir, "libbluray-j2se-1.5.1.jar"), []byte("jar"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(jreBin, "jvm.dll"), []byte("dll"), 0o644); err != nil {
+	if err := os.WriteFile(jvmPath, []byte("jvm"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(bdjDir, "jre", "release"), []byte("JAVA_VERSION=\""+ver+"\"\n"), 0o644); err != nil {
@@ -46,8 +58,9 @@ func TestDetectBDJ(t *testing.T) {
 
 	// Custom JAVA_HOME takes priority over builtin.
 	custom := t.TempDir()
-	_ = os.MkdirAll(filepath.Join(custom, "bin", "server"), 0o755)
-	_ = os.WriteFile(filepath.Join(custom, "bin", "server", "jvm.dll"), []byte("dll"), 0o644)
+	customJVM := testJVMLibPath(custom)
+	_ = os.MkdirAll(filepath.Dir(customJVM), 0o755)
+	_ = os.WriteFile(customJVM, []byte("jvm"), 0o644)
 	_ = os.WriteFile(filepath.Join(custom, "release"), []byte("JAVA_VERSION=\"17.0.9\"\n"), 0o644)
 	st2 := DetectBDJ(data, root, custom)
 	if st2.JavaSource != "custom" || st2.JavaHome != custom || st2.JavaVersion != "17.0.9" {
