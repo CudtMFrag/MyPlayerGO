@@ -227,3 +227,72 @@ Recommended macOS build pipeline (GitHub Actions on `macos-15` / Apple Silicon r
 - **Blu-ray / BD-J on macOS**: Homebrew currently provides `libbluray` 1.5.0 rather than pinned 1.5.1, `bdj.go` still checks for Windows `jvm.dll`, and in-process HotSpot `libjvm.dylib` signal chaining under `CGO_ENABLED=0` has not yet been tested.
 - **Distribution (Phase 4)**: `Info.plist` file associations (`CFBundleDocumentTypes` / `UTImportedTypeDeclarations`), Developer ID code signing + Hardened Runtime + Apple notarization, `.dmg` packaging, CI workflow, and macOS auto-updater.
 - **Manual visual check pending**: visual inspection on an XDR display for EDR highlight brightness, HUD readability/fade over HDR video, and real Dolby Vision / Anime4K / HDR-analysis compute-shader playback.
+
+---
+
+## 5. Phase 3 Status (Desktop Polish, MediaInfo, BD-J 1.5.1 & Auto-Updater)
+
+### 5.1 Completed in Phase 3
+
+1. **Sidebar & page switch width bounce fix (`frontend/src/index.css`)**:
+   - **Cause**: On macOS `WKWebView` with overlay scrollbars enabled, WebKit ignores `scrollbar-gutter: stable` while still reserving layout width for custom `::-webkit-scrollbar` rules (`10px` on `.main-scroll`, `8px` on `.side-scroll`) whenever content overflows. The `.anim-page` entrance keyframe (`translate3d(0, 8px, 0)`) temporarily expanded `.main-scroll`'s `scrollHeight` past `clientHeight`, allocating a `10px` scrollbar during the 300 ms transition and snapping width back afterward (and shifting `10px` between short and tall tabs).
+   - **Fix**: Set `overflow-y: scroll` on `.main-scroll`, `.side-scroll`, `.iptv-rail`, and `.iptv-pane` (thumb stays transparent until hovered/scrolled; `.scroll-area` remains `overflow-y: auto` so popovers and Windows behavior stay unchanged).
+2. **Light macOS app icon (`scripts/build-macos-app.sh`)**:
+   - Switched icon source from `assets/brand/logo-dark.png` to `assets/brand/logo-light.png` and rendered an 824×824 rounded-square body centered on a 1024×1024 sRGB canvas (100 px margin per side with subtle downward drop shadow) via CoreGraphics before generating all `.iconset` resolutions and `MyPlayerGO.icns`.
+3. **Library window traffic lights, system appearance & disk free space (`internal/winx/winx_darwin.go`, `internal/service/theme_darwin.go`, `datadir_darwin.go`, `cmd/myplayergo/main.go`, `frontend/src/components/Sidebar.tsx`, `MainApp.tsx`, `Onboarding.tsx`)**:
+   - Positioned macOS traffic-light buttons (`X: 12, Y: 14`) in the library window and added a macOS-only top drag spacer (`var(--mygo-titlebar-controls-bottom, 0px)`) above the sidebar brand row (collapsing automatically in fullscreen) while keeping top-right padding balanced.
+   - Implemented live macOS dark/light appearance detection (`NSUserDefaults` `AppleInterfaceStyle`) wired to `mygo.Theme.OnUpdated`, and implemented `freeBytes` via `syscall.Statfs`.
+4. **macOS `⌘` shortcuts, native menu bar & Dock/OpenFile hooks (`cmd/myplayergo/menu_darwin.go`, `main.go`, `frontend/src/lib/bridge.ts`, `MainApp.tsx`, `PlayerChrome.tsx`, `SearchBar.tsx`, `ContextMenu.tsx`, `SettingsView.tsx`, `HomeView.tsx`, `i18n/`)**:
+   - Installed native macOS menus via `mygo.App.SetMenu` (`RoleAppMenu`, `RoleEditMenu` so `⌘C`/`⌘V`/`⌘X`/`⌘A`/`⌘Z` work in `WKWebView` inputs, and `RoleWindow` with `⌘M` left unbound so `⌘M` reaches Blu-ray menu toggle).
+   - Added `isMacOS()`, `modKbd()`, and `hasModKey()` helpers so macOS displays `⌘` instead of `Ctrl` and accepts Command chords across library and player views (Windows unchanged).
+   - Wired `mygo.App.OnActivate` (Dock click reopens the library window) and `mygo.App.OnOpenFile` (Finder open / Dock drop).
+5. **macOS playback settings (`frontend/src/views/SettingsView.tsx`, `EnhancePanel.tsx`, `types/app.ts`, `internal/mpv/libmpv_darwin.go`, `agent_actions.go`, `i18n/`)**:
+   - Offered macOS-native hardware decoding options (`VideoToolbox` / `自动` (`Auto`) / `关闭` (`Off`)), mapping legacy `d3d11va` to `videotoolbox`, and hid Windows-only `d3d11vpp` / RTX / Intel VSR controls on macOS.
+6. **Local paths, Finder reveal, system proxy, download folder & macOS CJK fonts (`frontend/src/components/menus.ts`, `lib/downloads.ts`, `views/HistoryView.tsx`, `internal/service/framethumbs.go`, `reveal_darwin.go`, `downloads_darwin.go`, `proxy_darwin.go`, `subfonts_darwin.go`, `player.go`)**:
+   - Distinguished local vs. remote paths using `serverId` (`!serverId || serverId === 'local'`) so POSIX `/` paths work locally without misclassifying SMB/WebDAV remote paths.
+   - Implemented "在访达中显示" / "Reveal in Finder" (`open -R`), default download folder `~/Movies/MyPlayerGO`, macOS system proxy resolution via `mygo/netproxy` (`CFNetworkCopyProxiesForURL` + PAC), and macOS CJK subtitle font discovery across `/System/Library/Fonts`, `/Library/Fonts`, `~/Library/Fonts`, and `/System/Library/AssetsV2/com_apple_MobileAsset_Font*`.
+7. **Bundled MediaInfo CLI (`internal/mediainfo/run.go`, `scripts/build-macos-app.sh`)**:
+   - Bundled `mediainfo` CLI and its BSD-2-Clause `LICENSE` under `Contents/Resources/runtime/mediainfo/` with all non-system dylibs (`libmediainfo`, `libzen`, etc.) relocated into `Contents/Frameworks/`, and updated `mediainfo.Locate` to search the bundle resources on macOS.
+8. **Blu-ray menus (BD-J) with `libbluray` 1.5.1 (`build/mpv/macos/build-libmpv.sh`, `internal/mpv/bdj.go`, `internal/extcat/`, `build/tools/extpack/`, `internal/service/extensions.go`)**:
+   - Built `libbluray` 1.5.1 from source in `build-libmpv.sh` (plus `libbluray-j2se-1.5.1.jar` and `libbluray-awt-j2se-1.5.1.jar` when JDK + Ant are installed) and linked `libmpv` against it rather than Homebrew's 1.5.0.
+   - Added an optional `platform` field to `extcat` (`PlatformSpecific` on `ext-bdj-menu`, `darwin-arm64` / `windows-amd64` matching, untagged entries treated as Windows for full backwards compatibility with older Windows clients) and preserved executable bits on macOS zip extraction.
+   - Updated `internal/mpv/bdj.go` to locate macOS `libjvm.dylib` (`lib/server/libjvm.dylib` and `Contents/Home/lib/server/libjvm.dylib`).
+   - Verified in-process HotSpot 17 (`Temurin 17` macOS aarch64) JVM startup via `libbluray` 1.5.1 inside the `CGO_ENABLED=0` Go binary: HotSpot 17 chains cleanly to Go's pre-installed signal handlers (nil-deref `SIGSEGV` panic recovery remains intact without needing `libjsig.dylib` preloading), and `AppAPI.BDJRuntimeStatus` + synthetic BD-J disc launch boot the JVM and enter `HDMV`/`BDJLoader` cleanly.
+9. **macOS auto-update (`internal/update/feed.go`, `apply_darwin.go`, `internal/service/appupdate.go`, `scripts/build-macos-app.sh`)**:
+   - Extended release asset matching to pick `MyPlayerGO-<ver>-macos-(arm64|amd64|universal).zip` on macOS (preferring native architecture over universal) while keeping `MyPlayerGO-Setup-<ver>.exe` and the entire Windows flow unchanged.
+   - Stored macOS update cache under `~/Library/Caches/<AppName>/updates`. The detached helper (`--apply-update`) waits for the running PID to exit, re-verifies SHA-256, extracts with `ditto -xk`, clears `com.apple.quarantine`, swaps the `.app` bundle atomically (rolling back on error), and relaunches.
+   - Added `dist/MyPlayerGO-<ver>-macos-arm64.zip` and `.sha256` generation to `scripts/build-macos-app.sh`.
+
+### 5.2 Code Signing & Notarization Requirements (When an Apple Developer Account Is Available)
+
+Current local builds use **ad-hoc signing** (`codesign --force --sign -`), which runs locally after clearing quarantine (`xattr -dr com.apple.quarantine`) and supports self-updates, but Gatekeeper blocks ad-hoc signed downloads from the internet on other Macs. Once an Apple Developer Program account is available, public macOS releases will require:
+
+1. **Signing identity & credentials**:
+   - A **Developer ID Application** certificate (`Developer ID Application: <Team Name> (<TEAM_ID>)`) installed in the build keychain (and exported as a `.p12` secret for CI).
+   - App Store Connect API key (`.p8` key ID, issuer ID) or Apple ID + app-specific password stored in `notarytool` keychain profile / CI secrets.
+2. **Hardened Runtime & entitlements plist**:
+   - Sign with `--options runtime --timestamp` (Hardened Runtime and secure Apple timestamp are mandatory for notarization).
+   - Attach an entitlements plist (`--entitlements`) to `Contents/MacOS/MyPlayerGO` with:
+     - `com.apple.security.cs.allow-jit` (`true`) — required by HotSpot JVM JIT when BD-J menus run in-process.
+     - `com.apple.security.cs.allow-unsigned-executable-memory` (`true`) — required by OpenJDK JIT code cache.
+     - `com.apple.security.cs.disable-library-validation` (`true`) — required if `libjvm.dylib` is loaded from a user-downloaded BD-J extension signed by a different Team ID (e.g. Eclipse Adoptium). Alternatively, re-signing the macOS BD-J extension's JRE dylibs with the same Developer ID Team ID avoids disabling library validation.
+3. **Strict inside-out signing order**:
+   1. Every `.dylib` under `Contents/Frameworks/` (`codesign --force --timestamp --sign "$IDENTITY"`).
+   2. Helper executables: `Contents/MacOS/mpv` and `Contents/Resources/runtime/mediainfo/mediainfo` (`--options runtime --timestamp`).
+   3. Main executable: `Contents/MacOS/MyPlayerGO` (`--options runtime --timestamp --entitlements entitlements.plist`).
+   4. Outer bundle: `MyPlayerGO.app` (`--options runtime --timestamp --entitlements entitlements.plist`).
+   5. Verify with `codesign --verify --deep --strict --verbose=2 MyPlayerGO.app`.
+4. **Archive, notarize & staple**:
+   - Create the zip with `ditto -c -k --sequesterRsrc --keepParent MyPlayerGO.app MyPlayerGO-<ver>-macos-arm64.zip` (note: `.zip` files cannot be stapled directly; staple the `.app` first, then re-zip it so offline Gatekeeper checks find the stapled ticket inside `MyPlayerGO.app/Contents/CodeResources` / `CodeSignature`).
+   - Submit: `xcrun notarytool submit MyPlayerGO-<ver>-macos-arm64.zip --keychain-profile "<profile>" --wait`.
+   - Staple the bundle: `xcrun stapler staple MyPlayerGO.app`, then regenerate `MyPlayerGO-<ver>-macos-arm64.zip` and its `.sha256` from the stapled bundle.
+   - If distributing a `.dmg` as well, sign the `.dmg`, submit it to `notarytool`, and run `xcrun stapler staple` on the `.dmg` too.
+   - Verify Gatekeeper acceptance with `spctl --assess --type execute --verbose=4 MyPlayerGO.app`.
+
+### 5.3 Remaining Distribution Items
+
+- `Info.plist` file associations (`CFBundleDocumentTypes` / `UTImportedTypeDeclarations`) for opening media files directly from Finder by default.
+- Monochrome template menu-bar tray icon (`internal/service/tray.go`).
+- GitHub Actions CI workflow for macOS `libmpv` + `.app` zip + notarization.
+- Publishing the `darwin-arm64` BD-J extension archive (`bdj-menu-1.0-darwin-arm64.zip`) into the `extensions` GitHub release catalogue after review.
+
