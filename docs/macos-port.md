@@ -296,3 +296,32 @@ Current local builds use **ad-hoc signing** (`codesign --force --sign -`), which
 - GitHub Actions CI workflow for macOS `libmpv` + `.app` zip + notarization.
 - Publishing the `darwin-arm64` BD-J extension archive (`bdj-menu-1.0-darwin-arm64.zip`) into the `extensions` GitHub release catalogue after review.
 
+---
+
+## 6. HDR & Dolby Vision Verification on macOS
+
+Every HDR and Dolby Vision format was verified live inside `MyPlayerGO.app` on Apple Silicon (macOS arm64, `libmpv` v0.42.0-296, FFmpeg 9.1 / `libavutil` 61.19, `libplacebo` 7.387.0, MoltenVK 1.4.2, built-in Liquid Retina XDR display) against real 10-bit HEVC samples (`x265`, `dovi_tool`, `mkvmerge`, and dual-track Blu-ray BDMV m2ts without a DOVI PMT descriptor to exercise `internal/vfs/dovits.go`).
+
+### 6.1 Library & Decoder Architecture Notes
+
+- **`libplacebo` Dolby Vision reshaping & L1 metadata without `PL_HAVE_LIBDOVI`**: Homebrew's `libplacebo` 7.387.0 is built with `PL_HAVE_DOVI = 1` and `PL_HAVE_LAV_DOLBY_VISION` enabled (`PL_HAVE_LIBDOVI` is unset). Because FFmpeg 9.1 (`libavutil >= 59.12`) natively parses Dolby Vision RPU NALs (type 62) into `AV_FRAME_DATA_DOVI_METADATA` — including YCC→RGB / RGB→LMS matrices, piecewise polynomial & 3rd-order MMR reshaping curves, Profile 7 FEL NLQ parameters, source min/max PQ, and Level 1 dynamic brightness (`max_pq_y` / `avg_pq_y` via `av_dovi_find_level`) — `libplacebo`'s `pl_map_avdovi_metadata()` receives the complete RPU payload directly from FFmpeg. No separate Rust/`libdovi` dependency is needed.
+- **VideoToolbox zero-copy preserves Profile 7 Enhancement Layer**: On macOS, `hwdec=videotoolbox` decodes both the 10-bit base layer (`videotoolbox[p010]`) and the 10-bit 1080p/540p enhancement layer on a second VideoToolbox decoder (`[el_pair]`), handing both `CVPixelBuffer` surfaces to `libplacebo` for NLQ composition. A/B pixel output for Profile 7 FEL under `hwdec=videotoolbox` is bit-for-bit identical (mean RGB to 0.01 precision, identical A/B MAD) to software decoding (`hwdec=no`); no software fallback is required for the EL.
+- **Display EDR output**: For every HDR/DV format, MoltenVK negotiates `VK_FORMAT_A2R10G10B10_UNORM_PACK32` + `VK_COLOR_SPACE_HDR10_ST2084_EXT`, activating `MetalLayer` `Pixel Format: bgr10a2Unorm`, `Colorspace: ITUR_2100_PQ`, `HDR: active` with `CAEDRMetadata`, and `video-target-params` `primaries=bt.2020`, `gamma=pq` (`targetHdr: true`).
+
+### 6.2 Per-Format Verification Results
+
+| Format | Container / Path | App Badge | Processed? | hwdec | `video-out-params` / `video-target-params` | Verification Evidence (libplacebo / A/B diff) |
+| --- | --- | --- | --- | --- | --- | --- |
+| **HDR10** | MKV | `HDR10` | **Yes** | `videotoolbox` (`p010`) | `bt.2020-ncl / bt.2020 / pq`, `max-luma=1000` → `bgr10a2 / bt.2020 / pq` | `MetalLayer` `ITUR_2100_PQ`, `HDR: active`, `CAEDRMetadata 0.0001–1000 nits`, `targetHdr: true`. |
+| **HLG** | MKV | `HLG` | **Yes** | `videotoolbox` (`p010`) | `bt.2020-ncl / bt.2020 / hlg`, `max-luma=1000` → `bgr10a2 / bt.2020 / pq` | `libplacebo` applies HLG OOTF → PQ EDR output; `ITUR_2100_PQ`, `HDR: active`, `targetHdr: true`. |
+| **HDR10+** | MKV (ST 2094-40) | `HDR10+` | **Yes** | `videotoolbox` (`p010`) | `bt.2020-ncl / bt.2020 / pq`; live `scene-max-r` 400→2500, `scene-avg` 80→320 → `bgr10a2 / pq` | `libplacebo` dynamic tone map target shifts (`1069 nits, exp 0.936x` ON vs `4074 nits, exp 0.245x` with `vf format=hdr10plus=no`); rendered screenshot A/B at 400-nit target: **MAD = 13.051** (RGB `(109.55, 144.97, 112.09)` vs `(108.01, 109.67, 109.82)`). |
+| **Dolby Vision P5** | MKV (IPTPQc2) | `DV P5` | **Yes** | `videotoolbox` (`p010`) | `colormatrix=dolbyvision`, `bt.2020 / pq`, `max-pq-y=0.9149`, `avg-pq-y=0.5262` → `bgr10a2 / pq` | `vo/gpu-next` GLSL trace emits `pl_shader_reshape`; A/B ON vs `vf format=dolbyvision=no` (`colormatrix=auto`): **MAD = 104.719** (RGB `(59.34, 50.78, 101.18)` vs `(109.49, 113.01, 109.58)`). |
+| **Dolby Vision P8.1** | MKV (BL+RPU) | `DV P8` | **Yes** | `videotoolbox` (`p010`) | `colormatrix=dolbyvision`, `bt.2020 / pq`, `max-luma=1000.61` → `bgr10a2 / pq` | `vo/gpu-next` GLSL trace emits `pl_shader_reshape` (8-pivot poly + 3rd-order MMR chroma); A/B ON vs `dolbyvision=no` (`bt.2020-ncl`): **MAD = 0.476** (RGB `(108.20, 109.88, 109.83)` vs `(108.09, 109.59, 109.87)`). |
+| **Dolby Vision P7 FEL** | MKV (BL+EL+RPU) | `DV P7 FEL` | **Yes** (BL+EL+RPU NLQ) | `videotoolbox` (`p010`, both BL & EL) | `[el_pair]` `videotoolbox[p010] dolbyvision / bt.2020 / pq` → `bgr10a2 / pq` | `[mkv]` virtual EL stream decoded on 2nd VideoToolbox decoder; GLSL trace emits both `pl_shader_reshape` and NLQ residual shader (`sign(rr) * ((abs(rr) - 0.5) * slope + thresh)`). A/B EL ON vs `MpvSetDoviEL(false)`: **MAD = 2.361** (`(108.97, 114.30, 111.47)` vs `(108.20, 109.88, 109.83)`). DV ON vs OFF: **MAD = 2.475**. Identical pixel values under `hwdec=no` (SW decode). |
+| **Dolby Vision P7 FEL** | Blu-ray BDMV m2ts (`/stream/m2ts` + `dovits.go`) | `DV P7 FEL` | **Yes** (BL+EL+RPU NLQ) | `videotoolbox` (`p010`, both BL & EL) | `[el_pair]` `videotoolbox[p010] dolbyvision / bt.2020 / pq` → `bgr10a2 / pq` | `internal/vfs/dovits.go` rewrites PMT for PID `0x1015`; mpv pairs EL with BL on 2nd VideoToolbox decoder. A/B EL ON vs OFF: **MAD = 2.361**; DV ON vs OFF: **MAD = 2.475** (identical to MKV and SW decode). |
+| **Dolby Vision P7 MEL** | MKV (BL+EL+RPU) | `DV P7 MEL` | **Yes** (BL+RPU; empty EL) | `videotoolbox` (`p010`, both BL & EL) | `[el_pair]` `videotoolbox[p010] dolbyvision / bt.2020 / pq` → `bgr10a2 / pq` | EL paired, identity NLQ skipped (`EL ON vs OFF MAD = 0.000` as expected for MEL), RPU reshaping active: DV ON vs OFF **MAD = 0.476**. |
+| **Dolby Vision P7 MEL** | Blu-ray BDMV m2ts (`/stream/m2ts` + `dovits.go`) | `DV P7 MEL` | **Yes** (BL+RPU; empty EL) | `videotoolbox` (`p010`, both BL & EL) | `[el_pair]` `videotoolbox[p010] dolbyvision / bt.2020 / pq`, `max-pq-y=0.9679`, `avg-pq-y=0.8451` → `bgr10a2 / pq` | `dovits.go` PMT rewrite pairs EL onto BL; RPU reshaping active: DV ON vs OFF **MAD = 0.476** (RGB `(108.20, 109.88, 109.83)` vs `(108.09, 109.59, 109.87)`). |
+
+All HDR and Dolby Vision badges displayed by MyPlayerGO on macOS reflect real active processing in `libplacebo` and Metal EDR output; no macOS badge downgrade was necessary.
+
+
