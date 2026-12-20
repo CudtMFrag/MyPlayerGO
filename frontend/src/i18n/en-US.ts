@@ -750,6 +750,7 @@ export const enUS = {
     streamSub: 'Subtitle',
     versionsCount: '{count} versions',
     versionN: 'Version {n}',
+    chooseVersion: 'Choose version',
     subtitlesCount: 'Subtitles {count}',
     unknownLang: 'Unknown',
     viewWholeSeries: 'View Series',

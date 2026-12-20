@@ -313,6 +313,10 @@ export interface MSSource {
   size?: number;
   bitrate?: number;
   streams: MSStream[];
+  /** Plays this version (signed for this session). */
+  streamUrl?: string;
+  /** A disc image or folder (an ISO, a BDMV folder). */
+  disc?: boolean;
 }
 
 /** An actor's or a director's page. */

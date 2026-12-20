@@ -888,7 +888,7 @@ func plexVideoRange(st pxStream) (string, string) {
 	return "SDR", "SDR"
 }
 
-func plexSources(m pxMeta) []MSSource {
+func plexSources(srv store.MountServer, m pxMeta) []MSSource {
 	out := []MSSource{}
 	for _, md := range m.Media {
 		for _, p := range md.Part {
@@ -896,7 +896,10 @@ func plexSources(m pxMeta) []MSSource {
 			if i := strings.LastIndexAny(name, `/\`); i >= 0 {
 				name = name[i+1:]
 			}
-			src := MSSource{ID: string(md.ID), Name: name, Path: p.File, Container: firstNonEmptyStr(p.Container, md.Container), Size: int64(p.Size), Bitrate: int64(md.Bitrate) * 1000, Streams: []MSStream{}}
+			src := MSSource{ID: string(md.ID), Name: name, Path: p.File, Container: firstNonEmptyStr(p.Container, md.Container), Size: int64(p.Size), Bitrate: int64(md.Bitrate) * 1000, Streams: []MSStream{}, Disc: strings.HasSuffix(strings.ToLower(p.File), ".iso")}
+			if p.Key != "" {
+				src.StreamURL = plexStreamURL(srv, p.Key)
+			}
 			for _, st := range p.Stream {
 				ms := MSStream{
 					Index: int(st.Index), Codec: st.Codec, Profile: st.Profile, Title: st.Title,
@@ -950,7 +953,7 @@ func plexDetail(srv store.MountServer, gw, id string) (ItemDetail, error) {
 	d := ItemDetail{
 		ID: string(m.RatingKey), Type: plexType(m.Type), Name: m.Title, OriginalTitle: m.OriginalTitle, Overview: strings.TrimSpace(m.Summary),
 		Tagline: m.Tagline, Year: int(m.Year), RuntimeSec: int(m.Duration / 1000), OfficialRate: m.ContentRating, SeriesName: m.GrandparentTitle,
-		Played: m.ViewCount > 0, PositionSec: int(m.ViewOffset / 1000), Sources: plexSources(m),
+		Played: m.ViewCount > 0, PositionSec: int(m.ViewOffset / 1000), Sources: plexSources(srv, m),
 		Rating: float64(m.AudienceRating),
 	}
 	if strings.Contains(m.RatingImage, "rottentomatoes") {

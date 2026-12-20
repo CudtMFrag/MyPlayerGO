@@ -48,6 +48,7 @@ func startGateway(st *store.Manager, addr string) (*Gateway, error) {
 	mux.HandleFunc("/stream/webdav/", g.handleWebDAV)
 	mux.HandleFunc("/stream/rfs/", g.handleRFS)
 	mux.HandleFunc("/stream/iso/", g.handleISO)
+	mux.HandleFunc("/stream/image/", g.handleHTTPImage)
 	mux.HandleFunc("/stream/m2ts", g.handleLocalClip)
 	mux.HandleFunc("/proxy/image/", g.handleImageProxy)
 	mux.HandleFunc("/bdfs/", g.handleBDFS)
