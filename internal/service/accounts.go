@@ -212,7 +212,7 @@ func (a *AppAPI) afterAccountChange() {
 	}
 	AccountSwitchedEvent.Broadcast(a.GetState())
 	TicketsChangedEvent.Broadcast(0)
-	HistoryUpdatedEvent.Broadcast(st.History)
+	broadcastHistory(a, st.History)
 	if h := theHubLoaded(); h != nil {
 		h.broadcast("account", "")
 	}

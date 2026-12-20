@@ -128,17 +128,17 @@ func (a *AppAPI) GetState() BackendStatePayload {
 	st := a.store.Snapshot()
 	return BackendStatePayload{
 		Servers:              st.Servers,
-		Shortcuts:            st.Shortcuts,
+		Shortcuts:            visibleShortcuts(st),
 		FontFolders:          st.FontFolders,
 		Extensions:           st.Extensions,
 		Profiles:             st.Profiles,
 		ActiveProfileID:      st.ActiveProfileID,
 		FavoriteIDs:          st.FavoriteIDs,
-		History:              st.History,
+		History:              visibleHistory(st.History, st),
 		Settings:             st.Settings,
 		DefaultSubtitleStyle: st.DefaultSubtitleStyle,
 		DefaultHdrMap:        st.DefaultHdrMap,
-		Pins:                 st.Pins,
+		Pins:                 visiblePins(st),
 		GatewayBase:          a.gateway.BaseURL,
 		MpvVersion:           a.mpv.Version(),
 		MpvAvailable:         a.mpv.Available(),
@@ -419,7 +419,10 @@ func (a *AppAPI) SavePins(pins []store.SidebarPin) error {
 	if pins == nil {
 		pins = []store.SidebarPin{}
 	}
-	return a.store.Update(func(st *store.State) { st.Pins = pins })
+	return a.store.Update(func(st *store.State) {
+		hidden := hiddenShortcuts(*st)
+		st.Pins = withHidden(pins, st.Pins, func(p store.SidebarPin) bool { return !pinHere(p, hidden) }, func(p store.SidebarPin) string { return p.ID })
+	})
 }
 
 func expandUserPath(p string) string {
@@ -439,7 +442,9 @@ func (a *AppAPI) SaveShortcuts(shortcuts []store.FolderShortcut) error {
 	for i := range shortcuts {
 		shortcuts[i].Path = expandUserPath(shortcuts[i].Path)
 	}
-	return a.store.Update(func(st *store.State) { st.Shortcuts = shortcuts })
+	return a.store.Update(func(st *store.State) {
+		st.Shortcuts = withHidden(shortcuts, st.Shortcuts, func(sc store.FolderShortcut) bool { return !localPathHere(sc.Path) }, func(sc store.FolderShortcut) string { return sc.ID })
+	})
 }
 
 func (a *AppAPI) ScanFolder(folderPath, shortcutID string) ([]vfs.MediaItem, error) {
@@ -454,7 +459,7 @@ func (a *AppAPI) ScanAllSources() []vfs.MediaItem {
 	st := a.store.Snapshot()
 	var all []vfs.MediaItem
 	for _, sc := range st.Shortcuts {
-		if sc.SourceLabel == "本地" || sc.SourceLabel == "" {
+		if (sc.SourceLabel == "本地" || sc.SourceLabel == "") && localPathHere(sc.Path) {
 			if items, err := vfs.ScanLocalDir(sc.Path, sc.ID); err == nil {
 				for i := range items {
 					items[i].Library = sc.Name
@@ -600,7 +605,10 @@ func (a *AppAPI) SaveFavorites(ids []string) error {
 }
 
 func (a *AppAPI) SaveHistory(entries []store.HistoryEntry) error {
-	return a.store.Update(func(st *store.State) { st.History = entries })
+	return a.store.Update(func(st *store.State) {
+		servers := serverIDs(*st)
+		st.History = withHidden(entries, st.History, func(h store.HistoryEntry) bool { return !historyHere(h, servers) }, func(h store.HistoryEntry) string { return h.MediaID })
+	})
 }
 
 func (a *AppAPI) SaveProfiles(profiles []store.LocalProfile, activeID string) error {

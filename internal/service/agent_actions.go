@@ -912,7 +912,7 @@ func agentSourcesAction(s *agentServer, _ map[string]any) (any, error) {
 		servers = append(servers, map[string]any{"id": srv.ID, "name": srv.Name, "type": srv.Protocol, "status": srv.Status, "pinned": srv.Pinned})
 	}
 	shortcuts := []map[string]any{}
-	for _, sc := range st.Shortcuts {
+	for _, sc := range visibleShortcuts(st) {
 		shortcuts = append(shortcuts, map[string]any{"id": sc.ID, "name": sc.Name, "path": sc.Path})
 	}
 	return map[string]any{"servers": servers, "shortcuts": shortcuts}, nil

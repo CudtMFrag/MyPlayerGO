@@ -378,7 +378,7 @@ func applyHistory(c *syncCtx, ch syncChanges) map[string]bool {
 		st.History = out
 		hist = out
 	})
-	HistoryUpdatedEvent.Broadcast(hist)
+	broadcastHistory(c.a, hist)
 	return failed
 }
 

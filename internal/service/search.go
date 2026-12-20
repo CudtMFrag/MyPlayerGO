@@ -180,14 +180,14 @@ func (a *AppAPI) searchRoots(st store.State) []search.Root {
 		}
 	}
 	for _, sc := range st.Shortcuts {
-		if sc.SourceLabel == "本地" || sc.SourceLabel == "" {
+		if (sc.SourceLabel == "本地" || sc.SourceLabel == "") && localPathHere(sc.Path) {
 			add(search.Root{Src: "sc:" + sc.ID, Path: "/", List: shortcutList(sc), Delay: searchLocalDelay})
 		}
 	}
 	for _, pin := range st.Pins {
 		if pin.Kind == "shortcut" {
 			for _, sc := range st.Shortcuts {
-				if sc.ID == pin.ServerID {
+				if sc.ID == pin.ServerID && localPathHere(sc.Path) {
 					add(search.Root{Src: "sc:" + sc.ID, Path: pin.Path, List: shortcutList(sc), Delay: searchLocalDelay})
 				}
 			}

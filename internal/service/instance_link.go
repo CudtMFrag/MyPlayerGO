@@ -161,10 +161,10 @@ func (a *AppAPI) instanceHub() *instanceHub {
 		h.onHistory = func(e store.HistoryEntry, broadcast bool) {
 			hist := a.store.UpsertHistory(e)
 			if broadcast {
-				HistoryUpdatedEvent.Broadcast(hist)
+				broadcastHistory(a, hist)
 			}
 		}
-		h.onBroadcast = func() { HistoryUpdatedEvent.Broadcast(a.store.Snapshot().History) }
+		h.onBroadcast = func() { broadcastHistory(a, a.store.Snapshot().History) }
 		h.onLibrary = a.ShowMainWindow
 		h.onSettings = a.applySettingsPatch
 		h.onTicketSave = a.ticketSaveMain

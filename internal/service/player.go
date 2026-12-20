@@ -846,7 +846,7 @@ func (a *AppAPI) recordHistory(req mpv.PlayRequest, pos, dur float64, broadcast 
 		RemoteID:    req.ReportItemID,
 	})
 	if broadcast {
-		HistoryUpdatedEvent.Broadcast(hist)
+		broadcastHistory(a, hist)
 	}
 	if req.ReportItemID != "" {
 		if srv, ok := a.serverByID(req.ServerID); ok {
