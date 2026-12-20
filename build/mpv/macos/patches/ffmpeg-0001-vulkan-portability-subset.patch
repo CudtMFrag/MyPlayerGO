@@ -1,0 +1,16 @@
+# Vulkan-Headers >= 1.4.370 removed the deprecated provisional
+# VK_KHR_portability_subset macro from vulkan_beta.h. Define a fallback so
+# FFmpeg 9.1's Vulkan hwcontext compiles against newer Vulkan headers.
+--- a/libavutil/hwcontext_vulkan.c
++++ b/libavutil/hwcontext_vulkan.c
+@@ -758,6 +758,10 @@ static const VulkanOptExtension optional_instance_exts[] = {
+     { 0 },
+ };
+ 
++#ifndef VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME
++#define VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME "VK_KHR_portability_subset"
++#endif
++
+ static const VulkanOptExtension optional_device_exts[] = {
+     /* Misc or required by other extensions */
+     { VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME,               FF_VK_EXT_PORTABILITY_SUBSET     },
