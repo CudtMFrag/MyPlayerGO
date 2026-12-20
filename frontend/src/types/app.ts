@@ -693,7 +693,7 @@ export interface SoftwareSettings {
   preferredAudioLang: string;
   preferredSubLang: string;
   autoLoadExternalSub: boolean;
-  hwdecMode: 'd3d11va' | 'auto-copy' | 'd3d11va-copy' | 'videotoolbox' | 'software';
+  hwdecMode: 'd3d11va' | 'auto-copy' | 'd3d11va-copy' | 'videotoolbox' | 'auto' | 'software';
   rememberProgress: boolean;
   fallbackFont: string;
   cacheSizeMb: number;

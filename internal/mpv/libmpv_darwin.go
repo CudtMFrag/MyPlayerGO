@@ -57,11 +57,13 @@ func gpuAPIArgs() []string {
 
 func hwdecArg(mode string) string {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "", "d3d11va":
+	case "", "d3d11va", "videotoolbox":
 		return "videotoolbox"
-	case "d3d11va-copy", "auto-copy":
+	case "d3d11va-copy", "auto-copy", "videotoolbox-copy":
 		return "videotoolbox-copy"
-	case "software":
+	case "auto":
+		return "auto"
+	case "software", "no", "off":
 		return "no"
 	default:
 		return mode

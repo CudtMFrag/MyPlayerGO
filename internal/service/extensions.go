@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -541,7 +542,7 @@ func gateEnhance(e mpv.Enhance, exts []store.ExtensionItem, root string) mpv.Enh
 	if !f.HdrToSdr {
 		e.HdrCurve, e.HdrContrast, e.HdrHighlights, e.HdrSaturation = "", 0, "", 0
 	}
-	if !f.RTX {
+	if runtime.GOOS != "windows" || !f.RTX {
 		e.NvidiaVSR, e.NvidiaHDR, e.IntelVSR = false, false, false
 	}
 	return e

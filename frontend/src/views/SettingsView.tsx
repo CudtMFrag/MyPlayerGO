@@ -1087,14 +1087,16 @@ const EnhanceSheet: React.FC<{ open: boolean; onClose: () => void; ext?: Extensi
     <ExtSheet open={open} onClose={onClose} ext={ext} subtitle={ext?.enabled === false ? tr('settings.lab.enhance.disabledSub') : tr('settings.lab.enhance.enabledSub')}>
       <SettingRow icon="sparkles" label={tr('settings.lab.ext.anime4kName')} description={tr('settings.lab.enhance.a4kInstalledDesc')} control={toggle('anime4k', tr('settings.lab.ext.anime4kName'))} />
       <SettingRow icon="sun" label={tr('settings.lab.ext.sdr2hdrName')} description={tr('settings.lab.enhance.sdr2hdrDesc')} control={toggle('sdrToHdr', tr('settings.lab.ext.sdr2hdrName'))} />
-      <SettingRow icon="sliders" label={tr('settings.lab.ext.hdr2sdrName')} description={tr('settings.lab.enhance.hdr2sdrDesc')} control={toggle('hdrToSdr', tr('settings.lab.ext.hdr2sdrName'))} />
-      <SettingRow
-        icon="gauge"
-        label={tr('settings.lab.ext.rtxName')}
-        description={noRtx ? tr('player.enhance.needRtx') : tr('settings.lab.enhance.rtxDesc')}
-        last={!ext?.installed}
-        control={toggle('rtx', tr('settings.lab.ext.rtxName'))}
-      />
+      <SettingRow icon="sliders" label={tr('settings.lab.ext.hdr2sdrName')} description={tr('settings.lab.enhance.hdr2sdrDesc')} last={isMacOS() && !ext?.installed} control={toggle('hdrToSdr', tr('settings.lab.ext.hdr2sdrName'))} />
+      {!isMacOS() && (
+        <SettingRow
+          icon="gauge"
+          label={tr('settings.lab.ext.rtxName')}
+          description={noRtx ? tr('player.enhance.needRtx') : tr('settings.lab.enhance.rtxDesc')}
+          last={!ext?.installed}
+          control={toggle('rtx', tr('settings.lab.ext.rtxName'))}
+        />
+      )}
       {ext?.installed && (
         <SettingRow
           icon="trash"
@@ -1650,18 +1652,37 @@ export const SettingsView: React.FC = () => {
                 icon="gauge"
                 label={tr('settings.playback.hwdecLabel')}
                 control={
-                  <Select<typeof settings.hwdecMode>
-                    ariaLabel={tr('settings.playback.hwdecLabel')}
-                    mono
-                    value={settings.hwdecMode}
-                    onChange={(hwdecMode) => updateSettings({ hwdecMode })}
-                    options={[
-                      { value: 'd3d11va', label: 'd3d11va', hint: tr('settings.playback.hwdecRec') },
-                      { value: 'd3d11va-copy', label: 'd3d11va-copy', hint: tr('settings.playback.hwdecOldGpu') },
-                      { value: 'auto-copy', label: 'auto-copy' },
-                      { value: 'software', label: 'software', hint: tr('settings.playback.hwdecCompat') },
-                    ]}
-                  />
+                  isMacOS() ? (
+                    <Select<typeof settings.hwdecMode>
+                      ariaLabel={tr('settings.playback.hwdecLabel')}
+                      value={
+                        settings.hwdecMode === 'software'
+                          ? 'software'
+                          : settings.hwdecMode === 'auto' || settings.hwdecMode === 'auto-copy' || settings.hwdecMode === 'd3d11va-copy'
+                            ? 'auto'
+                            : 'videotoolbox'
+                      }
+                      onChange={(hwdecMode) => updateSettings({ hwdecMode })}
+                      options={[
+                        { value: 'videotoolbox', label: 'VideoToolbox', hint: tr('settings.playback.hwdecRec') },
+                        { value: 'auto', label: tr('settings.playback.hwdecAuto'), hint: tr('settings.playback.hwdecAutoHint') },
+                        { value: 'software', label: tr('settings.playback.hwdecOff'), hint: tr('settings.playback.hwdecCompat') },
+                      ]}
+                    />
+                  ) : (
+                    <Select<typeof settings.hwdecMode>
+                      ariaLabel={tr('settings.playback.hwdecLabel')}
+                      mono
+                      value={settings.hwdecMode}
+                      onChange={(hwdecMode) => updateSettings({ hwdecMode })}
+                      options={[
+                        { value: 'd3d11va', label: 'd3d11va', hint: tr('settings.playback.hwdecRec') },
+                        { value: 'd3d11va-copy', label: 'd3d11va-copy', hint: tr('settings.playback.hwdecOldGpu') },
+                        { value: 'auto-copy', label: 'auto-copy' },
+                        { value: 'software', label: 'software', hint: tr('settings.playback.hwdecCompat') },
+                      ]}
+                    />
+                  )
                 }
               />
               <SettingRow icon="history" label={tr('settings.playback.rememberProgressLabel')} description={tr('settings.playback.rememberProgressDesc')} control={<Switch checked={settings.rememberProgress} onChange={(rememberProgress) => updateSettings({ rememberProgress })} ariaLabel={tr('settings.playback.rememberProgressLabel')} />} />

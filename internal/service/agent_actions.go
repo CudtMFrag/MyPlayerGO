@@ -1105,7 +1105,7 @@ var agentSettings = []agentSetting{
 	{Key: "skipAutoIntro", Type: "bool"},
 	{Key: "skipAutoOutro", Type: "bool"},
 	{Key: "skipNext", Type: "bool"},
-	{Key: "hwdecMode", Type: "string", Enum: []string{"d3d11va", "d3d11va-copy", "auto-copy", "software"}},
+	{Key: "hwdecMode", Type: "string", Enum: []string{"d3d11va", "d3d11va-copy", "auto-copy", "videotoolbox", "auto", "software"}},
 	{Key: "rememberProgress", Type: "bool"},
 	{Key: "hideHdrSplash", Type: "bool"},
 	{Key: "ticketPromptOff", Type: "bool"},
