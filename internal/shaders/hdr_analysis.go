@@ -769,6 +769,10 @@ void ha_num(uint r, float v, int dec, int b, bool comma, bool pct) {
     ha_rw[r] = w / em;
 }
 int ha_dec(float v) { return v < 1.0 ? 3 : v < 10.0 ? 2 : v < 1000.0 ? 1 : 0; }
+// The markers' values: whole nits from 10 (after rounding), one decimal
+// under 10, two under 1; below 0.01 they read 0.01 and the draw pass puts
+// a "<" in front.
+int ha_mdec(float v) { return v >= 9.95 ? 0 : v >= 0.995 ? 1 : 2; }
 
 void hook() {
     bool meas = ha_measuring();
@@ -896,8 +900,8 @@ void hook() {
         } else if (j < 19u) {
             v = pow(10.0, float(j - 14u));
         } else if (j > 19u) {
-            v = ha_res[j - 19u];
-            dec = ha_dec(v);
+            v = max(ha_res[j - 19u], 0.01);
+            dec = ha_mdec(v);
             gset = 32;
         }
         ha_num(j, v, dec, gset, j == 7u, j >= 3u && j < 7u);
@@ -1036,9 +1040,6 @@ void ha_tri(inout vec4 acc, vec2 uv, float px, vec2 r, vec2 g, vec2 b, vec3 col,
     ha_over(acc, col, ha_line(d, w) * 0.95);
 }
 
-// A brightest / darkest spot: a thin reticle (ring, four ticks, a centre
-// dot) with a dark halo so it reads on any picture, and the value in a
-// pill beside it.
 // Whether the box (o, s), grown by m, meets a panel that is on.
 bool ha_hits(vec2 o, vec2 s, float m, float k, vec2 size) {
     vec4 b = vec4(o - m, o + s + m);
@@ -1050,50 +1051,85 @@ bool ha_hits(vec2 o, vec2 s, float m, float k, vec2 size) {
         || (haScope > 0.5 && b.x < sc.z && b.z > sc.x && b.y < sc.w && b.w > sc.y);
 }
 
-void ha_marker(inout vec4 acc, inout HaPick pk, vec2 p, vec2 c, vec3 col, uint word, uint run, float k, vec2 size) {
+// A brightest / darkest spot: a plain cross (haCross) or a thin reticle
+// (ring, four ticks, a centre dot), each with a dark halo so it reads on
+// any picture, and its light in a pill beside it.
+void ha_marker(inout vec4 acc, inout HaPick pk, vec2 p, vec2 c, vec3 col, uint word, uint run, float k, vec2 size, vec2 size0) {
     // Under a panel: the panels show the numbers anyway.
     if (ha_hits(c, vec2(0.0), 0.0, k, size))
         return;
-    // A plain cross: two thin lines in the spot's colour over a soft dark
-    // halo, so it reads on any picture (the card has the numbers).
-    if (haCross > 0.5) {
+    bool cross = haCross > 0.5;
+    if (cross) {
+        // A plain cross: two thin lines in the spot's colour over a soft
+        // dark halo, so it reads on any picture.
         vec2 qc = abs(p - c);
-        float arm = 11.0 * k;
-        float dc = min(length(vec2(max(qc.x - arm, 0.0), qc.y)), length(vec2(qc.x, max(qc.y - arm, 0.0))));
+        float carm = 11.0 * k;
+        float dc = min(length(vec2(max(qc.x - carm, 0.0), qc.y)), length(vec2(qc.x, max(qc.y - carm, 0.0))));
         ha_over(acc, vec3(0.0), ha_fill(dc - 2.2 * k) * 0.45);
         ha_over(acc, col, ha_fill(dc - 0.75 * k));
-        return;
+    } else {
+        vec2 q = abs(p - c);
+        float d = length(p - c);
+        float ax = max(q.x, q.y);
+        float arm = length(vec2(max(max(9.5 * k - ax, ax - 15.0 * k), 0.0), min(q.x, q.y)));
+        float sh = min(min(abs(d - 6.0 * k), arm) - 0.65 * k, d - 1.5 * k);
+        ha_over(acc, vec3(0.0), ha_fill(sh - 1.25 * k) * 0.5);
+        ha_over(acc, col, ha_fill(sh));
     }
-    vec2 q = abs(p - c);
-    float d = length(p - c);
-    float ax = max(q.x, q.y);
-    float arm = length(vec2(max(max(9.5 * k - ax, ax - 15.0 * k), 0.0), min(q.x, q.y)));
-    float sh = min(min(abs(d - 6.0 * k), arm) - 0.65 * k, d - 1.5 * k);
-    ha_over(acc, vec3(0.0), ha_fill(sh - 1.25 * k) * 0.5);
-    ha_over(acc, col, ha_fill(sh));
+    // Its light in a pill beside it ("1000 nits"; the reticle adds 最高 /
+    // 最低): a "<" in front when it is below 0.01 nits (run 20 is the
+    // brightest, ha_res[1]; run 21 the darkest, ha_res[2]).
     float le = 11.0 * k;
     float ve = 12.5 * k;
-    vec2 ls = vec2(ha_w(word, le) + ha_w(run, ve) + ha_w(HA_W_NITS, le) + 30.0 * k, 24.0 * k);
-    // The pill goes right of the spot, else left, below, above: the first
-    // place inside the picture and clear of the panels.
-    vec2 lo = vec2(0.0);
+    bool lt = ha_res[run - 19u] < 0.01;
+    float lw = lt ? 0.62 * ve : 0.0;
+    float ww = cross ? 0.0 : ha_w(word, le) + 5.0 * k;
+    vec2 ls = vec2(ww + lw + ha_w(run, ve) + ha_w(HA_W_NITS, le) + 25.0 * k, (cross ? 22.0 : 24.0) * k);
+    // Right of the spot, else left, below, above: the first place inside
+    // the panels' frame (clear of the bars) and clear of the panels; else
+    // the first one clear of the panels once moved inside the picture (a
+    // spot at the edge or under a bar); else none (the cross alone).
+    vec2 pmin = vec2(8.0 * k, 8.0 * k - haPadT * size0.y);
+    vec2 pmax = vec2(size.x, size0.y * (1.0 - haPadT)) - 8.0 * k - ls;
+    vec2 lo = vec2(-1e5);
+    vec2 lf = vec2(-1e5);
     for (int i = 0; i < 4 + ha_z(); i++) {
-        lo = i == 0 ? vec2(c.x + 21.0 * k, c.y - ls.y * 0.5)
-           : i == 1 ? vec2(c.x - 21.0 * k - ls.x, c.y - ls.y * 0.5)
-           : i == 2 ? vec2(c.x - ls.x * 0.5, c.y + 21.0 * k)
-                    : vec2(c.x - ls.x * 0.5, c.y - 21.0 * k - ls.y);
-        lo = clamp(lo, vec2(8.0 * k), size - 8.0 * k - ls);
-        if (!ha_hits(lo, ls, 2.0 * k, k, size))
+        vec2 o = i == 0 ? vec2(c.x + 21.0 * k, c.y - ls.y * 0.5)
+               : i == 1 ? vec2(c.x - 21.0 * k - ls.x, c.y - ls.y * 0.5)
+               : i == 2 ? vec2(c.x - ls.x * 0.5, c.y + 21.0 * k)
+                        : vec2(c.x - ls.x * 0.5, c.y - 21.0 * k - ls.y);
+        vec2 oc = clamp(o, pmin, pmax);
+        if (ha_hits(oc, ls, 2.0 * k, k, size))
+            continue;
+        if (lf.x < -1e4)
+            lf = oc;
+        if (all(greaterThanEqual(o, vec2(8.0 * k))) && all(lessThanEqual(o, size - 8.0 * k - ls))) {
+            lo = o;
             break;
+        }
     }
-    if (ha_rr(p, lo, ls, ls.y * 0.5) > 1.0)
+    if (lo.x < -1e4)
+        lo = lf;
+    if (lo.x < -1e4 || ha_rr(p, lo, ls, ls.y * 0.5) > 1.0)
         return;
     ha_sheet(acc, p, lo, ls, ls.y * 0.5, 0.92, k);
     float by = lo.y + ls.y * 0.5 + 0.37 * le;
     float x = lo.x + 11.0 * k;
-    ha_t(pk, p, x, by, le, word, col, 1.0);
-    x += ha_w(word, le) + 5.0 * k;
-    ha_t(pk, p, x, by, ve, run, vec3(1.0), 0.95);
+    if (!cross) {
+        ha_t(pk, p, x, by, le, word, col, 1.0);
+        x += ww;
+    }
+    vec3 vc = cross ? mix(col, vec3(1.0), 0.3) : vec3(1.0);
+    if (lt) {
+        // "<", drawn: the atlas has no such glyph.
+        vec2 a = vec2(x + 0.44 * ve, by - 0.60 * ve);
+        vec2 m = vec2(x + 0.04 * ve, by - 0.34 * ve);
+        vec2 b = vec2(x + 0.44 * ve, by - 0.08 * ve);
+        float dl = min(ha_seg(p, a, m), ha_seg(p, m, b));
+        ha_over(acc, vc, ha_line(dl, max(1.0, 0.09 * ve)) * 0.95);
+        x += lw;
+    }
+    ha_t(pk, p, x, by, ve, run, vc, 0.95);
     x += ha_w(run, ve) + 3.0 * k;
     ha_t(pk, p, x, by, le, HA_W_NITS, vec3(1.0), 0.5);
 }
@@ -1338,9 +1374,9 @@ void hook() {
         vec2 lo = ha_frame_p(vec2(ha_res[5], ha_res[6]) * size0, size0);
         vec2 hi = ha_frame_p(vec2(ha_res[3], ha_res[4]) * size0, size0);
         if (abs(p.y - lo.y) < 52.0 * k)
-            ha_marker(acc, pk, p, lo, HA_LO, HA_W_LO, 21u, k, size);
+            ha_marker(acc, pk, p, lo, HA_LO, HA_W_LO, 21u, k, size, size0);
         if (abs(p.y - hi.y) < 52.0 * k)
-            ha_marker(acc, pk, p, hi, HA_HI, HA_W_HI, 20u, k, size);
+            ha_marker(acc, pk, p, hi, HA_HI, HA_W_HI, 20u, k, size, size0);
     }
     if (haCard > 0.5)
         ha_card(acc, pk, p, k);

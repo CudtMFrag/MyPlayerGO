@@ -403,8 +403,9 @@ export const desktopBridge = {
   bdjRuntimeStatus: () => rpc<BDJStatus>('BDJRuntimeStatus'),
   mpvSetChapter: (index: number) => rpc<void>('MpvSetChapter', index),
   mpvSetAspect: (mode: string) => rpc<void>('MpvSetAspect', mode),
-  mpvSetIslandBlur: (b: { mode: 'show' | 'hide' | 'off'; rects?: number[]; title?: number[]; level?: number }) =>
-    rpc<void>('MpvSetIslandBlur', { rects: [], title: [], level: 1, ...b, seq: nextBlurSeq() }),
+  /** `floats`: how many of the first rects float (cards, menus, prompts) rather than being islands; HDR 分析's panels make room only for islands. */
+  mpvSetIslandBlur: (b: { mode: 'show' | 'hide' | 'off'; rects?: number[]; title?: number[]; level?: number; floats?: number }) =>
+    rpc<void>('MpvSetIslandBlur', { rects: [], title: [], level: 1, floats: 0, ...b, seq: nextBlurSeq() }),
 
   playerSetInsets: (top: number, right: number, bottom: number, left: number) =>
     rpc<void>('PlayerSetInsets', top, right, bottom, left),

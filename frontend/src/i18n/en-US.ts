@@ -1369,8 +1369,8 @@ export const enUS = {
       clipPresetHint: 'Auto: the preset\'s curve rolls highlights off into the display\'s peak',
       analysisView: 'View',
       viewOriginal: 'Original',
-      viewFalseColor: 'False Color',
-      viewGamutWarn: 'Gamut Warning',
+      viewFalseColor: 'Luminance False Color',
+      viewGamutWarn: 'Gamut False Color',
       analysisOverlays: 'Overlays',
       overlayMarkers: 'Peak / Min Markers',
       overlayCard: 'Luminance Card',
@@ -1536,8 +1536,8 @@ export const enUS = {
     },
     canvas: {
       originalSignal: 'Original',
-      falseColorLegend: 'False Color (nits)',
-      gamutWarning: 'Gamut Warning',
+      falseColorLegend: 'Luminance False Color (nits)',
+      gamutWarning: 'Gamut False Color',
     },
     music: {
       side: 'SIDE A',
@@ -1886,7 +1886,7 @@ export const enUS = {
       ext: {
         bdjName: 'Blu-ray Menu',
         bdjDesc: 'HDMV and BD-J interactive menus for Blu-ray discs',
-        hdrAnalysisDesc: 'False colour, gamut warning, brightness and colour measurements',
+        hdrAnalysisDesc: 'Luminance false color, gamut false color, brightness and color measurements',
         oledPresetDesc: 'HDR mapping for OLED in a dark room',
         enhanceDesc: 'Anime4K upscaling, SDR to HDR and GPU AI enhancement',
         enhanceDescMac: 'Anime4K upscaling, SDR to HDR and HDR to SDR tuning',

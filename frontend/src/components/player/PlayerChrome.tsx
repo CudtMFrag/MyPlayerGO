@@ -22,7 +22,7 @@ import { cueHitAt, driveCue, useCue, useCueMaker, useCueRects } from '../ticket/
 import { SkipButton } from './SkipButton';
 import { driveSkip, pillHitAt, pillPoke, pillSkip, usePill, usePillRect, useSkipInfo } from './skipState';
 import { t, useT } from '../../i18n';
-import { FLOAT_SEL, islandAlpha, islandPump, pushIsland, touchesFloat } from './islandBlur';
+import { FLOAT_SEL, ISLAND_STRIDE, islandAlpha, islandPump, pushIsland, touchesFloat } from './islandBlur';
 import { useBlurOff } from '../../lib/blurPref';
 
 export type ChromeSurface = 'window' | 'overlay' | 'sim' | 'unified';
@@ -453,7 +453,7 @@ export const PlayerChrome: React.FC<{
   // video box between the top and bottom bars when windowed on macOS).
   const rootRef = useRef<HTMLDivElement | null>(null);
   const videoBoxRef = useRef<HTMLDivElement | null>(null);
-  const blur = useRef({ level: 0, timer: 0, rects: [] as number[], title: [] as number[], key: '' });
+  const blur = useRef({ level: 0, timer: 0, rects: [] as number[], title: [] as number[], floats: 0, key: '' });
   const blurOff = useBlurOff();
   const islandBlurOn = (surface === 'overlay' || surface === 'unified') && ctl.kind === 'mpv' && !transitioning;
   useEffect(() => {
@@ -493,6 +493,8 @@ export const PlayerChrome: React.FC<{
       // 跳过片头 prompts) first, each as strong as it is shown (a card
       // fading in takes its blur with it); then full-screen bar islands.
       root.querySelectorAll<HTMLElement>(FLOAT_SEL).forEach((el) => pushIsland(rects, el, W, H, islandAlpha(el), ox, oy));
+      // HDR 分析's panels make room for the islands, not for these.
+      b.floats = rects.length / ISLAND_STRIDE;
       if (windowedUnified) {
         b.rects = rects;
         b.title = [];
@@ -514,11 +516,11 @@ export const PlayerChrome: React.FC<{
     const push = (level: number) => {
       const hasAny = b.rects.length > 0 || b.title.length > 0;
       const hide = level <= 0 || !hasAny;
-      const key = hide ? 'hide' : `${level}|${b.rects.map((v) => v.toFixed(4)).join(',')}|${b.title.join(',')}`;
+      const key = hide ? 'hide' : `${level}|${b.floats}|${b.rects.map((v) => v.toFixed(4)).join(',')}|${b.title.join(',')}`;
       if (key === b.key) return;
       b.key = key;
       b.level = windowedUnified ? (hide ? 0 : 1) : level;
-      void desktopBridge.mpvSetIslandBlur(hide ? { mode: 'hide' } : { mode: 'show', rects: b.rects, title: b.title, level }).catch(() => {});
+      void desktopBridge.mpvSetIslandBlur(hide ? { mode: 'hide' } : { mode: 'show', rects: b.rects, title: b.title, level, floats: b.floats }).catch(() => {});
     };
     b.key = '';
     measure();

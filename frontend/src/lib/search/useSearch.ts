@@ -50,7 +50,7 @@ function actionDefs(): ActionDef[] {
     sec('shortcuts', 'text-cursor', '快捷键 键盘 按键 shortcuts hotkeys keyboard keys'),
     sec('fonts', 'type', '字体 字幕字体 fonts typeface'),
     sec('library', 'database', '媒体库 刮削 封面 海报 元数据 TMDB 缩略图 library scrape scraping metadata posters covers thumbnails'),
-    sec('lab', 'wand', '实验室 插件 扩展 扩展插件 下载 蓝光 菜单 蓝光菜单 画质 交互 专业 字体 画面增强 HDR分析 lab extensions plugins download bluray menu enhance'),
+    sec('lab', 'wand', '实验室 插件 扩展 扩展插件 下载 蓝光 菜单 蓝光菜单 画质 交互 专业 字体 画面增强 HDR分析 亮度伪色图 色域伪色图 伪色图 lab extensions plugins download bluray menu enhance hdr analysis false color'),
     sec('account', 'user', '账户 同步 配置 迁移 导入 导出 account profile sync import export'),
     sec('agent', 'sparkles', 'AI 智能体 接入 令牌 提示词 接口 控制 agent api token prompt claude codex cursor'),
     sec('about', 'info', '关于 版本 更新 反馈 about version update feedback'),

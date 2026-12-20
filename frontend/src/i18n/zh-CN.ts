@@ -1368,8 +1368,8 @@ export const zhCN = {
       clipPresetHint: '自动：按预设的曲线把高光压进显示器的峰值',
       analysisView: '画面',
       viewOriginal: '原画',
-      viewFalseColor: '伪色图',
-      viewGamutWarn: '色域警示',
+      viewFalseColor: '亮度伪色图',
+      viewGamutWarn: '色域伪色图',
       analysisOverlays: '叠加',
       overlayMarkers: '亮度极值标记',
       overlayCard: '亮度卡片',
@@ -1535,8 +1535,8 @@ export const zhCN = {
     },
     canvas: {
       originalSignal: '原始信号',
-      falseColorLegend: '伪色亮度 (nit)',
-      gamutWarning: '色域警示',
+      falseColorLegend: '亮度伪色图 (nit)',
+      gamutWarning: '色域伪色图',
     },
     music: {
       side: 'A 面',
@@ -1885,7 +1885,7 @@ export const zhCN = {
       ext: {
         bdjName: '蓝光菜单',
         bdjDesc: '蓝光原盘的 HDMV 与 BD-J 交互菜单',
-        hdrAnalysisDesc: '伪色图、色域警示、亮度与色度测量',
+        hdrAnalysisDesc: '亮度伪色图、色域伪色图、亮度与色度测量',
         oledPresetDesc: 'OLED 暗室观影的 HDR 映射',
         enhanceDesc: 'Anime4K 超分、SDR 转 HDR 与显卡 AI 增强',
         enhanceDescMac: 'Anime4K 超分、SDR 转 HDR 与 HDR 转 SDR 调优',

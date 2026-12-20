@@ -2,7 +2,7 @@ import type { AnalysisOverlays, MpvLiveSnapshot } from '../../types/app';
 import { t } from '../../i18n';
 
 /*
- * HDR 分析: the picture views (伪色图 / 色域警示, the analysis mode) and the
+ * HDR 分析: the picture views (亮度伪色图 / 色域伪色图, the analysis mode) and the
  * measuring overlays mpv draws over the picture (brightest / darkest
  * markers, the brightness card, the CIE u′v′ chart, the waveform). Which
  * overlays the user likes is remembered; analysis itself starts off with

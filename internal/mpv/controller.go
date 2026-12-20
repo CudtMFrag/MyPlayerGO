@@ -1785,12 +1785,16 @@ func (c *Controller) SetAudioOptions(device string, passthrough bool, delayMs in
 // fading in or out) each; Title is the soft
 // region behind the title: x, y, w, h, feather. Level (0..1) fades it all,
 // in step with the bars. Seq orders calls that may arrive out of order.
+// Floats is how many of the first rectangles float over the picture (a
+// card or menu a button opened, the statistics, a prompt) rather than
+// being islands: HDR 分析's panels make room for the islands only.
 type IslandBlur struct {
-	Mode  string    `json:"mode"`
-	Rects []float64 `json:"rects"`
-	Title []float64 `json:"title"`
-	Level float64   `json:"level"`
-	Seq   float64   `json:"seq"`
+	Mode   string    `json:"mode"`
+	Rects  []float64 `json:"rects"`
+	Title  []float64 `json:"title"`
+	Level  float64   `json:"level"`
+	Floats int       `json:"floats"`
+	Seq    float64   `json:"seq"`
 }
 
 func (c *Controller) SetIslandBlur(b IslandBlur) error {
@@ -1886,40 +1890,50 @@ func (c *Controller) sendIslandBlur(b IslandBlur, osd osdDims) error {
 	// HDR 分析's panels keep clear of the bars: the room from the picture's
 	// top to the lowest island of the top half, and from the highest island
 	// of the bottom half to its bottom (kept while the bars fade out, so
-	// the panels don't jump with them; none windowed).
-	padT, padB := 0.0, 0.0
+	// the panels don't jump with them; none windowed). What floats (a
+	// card or menu, the statistics, a prompt) comes first and is left out:
+	// the panels stay put while it opens and closes. occT and occB are the
+	// same room for everything blurred, floats included.
+	padT, padB, occT, occB := 0.0, 0.0, 0.0, 0.0
 	if b.Mode != "off" {
-		edges := func(x, y, w, h float64) {
+		edges := func(x, y, w, h float64, island bool) {
 			if w <= 0 || h <= 0 {
 				return
 			}
 			top, bot := y*sy-oy, (y+h)*sy-oy
 			if (top+bot)/2 < 0.5 {
-				padT = math.Max(padT, bot)
+				occT = math.Max(occT, bot)
+				if island {
+					padT = math.Max(padT, bot)
+				}
 			} else {
-				padB = math.Max(padB, 1-top)
+				occB = math.Max(occB, 1-top)
+				if island {
+					padB = math.Max(padB, 1-top)
+				}
 			}
 		}
+		floats := max(b.Floats, 0) * shaders.IslandStride
 		for i := 0; i+4 <= len(b.Rects); i += shaders.IslandStride {
-			edges(b.Rects[i], b.Rects[i+1], b.Rects[i+2], b.Rects[i+3])
+			edges(b.Rects[i], b.Rects[i+1], b.Rects[i+2], b.Rects[i+3], i >= floats)
 		}
 		if len(b.Title) >= 4 {
-			edges(b.Title[0], b.Title[1], b.Title[2], b.Title[3])
+			edges(b.Title[0], b.Title[1], b.Title[2], b.Title[3], true)
 		}
 	}
 	opts["haPadT"] = fmt.Sprintf("%.4f", math.Max(0, math.Min(0.4, padT)))
 	opts["haPadB"] = fmt.Sprintf("%.4f", math.Max(0, math.Min(0.4, padB)))
-	// The rows between the top islands (and the title's soft edge) and the
-	// bottom ones have nothing to blur: the shader returns at once there
-	// instead of testing every rectangle (with the bars up the pass cost
-	// 2.5 ms a frame at 4K on an 880M).
+	// The rows between the top islands and floats (and the title's soft
+	// edge) and the bottom ones have nothing to blur: the shader returns
+	// at once there instead of testing every rectangle (with the bars up
+	// the pass cost 2.5 ms a frame at 4K on an 880M).
 	skip0, skip1 := 0.0, 0.0
 	if b.Mode == "show" {
 		feather := 0.0
 		if len(b.Title) >= 5 {
 			feather = b.Title[4] * sr
 		}
-		skip0, skip1 = padT+feather+0.004, 1-padB-0.004
+		skip0, skip1 = occT+feather+0.004, 1-occB-0.004
 		if skip0 >= skip1 {
 			skip0, skip1 = 0, 0
 		}

@@ -9,7 +9,7 @@ import { TicketCue, type HotRect } from '../ticket/TicketCue';
 import { SkipButton } from './SkipButton';
 import { offsetRect, popupChannel, splashFormat, useStatsOpen, useViewport, type BusyState, type CardRequest, type Origin, type PopupMessage, type ScrubPreview } from './popupLayer';
 import type { PlayerController } from './usePlayer';
-import { FLOAT_SEL, islandAlpha, islandPump, pushIsland, touchesFloat } from './islandBlur';
+import { FLOAT_SEL, ISLAND_STRIDE, islandAlpha, islandPump, pushIsland, touchesFloat } from './islandBlur';
 import { useBlurOff } from '../../lib/blurPref';
 
 /** The time bubble that comes out of the scrubber at the pointer. */
@@ -201,7 +201,8 @@ export const PopupLayerView: React.FC<{ ctl: PlayerController }> = ({ ctl }) => 
       if (key === lastKey) return;
       lastKey = key;
       blurOn.current = true;
-      void desktopBridge.mpvSetIslandBlur({ mode: 'show', rects, title: [], level: 1 }).catch(() => {});
+      // All of it floats: HDR 分析's panels don't make room for it.
+      void desktopBridge.mpvSetIslandBlur({ mode: 'show', rects, title: [], level: 1, floats: rects.length / ISLAND_STRIDE }).catch(() => {});
     };
     const pump = islandPump(send);
     const ro = new ResizeObserver(() => pump.kick(80));
