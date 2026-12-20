@@ -29,6 +29,7 @@ func ipcAddress(kind string, id int64) (string, func()) {
 
 func dialIPC(path string, timeout time.Duration) (io.ReadWriteCloser, error) {
 	deadline := time.Now().Add(timeout)
+	backoff := 2 * time.Millisecond
 	for {
 		rem := time.Until(deadline)
 		if rem <= 0 {
@@ -44,7 +45,13 @@ func dialIPC(path string, timeout time.Duration) (io.ReadWriteCloser, error) {
 		if time.Now().After(deadline) {
 			return nil, err
 		}
-		time.Sleep(40 * time.Millisecond)
+		time.Sleep(backoff)
+		if backoff < 40*time.Millisecond {
+			backoff *= 2
+			if backoff > 40*time.Millisecond {
+				backoff = 40 * time.Millisecond
+			}
+		}
 	}
 }
 

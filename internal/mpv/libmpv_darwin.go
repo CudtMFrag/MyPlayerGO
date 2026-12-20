@@ -281,6 +281,22 @@ func parseOptionArg(arg string) (name, val string, ok bool) {
 	return rest, "yes", true
 }
 
+func mpvShaderCacheDir() string {
+	base, err := os.UserCacheDir()
+	if err != nil || base == "" {
+		return ""
+	}
+	appName := strings.TrimSpace(os.Getenv("MPG_APP_NAME"))
+	if appName == "" {
+		appName = "MyPlayerGO"
+	}
+	dir := filepath.Join(base, appName, "mpv-shader-cache")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return ""
+	}
+	return dir
+}
+
 func startLibmpv(libPath string, optArgs []string) (mpvProc, error) {
 	api, err := loadLibmpv(libPath)
 	if err != nil {
@@ -298,9 +314,23 @@ func startLibmpv(libPath string, optArgs []string) (mpvProc, error) {
 		return nil, errors.New("libmpv: mpv_create failed")
 	}
 
-	// Always disable user config files and terminal I/O in-process.
+	// Always disable user config files, terminal I/O, and unused built-in
+	// scripts in-process (keep stats for ToggleOsdStats).
 	_ = api.setOptionString(ctx, "config", "no")
 	_ = api.setOptionString(ctx, "terminal", "no")
+	_ = api.setOptionString(ctx, "ytdl", "no")
+	_ = api.setOptionString(ctx, "load-auto-profiles", "no")
+	_ = api.setOptionString(ctx, "load-commands", "no")
+	_ = api.setOptionString(ctx, "load-console", "no")
+	_ = api.setOptionString(ctx, "load-positioning", "no")
+	_ = api.setOptionString(ctx, "load-select", "no")
+	// config=no clears mpv's default cache path, forcing libplacebo to
+	// re-compile SPIR-V shaders on every cold start unless we point it at a
+	// persistent cache directory.
+	if cacheDir := mpvShaderCacheDir(); cacheDir != "" {
+		_ = api.setOptionString(ctx, "gpu-shader-cache", "yes")
+		_ = api.setOptionString(ctx, "gpu-shader-cache-dir", cacheDir)
+	}
 	if logPath := strings.TrimSpace(os.Getenv("MPG_MPV_LOG")); logPath != "" {
 		_ = api.setOptionString(ctx, "log-file", logPath)
 		_ = api.setOptionString(ctx, "msg-level", "all=v")
