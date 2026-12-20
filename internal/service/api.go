@@ -190,8 +190,13 @@ func (a *AppAPI) SetTheme(theme string) {
 	if mw != nil {
 		mw.SetWindowButtonsTheme(src)
 	}
-	// The music screen follows the theme (also Windows' own, under 系统:
+	// The music screen follows the theme (also the OS theme, under 系统:
 	// the library page calls this again when it changes).
+	a.emitPlayerPrefs()
+}
+
+// NotifyThemeUpdated propagates an OS appearance change to open player windows.
+func (a *AppAPI) NotifyThemeUpdated() {
 	a.emitPlayerPrefs()
 }
 

@@ -149,7 +149,7 @@ const Header: React.FC = () => {
   return (
     <header
       className="app-drag absolute inset-x-0 top-0 z-30 flex h-[58px] items-center gap-4 pr-4 pl-6"
-      style={{ paddingRight: isDesktop ? 'calc(var(--mygo-titlebar-inset-right, 138px) + 8px)' : undefined }}
+      style={{ paddingRight: isDesktop ? 'max(16px, calc(var(--mygo-titlebar-inset-right, 138px) + 8px))' : undefined }}
     >
       <ProgressiveBlur />
       {nav === 'home' ? (

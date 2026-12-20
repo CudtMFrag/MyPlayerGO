@@ -139,6 +139,28 @@ func nsNumberBool(b bool) objc.ID {
 	return msgNumBool(objc.ID(objc.GetClass("NSNumber")), sel("numberWithBool:"), b)
 }
 
+// SystemLightTheme reports whether macOS is currently using light appearance.
+// Reads the global AppleInterfaceStyle preference directly so it is safe
+// before App.Run() and unaffected by per-app NSApplication appearance overrides.
+func SystemLightTheme() bool {
+	initObjC()
+	light := true
+	withPool(func() {
+		defaults := send(objc.ID(objc.GetClass("NSUserDefaults")), "standardUserDefaults")
+		if defaults == 0 {
+			return
+		}
+		style := send(defaults, "stringForKey:", uintptr(nsString("AppleInterfaceStyle")))
+		if style == 0 {
+			return
+		}
+		if sendBool(style, "isEqualToString:", uintptr(nsString("Dark"))) {
+			light = false
+		}
+	})
+	return light
+}
+
 // StartWindowDrag hands an active left-button press over to AppKit's native
 // window drag loop. Safe to call from any goroutine.
 func StartWindowDrag(hwnd uintptr) {

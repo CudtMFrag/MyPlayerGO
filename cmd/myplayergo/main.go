@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -163,6 +164,9 @@ func main() {
 			// Shown once the page has painted (OnReadyToShow below).
 			Hidden: true,
 		}
+		if runtime.GOOS == "darwin" {
+			opts.TrafficLightPosition = &mygo.Point{X: 12, Y: 14}
+		}
 		// The default look is drawn by the app itself, so it is identical on
 		// every PC whatever its transparency setting; the system material is
 		// an opt-in.
@@ -207,6 +211,7 @@ func main() {
 	}
 	service.SetMainWindowFactory(api, openMainWindow)
 
+	mygo.Theme.OnUpdated(api.NotifyThemeUpdated)
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		service.MarkQuitting()
 		service.AccountSyncOnQuit(api)
