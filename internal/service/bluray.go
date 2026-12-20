@@ -123,10 +123,18 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 			}
 		}
 		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
-			if srv, ok := a.serverByID(req.ServerID); ok && srv.Protocol == "WebDAV" && wantMenu && a.mpv.HTTPDiscs() && vfs.OnHTTPServer(srv, p) {
-				req.DiscDevice = fmt.Sprintf("%s/stream/webdav/%s?target=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(p))
-				req.BlurayMenu = true
-				return req, true, nil
+			if srv, ok := a.serverByID(req.ServerID); ok && srv.Protocol == "WebDAV" && vfs.OnHTTPServer(srv, p) {
+				if wantMenu && a.mpv.HTTPDiscs() {
+					req.DiscDevice = fmt.Sprintf("%s/stream/webdav/%s?target=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(p))
+					req.BlurayMenu = true
+					return req, true, nil
+				}
+				if out, done, err := a.playISODirect(req, srv, "http", p); done {
+					if wantMenu && req.BlurayMenu {
+						out.DiscNotice = i18n.T("svc.disc.remoteNoMenu")
+					}
+					return out, true, err
+				}
 			}
 			if req.BlurayMenu {
 				return req, true, errors.New(i18n.T("svc.err.webdavIsoMenu"))

@@ -66,21 +66,22 @@ func TestLatest(t *testing.T) {
 		fmt.Fprintf(w, `{"tag_name":"v0.2.0","body":"notes","html_url":"https://example.invalid/r","assets":[
 			{"name":"MyPlayerGO-Setup-0.1.9.exe","browser_download_url":"%[1]s/old","size":1},
 			{"name":"MyPlayerGO-Setup-0.2.0.exe","browser_download_url":"%[1]s/setup","size":%[2]d,"digest":"sha256:%[3]s"},
-			{"name":"MyPlayerGO-0.2.0-macos-arm64.zip","browser_download_url":"%[1]s/mac-arm64","size":%[2]d,"digest":"sha256:%[3]s"},
-			{"name":"MyPlayerGO-0.2.0-macos-universal.zip","browser_download_url":"%[1]s/mac-uni","size":%[2]d,"digest":"sha256:%[3]s"}]}`, srv.URL, len(payload), sha(payload))
+			{"name":"MyPlayerGO-0.2.0-macos-arm64.zip","browser_download_url":"%[1]s/mac-zip-ignored","size":%[2]d,"digest":"sha256:%[3]s"},
+			{"name":"MyPlayerGO-0.2.0-macos-arm64.dmg","browser_download_url":"%[1]s/mac-arm64","size":%[2]d,"digest":"sha256:%[3]s"},
+			{"name":"MyPlayerGO-0.2.0-macos-universal.dmg","browser_download_url":"%[1]s/mac-uni","size":%[2]d,"digest":"sha256:%[3]s"}]}`, srv.URL, len(payload), sha(payload))
 	})
 	mux.HandleFunc("/sumfile", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"tag_name":"0.3.0","assets":[
 			{"name":"MyPlayerGO-Setup-0.3.0.exe","browser_download_url":"%[1]s/setup","size":%[2]d},
 			{"name":"MyPlayerGO-Setup-0.3.0.exe.sha256","browser_download_url":"%[1]s/sum","size":100},
-			{"name":"MyPlayerGO-0.3.0-macos-arm64.zip","browser_download_url":"%[1]s/mac-arm64","size":%[2]d},
-			{"name":"MyPlayerGO-0.3.0-macos-arm64.zip.sha256","browser_download_url":"%[1]s/macsum","size":100}]}`, srv.URL, len(payload))
+			{"name":"MyPlayerGO-0.3.0-macos-arm64.dmg","browser_download_url":"%[1]s/mac-arm64","size":%[2]d},
+			{"name":"MyPlayerGO-0.3.0-macos-arm64.dmg.sha256","browser_download_url":"%[1]s/macsum","size":100}]}`, srv.URL, len(payload))
 	})
 	mux.HandleFunc("/sum", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "%s  MyPlayerGO-Setup-0.3.0.exe\n", sha(payload))
 	})
 	mux.HandleFunc("/macsum", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "%s  MyPlayerGO-0.3.0-macos-arm64.zip\n", sha(payload))
+		fmt.Fprintf(w, "%s  MyPlayerGO-0.3.0-macos-arm64.dmg\n", sha(payload))
 	})
 	// The extension catalogue's release: never an app version.
 	mux.HandleFunc("/extensions", func(w http.ResponseWriter, r *http.Request) {

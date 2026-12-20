@@ -7,9 +7,21 @@
 
 /* ---------- The stage ---------- */
 
+/* Move the entrance transform onto the outer slot while the notched pass keeps
+   its drop-shadow on a static composited layer: animating transform and
+   filter: drop-shadow() on the same node splits them in WebKit so the shadow
+   lags and flickers behind the rising ticket. */
+.tk-stage .tk-pass-slot {
+  animation: tk-rise 720ms var(--ease-spring) both;
+  will-change: transform, opacity;
+}
+.tk-stage[data-auto] .tk-pass-slot { animation-duration: 900ms; animation-delay: 80ms; }
 .tk-stage .tk-pass-slot .tk-pass {
   filter: drop-shadow(0 26px 34px rgba(0, 0, 0, 0.3)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.16));
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
+.tk-stage .tk-pass-slot .tk-pass.tk-enter { animation: none; }
 .tk-layout { animation: tk-fade-in var(--dur-3) var(--ease-out) both; }
 .tk-stage[data-state="closed"] .tk-layout { animation: tk-leave 200ms var(--ease-in) both; }
 
@@ -20,8 +32,9 @@
 @keyframes tk-fade-in { from { opacity: 0; } }
 @keyframes tk-leave { to { opacity: 0; transform: scale(0.97); } }
 @keyframes tk-rise {
-  from { opacity: 0; transform: translateY(44px) scale(0.95) rotate(-1.5deg); }
+  from { opacity: 0; transform: translate3d(0, 44px, 0) scale(0.95) rotate(-1.5deg); }
   45% { opacity: 1; }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
 }
 @keyframes tk-panel-in { from { opacity: 0; transform: translateX(18px); } }
 
@@ -115,9 +128,9 @@
   width: 360px;
   transform: translate3d(0, calc(var(--y, 0px) + var(--hy, 0px)), 0);
   transition: transform 560ms var(--tk-spring);
+  will-change: transform;
+  backface-visibility: hidden;
 }
-.tk-stack:hover .tk-card,
-.tk-stack[data-open] .tk-card { will-change: transform; }
 
 /* Hovered, a pass rises a little and the passes in front of it make way:
    its strip grows by 10 px and still ends in empty paper (it shows 116 of
@@ -132,6 +145,7 @@
   width: 360px;
   text-align: left;
   border-radius: 16px 16px 0 0;
+  isolation: isolate;
 }
 .tk-card[data-front] .tk-card-hit { border-radius: 16px; }
 /* The focus ring follows what shows of the pass (a stacked one: its strip). */
@@ -145,21 +159,23 @@
 
 /* The pass and its edge: a short shadow cast up onto the pass behind (it
    stays inside the empty paper there) and, at the front, a soft one under
-   the stack. The wrapper also clips the front pass while it unfolds. */
+   the stack. Collapsed wallet cards are opaque rounded rectangles (above the
+   perforation), so box-shadow stays locked inside the card's own compositing
+   layer in WebKit instead of trailing behind as a separate filter pass. */
 .tk-reveal {
   position: relative;
   overflow: hidden;
   border-radius: 16px 16px 0 0;
   pointer-events: none;
-  filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.06)) drop-shadow(0 -3px 6px rgba(0, 0, 0, 0.1));
+  box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.06), 0 -3px 10px rgba(0, 0, 0, 0.11);
 }
 .tk-card[data-front] .tk-reveal,
 .tk-card[data-whole] .tk-reveal { border-radius: 16px; }
-.tk-card[data-front] .tk-reveal { filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.06)) drop-shadow(0 -3px 6px rgba(0, 0, 0, 0.1)) drop-shadow(0 14px 22px rgba(0, 0, 0, 0.16)); }
-.tk-card[data-open] .tk-reveal { filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.06)) drop-shadow(0 -3px 6px rgba(0, 0, 0, 0.1)) drop-shadow(0 20px 34px rgba(0, 0, 0, 0.22)); }
+.tk-card[data-front] .tk-reveal { box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.06), 0 -3px 10px rgba(0, 0, 0, 0.11), 0 14px 32px rgba(0, 0, 0, 0.18); }
+.tk-card[data-open] .tk-reveal { box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.06), 0 -3px 10px rgba(0, 0, 0, 0.11), 0 20px 44px rgba(0, 0, 0, 0.24); }
 [data-theme="dark"] .tk-card[data-front] .tk-reveal,
-[data-theme="dark"] .tk-card[data-open] .tk-reveal { filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.2)) drop-shadow(0 -3px 6px rgba(0, 0, 0, 0.24)) drop-shadow(0 16px 30px rgba(0, 0, 0, 0.5)); }
-[data-theme="dark"] .tk-card:not([data-front]):not([data-open]) .tk-reveal { filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.2)) drop-shadow(0 -3px 6px rgba(0, 0, 0, 0.24)); }
+[data-theme="dark"] .tk-card[data-open] .tk-reveal { box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.2), 0 -3px 10px rgba(0, 0, 0, 0.26), 0 16px 40px rgba(0, 0, 0, 0.52); }
+[data-theme="dark"] .tk-card:not([data-front]):not([data-open]) .tk-reveal { box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.2), 0 -3px 10px rgba(0, 0, 0, 0.26); }
 .tk-reveal .tk-pass { animation: tk-strip-in 420ms var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 40ms); }
 
 /* The lit top edge that keeps two passes of one colour apart. */
@@ -199,10 +215,14 @@
   animation: tk-actions-in 360ms var(--ease-out) 180ms backwards;
 }
 @keyframes tk-actions-in { from { opacity: 0; transform: translateY(-6px); } }
-@keyframes tk-strip-in { from { opacity: 0; transform: translateY(14px); } }
+@keyframes tk-strip-in {
+  from { opacity: 0; transform: translate3d(0, 14px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
 
 /* ---------- Reduced motion: fades only ---------- */
 
+[data-motion="reduced"] .tk-stage .tk-pass-slot,
 [data-motion="reduced"] .tk-enter,
 [data-motion="reduced"] .tk-panel { animation: tk-fade-in 200ms linear both; }
 [data-motion="reduced"] .tk-stage[data-state="closed"] .tk-layout { animation: tk-fade-out 160ms linear both; }

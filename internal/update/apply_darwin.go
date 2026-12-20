@@ -201,21 +201,63 @@ func RunHelper(args []string) int {
 	}
 	defer os.RemoveAll(stageDir)
 
-	// Extract with ditto to preserve bundle permissions, symlinks, and signatures.
-	extractCmd := exec.Command("/usr/bin/ditto", "-xk", archive, stageDir)
-	if out, err := extractCmd.CombinedOutput(); err != nil {
-		logLine("ditto extract failed: %v (%s)", err, strings.TrimSpace(string(out)))
+	mountDir, err := os.MkdirTemp(dir, ".MyPlayerGO-mount-*")
+	if err != nil {
+		logLine("create mount dir: %v", err)
+		report(5, err.Error())
+		if again {
+			relaunchBundle(appDir)
+		}
+		return 5
+	}
+	defer os.RemoveAll(mountDir)
+
+	// Attach the .dmg read-only and hidden, copy the .app out with ditto
+	// (preserving permissions, symlinks, and signatures), then detach.
+	attachCmd := exec.Command("/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mountDir, archive)
+	if out, err := attachCmd.CombinedOutput(); err != nil {
+		logLine("hdiutil attach failed: %v (%s)", err, strings.TrimSpace(string(out)))
 		report(6, err.Error())
 		if again {
 			relaunchBundle(appDir)
 		}
 		return 6
 	}
+	attached := true
+	detach := func() {
+		if !attached {
+			return
+		}
+		attached = false
+		if err := exec.Command("/usr/bin/hdiutil", "detach", mountDir).Run(); err != nil {
+			_ = exec.Command("/usr/bin/hdiutil", "detach", "-force", mountDir).Run()
+		}
+	}
+	defer detach()
 
-	newApp, err := findExtractedApp(stageDir)
+	mountedApp, err := findExtractedApp(mountDir)
 	if err != nil {
-		logLine("locate extracted app: %v", err)
+		logLine("locate app in disk image: %v", err)
 		report(7, err.Error())
+		if again {
+			relaunchBundle(appDir)
+		}
+		return 7
+	}
+	newApp := filepath.Join(stageDir, filepath.Base(mountedApp))
+	copyCmd := exec.Command("/usr/bin/ditto", mountedApp, newApp)
+	if out, err := copyCmd.CombinedOutput(); err != nil {
+		logLine("ditto copy failed: %v (%s)", err, strings.TrimSpace(string(out)))
+		report(6, err.Error())
+		if again {
+			relaunchBundle(appDir)
+		}
+		return 6
+	}
+	detach()
+	if !isValidAppBundle(newApp) {
+		logLine("copied app bundle invalid: %s", newApp)
+		report(7, "invalid app bundle")
 		if again {
 			relaunchBundle(appDir)
 		}

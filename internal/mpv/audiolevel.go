@@ -23,6 +23,7 @@ func levelArg() string { return "--af=" + levelFilter }
 // setLevelFilter adds or removes the meter's filter (passthrough on: off).
 func (c *Controller) setLevelFilter(on bool) {
 	if on {
+		_ = c.send("af", "remove", levelLabel)
 		_ = c.send("af", "add", levelFilter)
 	} else {
 		_ = c.send("af", "remove", levelLabel)

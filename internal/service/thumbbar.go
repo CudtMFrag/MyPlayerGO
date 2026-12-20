@@ -194,11 +194,11 @@ func (a *AppAPI) emitAudioLevel(db float64) {
 	}
 }
 
-// levelWanted: the library window is in front (its mini player shows the
-// level); while the user watches in the player nothing is measured.
+// levelWanted: the library window's mini player is visible to the user;
+// while hidden or covered nothing is measured.
 func (a *AppAPI) levelWanted() bool {
 	a.mu.Lock()
 	mw := a.mainWin
 	a.mu.Unlock()
-	return mw != nil && !mw.IsDestroyed() && mw.IsFocused() && !mw.IsMinimized()
+	return mainWindowShowsLevel(mw)
 }

@@ -15,15 +15,15 @@ APP_OUT="${APP_OUT:-$REPO_ROOT/dist/MyPlayerGO.app}"
 BUNDLE_ID="${BUNDLE_ID:-io.github.whitebr1ck.myplayergo}"
 INSTALL_APP=0
 SKIP_FRONTEND=0
-MAKE_ZIP=1
+MAKE_DMG=1
 
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL_APP=1 ;;
     --skip-frontend) SKIP_FRONTEND=1 ;;
-    --no-zip) MAKE_ZIP=0 ;;
+    --no-dmg) MAKE_DMG=0 ;;
     *)
-      echo "usage: $0 [--install] [--skip-frontend] [--no-zip]" >&2
+      echo "usage: $0 [--install] [--skip-frontend] [--no-dmg]" >&2
       exit 1
       ;;
   esac
@@ -50,6 +50,23 @@ if [ ! -f "$MOLTENVK_DYLIB" ]; then
   exit 1
 fi
 
+# Read and validate optional built-in TMDB key before touching $APP_OUT
+# (matches scripts/build-installer.ps1; never printed, never committed).
+TMDB_KEY="${MPG_TMDB_KEY:-}"
+if [ -z "$TMDB_KEY" ] && [ -f "$REPO_ROOT/secrets/tmdb.key" ]; then
+  TMDB_KEY="$(cat "$REPO_ROOT/secrets/tmdb.key")"
+fi
+if [ -n "$TMDB_KEY" ]; then
+  TMDB_KEY="$(printf '%s' "$TMDB_KEY" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+fi
+if [ -n "$TMDB_KEY" ]; then
+  if ! printf '%s' "$TMDB_KEY" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+    unset TMDB_KEY
+    echo "error: built-in TMDB key has unexpected characters" >&2
+    exit 1
+  fi
+fi
+
 if [ "$SKIP_FRONTEND" -eq 0 ]; then
   echo "==> Building frontend..."
   if [ ! -d "$REPO_ROOT/frontend/node_modules" ]; then
@@ -67,14 +84,22 @@ mkdir -p \
   "$APP_OUT/Contents/Resources/runtime/mediainfo"
 
 echo "==> Building Go binary (darwin/arm64, CGO_ENABLED=0)..."
+LDFLAGS="-s -w -X github.com/WhiteBr1ck/MyPlayerGO/internal/buildinfo.Version=${VERSION}"
+if [ -n "${TMDB_KEY:-}" ]; then
+  LDFLAGS="${LDFLAGS} -X github.com/WhiteBr1ck/MyPlayerGO/internal/scrape.BuiltinTMDBKey=${TMDB_KEY}"
+  echo "    with built-in TMDB key"
+else
+  echo "    no built-in TMDB key"
+fi
 (
   cd "$REPO_ROOT"
   CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build \
     -trimpath \
-    -ldflags="-s -w -X github.com/WhiteBr1ck/MyPlayerGO/internal/buildinfo.Version=${VERSION}" \
+    -ldflags="$LDFLAGS" \
     -o "$APP_OUT/Contents/MacOS/MyPlayerGO" \
     ./cmd/myplayergo
 )
+unset TMDB_KEY LDFLAGS
 
 echo "==> Generating MyPlayerGO.icns..."
 ICON_SRC="$REPO_ROOT/assets/brand/logo-light.png"
@@ -653,13 +678,49 @@ fi
 echo "==> Bundle size:"
 du -sh "$APP_OUT"
 
-if [ "$MAKE_ZIP" -eq 1 ]; then
-  ZIP_OUT="$REPO_ROOT/dist/MyPlayerGO-${VERSION}-macos-arm64.zip"
-  echo "==> Packaging update archive at $ZIP_OUT..."
-  rm -f "$ZIP_OUT" "$ZIP_OUT.sha256"
-  ditto -c -k --sequesterRsrc --keepParent "$APP_OUT" "$ZIP_OUT"
-  (cd "$(dirname "$ZIP_OUT")" && shasum -a 256 "$(basename "$ZIP_OUT")" > "$(basename "$ZIP_OUT").sha256")
-  ls -lh "$ZIP_OUT" "$ZIP_OUT.sha256"
+if [ "$MAKE_DMG" -eq 1 ]; then
+  DMG_OUT="$REPO_ROOT/dist/MyPlayerGO-${VERSION}-macos-arm64.dmg"
+  echo "==> Packaging disk image at $DMG_OUT..."
+  rm -f "$DMG_OUT" "$DMG_OUT.sha256"
+  DMG_STAGE="$(mktemp -d)"
+  DMG_VERIFY_MNT=""
+  cleanup_dmg() {
+    if [ -n "$DMG_VERIFY_MNT" ]; then
+      hdiutil detach -force "$DMG_VERIFY_MNT" >/dev/null 2>&1 || true
+      rm -rf "$DMG_VERIFY_MNT"
+    fi
+    rm -rf "$DMG_STAGE"
+  }
+  trap cleanup_dmg EXIT
+  ditto "$APP_OUT" "$DMG_STAGE/MyPlayerGO.app"
+  ln -s /Applications "$DMG_STAGE/Applications"
+  hdiutil create \
+    -volname "MyPlayerGO" \
+    -srcfolder "$DMG_STAGE" \
+    -ov \
+    -format UDZO \
+    -imagekey zlib-level=9 \
+    "$DMG_OUT" >/dev/null
+  echo "==> Verifying disk image..."
+  hdiutil verify "$DMG_OUT" >/dev/null
+  DMG_VERIFY_MNT="$(mktemp -d)"
+  hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$DMG_VERIFY_MNT" "$DMG_OUT" >/dev/null
+  if [ ! -d "$DMG_VERIFY_MNT/MyPlayerGO.app" ]; then
+    echo "error: MyPlayerGO.app missing from $DMG_OUT" >&2
+    exit 1
+  fi
+  if [ "$(readlink "$DMG_VERIFY_MNT/Applications")" != "/Applications" ]; then
+    echo "error: Applications symlink missing or wrong in $DMG_OUT" >&2
+    exit 1
+  fi
+  codesign --verify --deep --strict "$DMG_VERIFY_MNT/MyPlayerGO.app"
+  hdiutil detach "$DMG_VERIFY_MNT" >/dev/null
+  rmdir "$DMG_VERIFY_MNT"
+  DMG_VERIFY_MNT=""
+  cleanup_dmg
+  trap - EXIT
+  (cd "$(dirname "$DMG_OUT")" && shasum -a 256 "$(basename "$DMG_OUT")" > "$(basename "$DMG_OUT").sha256")
+  ls -lh "$DMG_OUT" "$DMG_OUT.sha256"
 fi
 
 if [ "$INSTALL_APP" -eq 1 ]; then

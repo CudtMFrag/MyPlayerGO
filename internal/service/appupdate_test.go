@@ -28,7 +28,7 @@ func TestManualCheckOnlyReports(t *testing.T) {
 	t.Cleanup(srv.Close)
 	assetName := "MyPlayerGO-Setup-9.0.0.exe"
 	if runtime.GOOS == "darwin" {
-		assetName = "MyPlayerGO-9.0.0-macos-" + runtime.GOARCH + ".zip"
+		assetName = "MyPlayerGO-9.0.0-macos-" + runtime.GOARCH + ".dmg"
 	}
 	mux.HandleFunc("/latest", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(w, `{"tag_name":"v9.0.0","body":"notes","html_url":"%s/page","assets":[{"name":"%s","browser_download_url":"%s/pkg","size":%d,"digest":"sha256:%s"}]}`, srv.URL, assetName, srv.URL, len(payload), hex.EncodeToString(sum[:]))

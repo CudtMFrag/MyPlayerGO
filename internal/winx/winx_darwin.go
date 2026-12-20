@@ -22,9 +22,13 @@ type nsRect struct {
 }
 
 const (
-	nsWindowBelow           = ^uintptr(0) // NSWindowBelow = -1
-	nsEventLeftMouseDown    = 1
-	nsEventLeftMouseDragged = 6
+	nsWindowBelow                 = ^uintptr(0) // NSWindowBelow = -1
+	nsWindowStyleMaskFullScreen   = 1 << 14
+	nsWindowOcclusionStateVisible = 1 << 1
+	nsEventLeftMouseDown          = 1
+	nsEventLeftMouseUp            = 2
+	nsEventLeftMouseDragged       = 6
+	nsEventMaskLeftMouseAll       = (1 << nsEventLeftMouseDown) | (1 << nsEventLeftMouseUp) | (1 << nsEventLeftMouseDragged)
 )
 
 var (
@@ -34,12 +38,15 @@ var (
 	poolPopFn   uintptr
 	mainNPFn    uintptr
 
-	msgRect     func(obj objc.ID, sel objc.SEL) nsRect
-	msgSetRect  func(obj objc.ID, sel objc.SEL, r nsRect)
-	msgInitRect func(obj objc.ID, sel objc.SEL, r nsRect) objc.ID
-	msgFloat    func(obj objc.ID, sel objc.SEL) float64
-	msgStrUTF8  func(cls objc.ID, sel objc.SEL, s string) objc.ID
-	msgNumBool  func(cls objc.ID, sel objc.SEL, b bool) objc.ID
+	msgRect            func(obj objc.ID, sel objc.SEL) nsRect
+	msgSetRect         func(obj objc.ID, sel objc.SEL, r nsRect)
+	msgInitRect        func(obj objc.ID, sel objc.SEL, r nsRect) objc.ID
+	msgPoint           func(obj objc.ID, sel objc.SEL) nsPoint
+	msgSetPoint        func(obj objc.ID, sel objc.SEL, p nsPoint)
+	msgFloat           func(obj objc.ID, sel objc.SEL) float64
+	msgStrUTF8         func(cls objc.ID, sel objc.SEL, s string) objc.ID
+	msgNumBool         func(cls objc.ID, sel objc.SEL, b bool) objc.ID
+	cgEventGetLocation func(event uintptr) nsPoint
 
 	selMu    sync.RWMutex
 	selCache = map[string]objc.SEL{}
@@ -54,6 +61,9 @@ func initObjC() {
 		_, _ = purego.Dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", purego.RTLD_GLOBAL|purego.RTLD_NOW)
 		_, _ = purego.Dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", purego.RTLD_GLOBAL|purego.RTLD_NOW)
 		_, _ = purego.Dlopen("/System/Library/Frameworks/WebKit.framework/WebKit", purego.RTLD_GLOBAL|purego.RTLD_NOW)
+		if libCG, cgErr := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_GLOBAL|purego.RTLD_NOW); cgErr == nil {
+			purego.RegisterLibFunc(&cgEventGetLocation, libCG, "CGEventGetLocation")
+		}
 
 		msgSendAddr, err = purego.Dlsym(libObjC, "objc_msgSend")
 		if err != nil {
@@ -82,6 +92,8 @@ func initObjC() {
 		purego.RegisterFunc(&msgRect, stret)
 		purego.RegisterFunc(&msgSetRect, msgSendAddr)
 		purego.RegisterFunc(&msgInitRect, msgSendAddr)
+		purego.RegisterFunc(&msgPoint, msgSendAddr)
+		purego.RegisterFunc(&msgSetPoint, msgSendAddr)
 		purego.RegisterFunc(&msgFloat, msgSendAddr)
 		purego.RegisterFunc(&msgStrUTF8, msgSendAddr)
 		purego.RegisterFunc(&msgNumBool, msgSendAddr)
@@ -161,8 +173,141 @@ func SystemLightTheme() bool {
 	return light
 }
 
-// StartWindowDrag hands an active left-button press over to AppKit's native
-// window drag loop. Safe to call from any goroutine.
+// winDragState tracks the active left-button press so StartWindowDrag can move
+// the window smoothly even after the pointer has already moved >= 5 px before
+// the async WebView IPC arrives (AppKit's performWindowDragWithEvent: drops
+// drags once the cursor has moved past ~1 pt since mouseDown, and [NSApp
+// currentEvent] is often no longer a mouse event by the time IPC runs).
+// Accessed exclusively on the AppKit main thread.
+type winDragState struct {
+	down   bool
+	active bool
+	win    objc.ID
+	press  nsPoint // CG display coordinates (top-left origin, y down)
+	at     nsPoint // CG display coordinates
+	origin nsPoint // AppKit window origin when drag activated (bottom-left, y up)
+}
+
+var (
+	winDrag      winDragState
+	dragMonToken objc.ID
+	dragMonBlock objc.Block
+)
+
+func dragTargetOrigin(origin, press, at nsPoint) nsPoint {
+	return nsPoint{
+		X: origin.X + (at.X - press.X),
+		Y: origin.Y - (at.Y - press.Y),
+	}
+}
+
+func clampBelowMenuBar(origin nsPoint, winHeight, visibleTop float64) nsPoint {
+	if origin.Y+winHeight > visibleTop {
+		origin.Y = visibleTop - winHeight
+	}
+	return origin
+}
+
+func primaryScreenTop() float64 {
+	screens := send(objc.ID(objc.GetClass("NSScreen")), "screens")
+	if screens == 0 || sendInt(screens, "count") == 0 {
+		return 0
+	}
+	primary := msgRect(send(screens, "objectAtIndex:", 0), sel("frame"))
+	return primary.Origin.Y + primary.Size.Height
+}
+
+func currentCGPoint() nsPoint {
+	p := msgPoint(objc.ID(objc.GetClass("NSEvent")), sel("mouseLocation"))
+	return nsPoint{X: p.X, Y: primaryScreenTop() - p.Y}
+}
+
+func eventCGPoint(ev objc.ID) nsPoint {
+	if ev != 0 && cgEventGetLocation != nil {
+		if cg := send(ev, "CGEvent"); cg != 0 {
+			return cgEventGetLocation(uintptr(cg))
+		}
+	}
+	return currentCGPoint()
+}
+
+func leftMouseButtonPressed() bool {
+	mask := uintptr(send(objc.ID(objc.GetClass("NSEvent")), "pressedMouseButtons"))
+	return (mask & 1) != 0
+}
+
+func moveDraggedWindowMain() {
+	if !winDrag.active || winDrag.win == 0 {
+		return
+	}
+	frame := msgRect(winDrag.win, sel("frame"))
+	target := dragTargetOrigin(winDrag.origin, winDrag.press, winDrag.at)
+	screens := send(objc.ID(objc.GetClass("NSScreen")), "screens")
+	if screens != 0 {
+		n := sendInt(screens, "count")
+		if n > 0 {
+			primary := msgRect(send(screens, "objectAtIndex:", 0), sel("frame"))
+			appPt := nsPoint{X: winDrag.at.X, Y: primary.Origin.Y + primary.Size.Height - winDrag.at.Y}
+			for i := 0; i < n; i++ {
+				s := send(screens, "objectAtIndex:", uintptr(i))
+				f := msgRect(s, sel("frame"))
+				if appPt.X >= f.Origin.X && appPt.X < f.Origin.X+f.Size.Width &&
+					appPt.Y >= f.Origin.Y && appPt.Y < f.Origin.Y+f.Size.Height {
+					v := msgRect(s, sel("visibleFrame"))
+					target = clampBelowMenuBar(target, frame.Size.Height, v.Origin.Y+v.Size.Height)
+					break
+				}
+			}
+		}
+	}
+	msgSetPoint(winDrag.win, sel("setFrameOrigin:"), target)
+}
+
+func ensureDragMonitorMain() {
+	if dragMonToken != 0 {
+		return
+	}
+	dragMonBlock = objc.NewBlock(func(_ objc.Block, ev objc.ID) objc.ID {
+		switch sendInt(ev, "type") {
+		case nsEventLeftMouseDown:
+			pt := eventCGPoint(ev)
+			winDrag = winDragState{
+				down:  true,
+				win:   send(ev, "window"),
+				press: pt,
+				at:    pt,
+			}
+		case nsEventLeftMouseDragged:
+			if winDrag.active {
+				if !leftMouseButtonPressed() {
+					winDrag = winDragState{}
+					return ev
+				}
+				winDrag.at = eventCGPoint(ev)
+				moveDraggedWindowMain()
+				return 0
+			}
+			if winDrag.down && send(ev, "window") == winDrag.win {
+				winDrag.at = eventCGPoint(ev)
+			}
+		case nsEventLeftMouseUp:
+			winDrag = winDragState{}
+		}
+		return ev
+	})
+	tok := send(
+		objc.ID(objc.GetClass("NSEvent")),
+		"addLocalMonitorForEventsMatchingMask:handler:",
+		nsEventMaskLeftMouseAll,
+		uintptr(dragMonBlock),
+	)
+	if tok != 0 {
+		dragMonToken = send(tok, "retain")
+	}
+}
+
+// StartWindowDrag begins moving the window with the active left-button press.
+// Safe to call from any goroutine (including async WebView IPC handlers).
 func StartWindowDrag(hwnd uintptr) {
 	if hwnd == 0 {
 		return
@@ -170,15 +315,32 @@ func StartWindowDrag(hwnd uintptr) {
 	initObjC()
 	drag := func() {
 		withPool(func() {
-			app := send(objc.ID(objc.GetClass("NSApplication")), "sharedApplication")
-			ev := send(app, "currentEvent")
-			if ev == 0 {
+			ensureDragMonitorMain()
+			nsWin := objc.ID(hwnd)
+			if !sendBool(nsWin, "isMovable") {
 				return
 			}
-			t := sendInt(ev, "type")
-			if t == nsEventLeftMouseDown || t == nsEventLeftMouseDragged {
-				send(objc.ID(hwnd), "performWindowDragWithEvent:", uintptr(ev))
+			if (uintptr(send(nsWin, "styleMask")) & nsWindowStyleMaskFullScreen) != 0 {
+				return
 			}
+			if !leftMouseButtonPressed() {
+				winDrag = winDragState{}
+				return
+			}
+			if !winDrag.down || winDrag.win != nsWin {
+				pt := currentCGPoint()
+				winDrag = winDragState{
+					down:  true,
+					win:   nsWin,
+					press: pt,
+					at:    pt,
+				}
+			} else {
+				winDrag.at = currentCGPoint()
+			}
+			winDrag.origin = msgRect(nsWin, sel("frame")).Origin
+			winDrag.active = true
+			moveDraggedWindowMain()
 		})
 	}
 	if isMainThread() {
@@ -186,6 +348,32 @@ func StartWindowDrag(hwnd uintptr) {
 		return
 	}
 	go mygo.RunOnMain(drag)
+}
+
+// WindowVisibleOnScreen reports whether parent (NSWindow*) is currently
+// visible on screen (not hidden, not minimized, and not fully occluded).
+func WindowVisibleOnScreen(hwnd uintptr) bool {
+	if hwnd == 0 {
+		return false
+	}
+	initObjC()
+	visible := false
+	check := func() {
+		withPool(func() {
+			win := objc.ID(hwnd)
+			if !sendBool(win, "isVisible") || sendBool(win, "isMiniaturized") {
+				return
+			}
+			state := uintptr(send(win, "occlusionState"))
+			visible = (state & nsWindowOcclusionStateVisible) != 0
+		})
+	}
+	if isMainThread() {
+		check()
+	} else {
+		mygo.RunOnMain(check)
+	}
+	return visible
 }
 
 // VideoHost is a layer-backed NSView inserted below the player window's
@@ -216,6 +404,7 @@ func NewVideoHost(parent uintptr) (*VideoHost, error) {
 	)
 	setup := func() {
 		withPool(func() {
+			ensureDragMonitorMain()
 			nsWin := objc.ID(parent)
 			contentView := send(nsWin, "contentView")
 			if contentView == 0 {

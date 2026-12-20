@@ -1,13 +1,20 @@
 package service
 
 import (
+	"bytes"
 	"encoding/binary"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/rfstest"
@@ -111,5 +118,98 @@ func installFakeBDJ(t *testing.T, a *AppAPI) {
 	a.syncExtensions()
 	if a.discMenuMissing() != "" {
 		t.Fatalf("fake BD-J not taken: %q", a.discMenuMissing())
+	}
+}
+
+// A Blu-ray ISO on a WebDAV server: without menus (or when direct play /
+// FromMenu handoff is requested), resolveDiscPlayable opens the UDF image via
+// playISODirect and serves its main title .m2ts clips through /stream/iso/http/
+// rather than falling back to the raw .iso stream.
+func TestWebDAVISODirectPlay(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("hdiutil UDF image creation is darwin-only")
+	}
+	discDir := t.TempDir()
+	files := map[string][]byte{
+		"BDMV/index.bdmv":          []byte("INDX0300"),
+		"BDMV/PLAYLIST/00800.mpls": minimalMPLS(),
+		"BDMV/STREAM/00800.m2ts":   []byte(strings.Repeat("\x47", 192*10)),
+	}
+	for rel, data := range files {
+		dst := filepath.Join(discDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	isoPath := filepath.Join(t.TempDir(), "test-bd.iso")
+	if out, err := exec.Command("/usr/bin/hdiutil", "makehybrid", "-udf", "-o", isoPath, discDir).CombinedOutput(); err != nil {
+		t.Fatalf("hdiutil makehybrid: %v (%s)", err, string(out))
+	}
+	isoBytes, err := os.ReadFile(isoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, p, ok := r.BasicAuth()
+		if !ok || u != "davuser" || p != "davpass" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		http.ServeContent(w, r, "test-bd.iso", time.Time{}, bytes.NewReader(isoBytes))
+	}))
+	t.Cleanup(ts.Close)
+
+	u, err := url.Parse(ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, _ := strconv.Atoi(u.Port())
+	a := newTestAPI(t)
+	srv := vfs.NormalizeServer(store.MountServer{
+		ID:       "dav1",
+		Name:     "DAV",
+		Protocol: "WebDAV",
+		Scheme:   u.Scheme,
+		Host:     u.Hostname(),
+		Port:     port,
+		Username: "davuser",
+		Password: "davpass",
+	})
+	_ = a.store.Update(func(st *store.State) {
+		st.Servers = []store.MountServer{srv}
+		st.Settings.BlurayMenuEnabled = false
+	})
+	gw, err := vfs.StartGateway(a.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	a.gateway = gw
+
+	isoURL := ts.URL + "/movies/test-bd.iso"
+	out, handled, err := a.resolveDiscPlayable(mpv.PlayRequest{Path: isoURL, ServerID: "dav1"})
+	if err != nil || !handled || out.BlurayMenu || !out.HasBlurayMenu {
+		t.Fatalf("webdav iso direct play: out=%+v handled=%v err=%v", out, handled, err)
+	}
+	if !strings.Contains(out.Path, "/stream/iso/dav1") || !strings.Contains(out.Path, "src=http") || !strings.Contains(out.Path, "00800.m2ts") {
+		t.Fatalf("unexpected direct play path: %q", out.Path)
+	}
+	// Verify the gateway serves the clip inside the WebDAV ISO.
+	clipTarget := out.Path
+	if first := mpv.EDLFirstTarget(clipTarget); first != "" {
+		clipTarget = first
+	}
+	resp, err := http.Get(clipTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(body) != 192*10 {
+		t.Fatalf("clip response: status=%d len=%d", resp.StatusCode, len(body))
 	}
 }
