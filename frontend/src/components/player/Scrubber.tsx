@@ -168,8 +168,12 @@ class FillMotion {
     return p[p.length - 1][1];
   }
 
-  /** Follows pts from now; the first stretch eases out when ease is set. */
-  run(el: HTMLElement, now: number, pts: [number, number][], ease: boolean) {
+  /** Follows pts from now; the first stretch eases out when ease is set.
+   * The last stretch of a longer path moves in whole device pixels (px =
+   * the rail's width in them): between steps nothing changes, so the
+   * compositor has nothing to redraw (a film creeps a pixel every few
+   * seconds; a smooth animation redrew every frame for nothing). */
+  run(el: HTMLElement, now: number, pts: [number, number][], ease: boolean, px = 0) {
     this.anim?.cancel();
     this.anim = null;
     this.start = now;
@@ -177,7 +181,15 @@ class FillMotion {
     const total = pts[pts.length - 1][0];
     el.style.transform = `scaleX(${pts[pts.length - 1][1]})`;
     if (total <= 0) return;
-    const frames = pts.map(([x, y], i) => ({ offset: x / total, transform: `scaleX(${y})`, easing: i === 0 && ease ? FILL_EASE : 'linear' }));
+    const last = pts.length - 2;
+    const frames = pts.map(([x, y], i) => {
+      let easing = i === 0 && ease ? FILL_EASE : 'linear';
+      if (i === last && i > 0 && px > 0) {
+        const n = Math.round(Math.abs(pts[i + 1][1] - y) * px);
+        if (n >= 1) easing = `steps(${n}, jump-end)`;
+      }
+      return { offset: x / total, transform: `scaleX(${y})`, easing };
+    });
     this.anim = el.animate(frames, { duration: total, fill: 'forwards' });
   }
 
@@ -258,7 +270,7 @@ export const Scrubber: React.FC<ScrubberProps> = ({ ctl, onPreview }) => {
     const v = clock.rate / 1000 / d; // scale per millisecond
     const lead = glide ? 120 : 400;
     const end = Math.max(lead + 1, (1 - p) / v);
-    m.run(fill, now, [[0, cur], [lead, p + v * lead], [end, 1]], glide);
+    m.run(fill, now, [[0, cur], [lead, p + v * lead], [end, 1]], glide, w);
   };
   const railW = useRef(1000);
   useEffect(() => {
