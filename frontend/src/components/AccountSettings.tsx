@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppStore';
+import { isCloudAccount, syncLocationLabel } from '../lib/syncLocation';
 import { hasLastSynced, lastSyncedLabel, profileNameLabel, useT } from '../i18n';
 import { Button, IconButton, PasswordField, SettingGroup, SettingRow, Switch } from './ui/Primitives';
 import { Glyph } from './icons/Icon';
@@ -9,7 +10,7 @@ import { AccountEditor } from './AccountEditor';
 import { CloudSheet, SignInSheet } from './AccountCloud';
 import type { LocalProfile } from '../types/app';
 
-const isCloud = (p: LocalProfile) => p.syncEnabled && Boolean(p.syncHost);
+const isCloud = (p: LocalProfile) => isCloudAccount(p);
 
 /** What the 账户密码 sheet does. */
 type PasswordMode = 'set' | 'change' | 'enter';
@@ -44,7 +45,7 @@ function useShownNamed(enabled: boolean, sheetOpen: boolean) {
  */
 export const AccountSettings: React.FC = () => {
   const tr = useT();
-  const { settings, profiles, activeProfile, setActiveProfileId, removeProfile, updateProfile, accountSyncNow, syncing, switchingAccount, accountSheet, setAccountSheet } = useApp();
+  const { settings, profiles, servers, activeProfile, setActiveProfileId, removeProfile, updateProfile, accountSyncNow, syncing, switchingAccount, accountSheet, setAccountSheet } = useApp();
   const [removing, setRemoving] = useState<LocalProfile | null>(null);
   const [removeCloud, setRemoveCloud] = useState(false);
   const [password, setPassword] = useState<PasswordMode | null>(null);
@@ -147,7 +148,7 @@ export const AccountSettings: React.FC = () => {
               <span className="shrink-0">{cloud ? tr('account.kindCloud') : tr('account.kindLocal')}</span>
               {cloud && (
                 <span className="t-mono min-w-0 truncate" style={{ userSelect: 'text' }}>
-                  {activeProfile.syncTarget}
+                  {syncLocationLabel(activeProfile, servers) || activeProfile.syncTarget}
                 </span>
               )}
             </div>

@@ -258,7 +258,9 @@ func (a *AppAPI) SaveServers(servers []store.MountServer) error {
 	for i := range servers {
 		servers[i] = vfs.NormalizeServer(servers[i])
 	}
-	return a.store.Update(func(st *store.State) { st.Servers = servers })
+	err := a.store.Update(func(st *store.State) { st.Servers = servers })
+	a.syncServerGone()
+	return err
 }
 
 // UpsertServer adds a server or replaces the one with its ID, and returns
@@ -296,9 +298,10 @@ func (a *AppAPI) rememberHostKey(id, fingerprint string) {
 	})
 }
 
-// DeleteServer removes a server.
+// DeleteServer removes a server. The one the account syncs through takes
+// the account's cloud sync with it (the page asks first).
 func (a *AppAPI) DeleteServer(id string) error {
-	return a.store.Update(func(st *store.State) {
+	err := a.store.Update(func(st *store.State) {
 		out := st.Servers[:0]
 		for _, s := range st.Servers {
 			if s.ID != id {
@@ -307,6 +310,8 @@ func (a *AppAPI) DeleteServer(id string) error {
 		}
 		st.Servers = out
 	})
+	a.syncServerGone()
+	return err
 }
 
 // TestServer checks a server's address and credentials (it need not be
@@ -639,7 +644,7 @@ func (a *AppAPI) SaveProfiles(profiles []store.LocalProfile, activeID string) er
 		}
 		if activeID != st.ActiveProfileID {
 			for _, p := range profiles {
-				kick = kick || (p.ID == activeID && p.SyncEnabled && p.SyncHost != "")
+				kick = kick || (p.ID == activeID && p.SyncEnabled && hasSyncLocation(p))
 			}
 		}
 		st.Profiles = profiles

@@ -13,6 +13,7 @@ import {
   INITIAL_SHORTCUTS,
   INITIAL_SOFTWARE_SETTINGS,
 } from '../data/mockData';
+import { isCloudAccount, syncLocationLabel } from '../lib/syncLocation';
 import { desktopBridge, errorMessage, isMyGoDesktop, onDesktopEvent, type BackendStatePayload, type RemoteAccount, type SettingsResetScope } from '../lib/bridge';
 import { applyAccent } from '../lib/accent';
 import { applyBlurOff } from '../lib/blurPref';
@@ -69,10 +70,16 @@ interface AppContextValue {
 
   servers: MountServer[];
   saveServer: (server: MountServer) => Promise<MountServer>;
-  deleteServer: (id: string) => void;
+  /** Removes a server; the one the account syncs through asks first (force: asked already). */
+  deleteServer: (id: string, force?: boolean) => void;
+  /** The sync server waiting for 移除 to be confirmed. */
+  syncServerDelete: MountServer | null;
+  setSyncServerDelete: (s: MountServer | null) => void;
   toggleServerPin: (id: string) => void;
   testServer: (server: MountServer) => Promise<ServerTestResult>;
   listDirectory: (serverId: string, path: string) => Promise<DirListing>;
+  /** Makes a folder on a server: '' or why it failed. */
+  serverMakeFolder: (serverId: string, path: string) => Promise<string>;
   refreshServer: (serverId: string) => Promise<void>;
 
   /** Folders pinned to the sidebar. */
@@ -552,8 +559,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return saved;
   };
 
-  const deleteServer = (id: string) => {
+  const [syncServerDelete, setSyncServerDelete] = useState<MountServer | null>(null);
+  const deleteServer = (id: string, force = false) => {
     const target = servers.find((s) => s.id === id);
+    const me = profiles.find((p) => p.id === activeProfileId);
+    if (!force && target && me?.syncServerId === id && isCloudAccount(me)) {
+      setSyncServerDelete(target);
+      return;
+    }
+    setSyncServerDelete(null);
     setServers((prev) => prev.filter((s) => s.id !== id));
     setMedia((prev) => prev.filter((m) => m.serverId !== id));
     if (isDesktop) void desktopBridge.deleteServer(id).catch(() => {});
@@ -615,6 +629,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [isDesktop, setServerStatus],
   );
+
+  const serverMakeFolder = async (serverId: string, path: string): Promise<string> => {
+    if (!isDesktop) return '';
+    try {
+      await desktopBridge.serverMakeFolder(serverId, path);
+      return '';
+    } catch (err) {
+      return errorMessage(err);
+    }
+  };
 
   const refreshServer = async (serverId: string, quiet = false) => {
     if (!isDesktop) {
@@ -1025,7 +1049,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
   const accountCloudEnable = async (loc: LocalProfile, mode: 'new' | 'merge', username: string) => {
     if (!isDesktop) {
-      setProfiles((prev) => prev.map((x) => (x.id === activeProfileId ? { ...x, ...loc, syncEnabled: true, syncTarget: loc.syncHost ?? '', username: mode === 'new' && username ? username : x.username, lastSynced: '2026-12-18 08:00' } : x)));
+      setProfiles((prev) => prev.map((x) => (x.id === activeProfileId ? { ...x, ...loc, syncEnabled: true, syncTarget: syncLocationLabel(loc, serversRef.current), username: mode === 'new' && username ? username : x.username, lastSynced: '2026-12-18 08:00' } : x)));
       return '';
     }
     return accountOpReason(() => desktopBridge.accountCloudEnable(loc, mode, username), (st) => {
@@ -1044,7 +1068,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isDesktop) {
       const r = MOCK_REMOTE_ACCOUNTS.find((x) => x.id === remoteId);
       if (r?.hasPassword && pass !== 'password') return pass ? '账户密码不正确' : '请输入这个账户的密码';
-      const created: LocalProfile = { ...loc, id: `prof-${Date.now()}`, username: r?.username, name: r?.name ?? '', initials: (r?.name ?? '?').slice(0, 1), emoji: r?.emoji, signature: r?.signature, syncEnabled: true, syncTarget: loc.syncHost ?? '', syncId: remoteId, lastSynced: '2026-12-18 08:00', loginRemote: r?.hasPassword, loginSync: r?.hasPassword };
+      const created: LocalProfile = { ...loc, id: `prof-${Date.now()}`, username: r?.username, name: r?.name ?? '', initials: (r?.name ?? '?').slice(0, 1), emoji: r?.emoji, signature: r?.signature, syncEnabled: true, syncTarget: syncLocationLabel(loc, serversRef.current), syncId: remoteId, lastSynced: '2026-12-18 08:00', loginRemote: r?.hasPassword, loginSync: r?.hasPassword };
       setProfiles((prev) => [...prev, created]);
       setActiveProfileId(created.id);
       return '';
@@ -1064,7 +1088,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const r = MOCK_REMOTE_ACCOUNTS.find((x) => x.id === remoteId);
       if (r?.hasPassword && pass !== 'password') return pass ? '账户密码不正确' : '请输入这个账户的密码';
       if (mode === '' && previewParams.get('signin') === 'ask') return 'ask';
-      setProfiles((prev) => prev.map((x) => (x.id === activeProfileId ? { ...x, ...loc, username: r?.username, name: r?.name ?? x.name, initials: (r?.name ?? '?').slice(0, 1), emoji: r?.emoji, avatar: '', signature: r?.signature, syncEnabled: true, syncTarget: loc.syncHost ?? '', syncId: remoteId, lastSynced: '2026-12-18 08:00', loginRemote: r?.hasPassword, loginSync: r?.hasPassword } : x)));
+      setProfiles((prev) => prev.map((x) => (x.id === activeProfileId ? { ...x, ...loc, username: r?.username, name: r?.name ?? x.name, initials: (r?.name ?? '?').slice(0, 1), emoji: r?.emoji, avatar: '', signature: r?.signature, syncEnabled: true, syncTarget: syncLocationLabel(loc, serversRef.current), syncId: remoteId, lastSynced: '2026-12-18 08:00', loginRemote: r?.hasPassword, loginSync: r?.hasPassword } : x)));
       setSettings((prev) => ({ ...prev, accountEnabled: true }));
       return '';
     }
@@ -1423,9 +1447,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     servers,
     saveServer,
     deleteServer,
+    syncServerDelete,
+    setSyncServerDelete,
     toggleServerPin,
     testServer,
     listDirectory,
+    serverMakeFolder,
     refreshServer: (id: string) => refreshServer(id),
     pins,
     isPinned,

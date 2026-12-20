@@ -157,6 +157,12 @@ type LocalProfile struct {
 	SyncUser     string `json:"syncUser,omitempty"`
 	SyncPassword string `json:"syncPassword,omitempty"`
 	SyncSkipTLS  bool   `json:"syncSkipTls,omitempty"`
+	// Or a folder on one of the account's own servers (any that can hold
+	// files: WebDAV, SMB, SFTP, NFS, FTP): the server's ID on this PC and
+	// the folder as browsing names it. Set, it replaces the fields above.
+	// Not synced: each PC reaches the folder through its own server entry.
+	SyncServerID string `json:"syncServerId,omitempty"`
+	SyncFolder   string `json:"syncFolder,omitempty"`
 	// SyncID is the account's own ID in the sync folder (its file is
 	// MyPlayerGO-<username>-<SyncID>.json); set when the account goes to
 	// the cloud (a new one, or the one it was merged with).

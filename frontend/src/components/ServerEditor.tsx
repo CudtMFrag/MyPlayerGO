@@ -21,6 +21,10 @@ interface ServerEditorProps {
   open: boolean;
   server: MountServer | null;
   onClose: () => void;
+  /** Only these kinds are offered (e.g. those that can hold sync files). */
+  protocols?: ServerProtocol[];
+  /** Called with the saved server instead of opening it (adding one from another sheet). */
+  onSaved?: (server: MountServer) => void;
 }
 
 /** The digits typed in a number field, capped at max (0 when none). */
@@ -47,7 +51,7 @@ function detectProtocol(raw: string): ServerProtocol | null {
   return null;
 }
 
-export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClose }) => {
+export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClose, protocols, onSaved }) => {
   const t = useT();
   const { saveServer, testServer, showToast, setNav } = useApp();
   const editing = Boolean(server?.id);
@@ -151,7 +155,8 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
       const saved = await saveServer({ ...draft, name: draft.name.trim() || draft.host.trim() });
       showToast(editing ? t('servers.editor.savedToast', { name: saved.name }) : t('servers.editor.addedToast', { name: saved.name }));
       onClose();
-      if (andOpen) setNav(`server:${saved.id}`);
+      if (onSaved) onSaved(saved);
+      else if (andOpen) setNav(`server:${saved.id}`);
     } catch (err) {
       setResult({ ok: false, latencyMs: 0, message: err instanceof Error ? err.message : t('servers.editor.saveFailed') });
     } finally {
@@ -159,10 +164,16 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
     }
   };
 
+  /** A pasted address's kind, when it is one this sheet offers. */
+  const pasted = (raw: string) => {
+    const p = detectProtocol(raw);
+    return p && (!protocols || protocols.includes(p)) ? p : null;
+  };
+
   const typeStep = (
     <div className="space-y-4 pt-1">
       <div className="grid grid-cols-2 gap-2.5">
-        {PROTOCOLS.map((p, i) => (
+        {PROTOCOLS.filter((p) => !protocols || protocols.includes(p.id)).map((p, i) => (
           <button
             key={p.id}
             type="button"
@@ -207,14 +218,14 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
               onChange={(e) => setQuickPaste(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
-                  const p = detectProtocol(quickPaste);
+                  const p = pasted(quickPaste);
                   if (p) choose(p, quickPaste);
                 }
               }}
             />
-            {detectProtocol(quickPaste) && (
-              <button type="button" className="btn" data-variant="primary" data-size="sm" style={{ height: 24 }} onClick={() => choose(detectProtocol(quickPaste)!, quickPaste)}>
-                {detectProtocol(quickPaste)}
+            {pasted(quickPaste) && (
+              <button type="button" className="btn" data-variant="primary" data-size="sm" style={{ height: 24 }} onClick={() => choose(pasted(quickPaste)!, quickPaste)}>
+                {pasted(quickPaste)}
                 <Glyph name="arrow-right" size={12} strokeWidth={2} />
               </button>
             )}
@@ -540,7 +551,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
               {t('common.cancel')}
             </Button>
             <Button variant="primary" loading={saving} onClick={() => void save(!editing)}>
-              {editing ? t('common.save') : t('servers.editor.saveAndOpen')}
+              {editing || onSaved ? t('common.save') : t('servers.editor.saveAndOpen')}
             </Button>
           </>
         ) : undefined

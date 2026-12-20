@@ -596,6 +596,10 @@ export interface LocalProfile {
   syncUser?: string;
   syncPassword?: string;
   syncSkipTls?: boolean;
+  /** Or a folder on one of the account's own servers (replaces the WebDAV fields above). */
+  syncServerId?: string;
+  /** That folder, as browsing names it. */
+  syncFolder?: string;
   /** The account's ID in its sync folder (set by the sync). */
   syncId?: string;
   /** No sync on start, every few minutes and on quit. */

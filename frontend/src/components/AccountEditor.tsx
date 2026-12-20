@@ -6,7 +6,8 @@ import { Button, PasswordField, Segmented, TextField } from './ui/Primitives';
 import { Icon } from './icons/Icon';
 import { AccountAvatar } from './Avatar';
 import { ServerLogo } from './ServerLogo';
-import { CloudSheet, FinderTestButton, RemoteAccountRow, SyncLocationFields, cleanUsername, useCloudFinder } from './AccountCloud';
+import { CloudSheet, RemoteAccountRow, SyncLocationFields, cleanUsername, useCloudFinder } from './AccountCloud';
+import { isCloudAccount, syncLocationLabel } from '../lib/syncLocation';
 import type { LocalProfile } from '../types/app';
 
 /** Scales a picked image down to a small square data URL. */
@@ -114,7 +115,7 @@ const AvatarPicker: React.FC<{ draft: LocalProfile; onChange: (p: Partial<LocalP
  */
 export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; onClose: () => void; onDone?: () => void }> = ({ mode, open, onClose, onDone }) => {
   const t = useT();
-  const { activeProfile, profiles, updateProfile, nameDefaultAccount, createProfile, switchingAccount, accountAddFromCloud, accountCloudDisable, showToast } = useApp();
+  const { activeProfile, profiles, servers, updateProfile, nameDefaultAccount, createProfile, switchingAccount, accountAddFromCloud, accountCloudDisable, showToast } = useApp();
   const [draft, setDraft] = useState<LocalProfile>(activeProfile);
   // The username follows the display name until it is typed in.
   const [userTyped, setUserTyped] = useState(false);
@@ -190,7 +191,7 @@ export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; on
     onDone?.();
   };
 
-  const cloud = activeProfile.syncEnabled && Boolean(activeProfile.syncHost);
+  const cloud = isCloudAccount(activeProfile);
   const canSave = fromCloud ? Boolean(pickedAccount) && (!pickedAccount?.hasPassword || pass !== '') : Boolean(cleanUsername(draft.username || draft.name));
 
   return (
@@ -202,7 +203,6 @@ export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; on
         title={mode === 'add' ? t('account.addTitle') : mode === 'create' ? t('account.createTitle') : t('account.editTitle')}
         footer={
           <>
-            {fromCloud && <FinderTestButton finder={finder} label={t('account.findAccounts')} />}
             <div className="flex-1" />
             <Button variant="ghost" onClick={onClose}>
               {t('common.cancel')}
@@ -231,7 +231,7 @@ export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; on
 
           {fromCloud ? (
             <>
-              <SyncLocationFields finder={finder} />
+              <SyncLocationFields finder={finder} open={open && mode === 'add'} signIn />
               {finder.result?.ok && (
                 <section className="anim-pop space-y-2">
                   <SectionLabel>{t('account.pickAccount')}</SectionLabel>
@@ -362,9 +362,9 @@ export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; on
                   {cloud ? (
                     <>
                       <div className="flex h-10 items-center gap-2.5 rounded-[12px] px-3" style={{ background: 'var(--bg-sunken)', boxShadow: 'inset 0 0 0 0.5px var(--line)' }}>
-                        <ServerLogo protocol="WebDAV" size={16} still />
+                        <ServerLogo protocol={servers.find((x) => x.id === activeProfile.syncServerId)?.protocol ?? 'WebDAV'} size={16} still />
                         <span className="t-xs t-mono min-w-0 flex-1 truncate" style={{ color: 'var(--ink-1)', userSelect: 'text' }}>
-                          {activeProfile.syncTarget}
+                          {syncLocationLabel(activeProfile, servers) || activeProfile.syncTarget}
                         </span>
                       </div>
                       <div className="flex gap-2">

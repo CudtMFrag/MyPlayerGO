@@ -91,6 +91,8 @@ var enUS = map[string]string{
 	"svc.err.webUrlOnly":            "Only web URLs can be opened",
 	"svc.err.syncHostRequired":      "Enter a sync server address",
 	"svc.err.syncNotConfigured":     "Sync server is not configured",
+	"svc.err.syncServerGone":        "The server holding the sync file is no longer in this account. Choose the sync location again.",
+	"svc.err.syncServerKind":        "This kind of server can't hold sync files",
 	"svc.err.syncFailed":            "Sync failed: %s",
 	"svc.err.syncFileBad":           "Can't read the sync file %s. Check or delete it in the sync folder",
 	"svc.err.syncFileNewer":         "This account was synced by a newer MyPlayerGO. Update first",

@@ -18,6 +18,7 @@ import { IptvView } from './views/IptvView';
 import { SettingsView } from './views/SettingsView';
 import { MediaServerView } from './views/MediaServerView';
 import { ServerEditor } from './components/ServerEditor';
+import { SyncServerDeleteSheet } from './components/SyncServerDeleteSheet';
 import { AddShortcutModal } from './components/MountModals';
 import { PlayerWindow } from './components/player/PlayerWindow';
 import { TooltipLayer } from './components/ui/Tooltip';
@@ -408,6 +409,7 @@ const Shell: React.FC = () => {
       )}
 
       <ServerEditor open={editor.open} server={editor.server} onClose={() => setEditor((e) => ({ ...e, open: false }))} />
+      <SyncServerDeleteSheet />
       <MediaInfoSheet />
       <MatchSheet />
       <SpeedTestSheet />

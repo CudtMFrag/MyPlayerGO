@@ -354,7 +354,7 @@ func TestSignInFreshInstallBecomesAccount(t *testing.T) {
 	_ = pc.a.store.Update(func(s *store.State) { s.Settings.Theme, s.Settings.Language = "light", "en-US" })
 	pc.run(func(a *AppAPI) {
 		home := a.store.ActiveAccountID()
-		if !a.accountEmpty() {
+		if !a.accountEmpty("") {
 			t.Fatalf("a fresh install with an appearance picked is not empty")
 		}
 		id := remoteIDOf(t, a, port, "Alice")

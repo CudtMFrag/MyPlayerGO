@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -354,9 +353,12 @@ func planLogins(f loginKeyFile, remote *loginHeader) loginPlan {
 
 // remoteAccountHeader reads the logins header of the account's file (nil:
 // none, or the account has no file yet).
-func remoteAccountHeader(prof store.LocalProfile) (*loginHeader, error) {
-	srv := syncServer(prof)
-	names, err := vfs.DavList(srv, "")
+func (a *AppAPI) remoteAccountHeader(prof store.LocalProfile) (*loginHeader, error) {
+	fs, err := a.syncStoreOf(prof)
+	if err != nil {
+		return nil, err
+	}
+	names, err := fs.List("")
 	if err != nil {
 		return nil, err
 	}
@@ -365,9 +367,9 @@ func remoteAccountHeader(prof store.LocalProfile) (*loginHeader, error) {
 	if file == "" {
 		return nil, nil
 	}
-	raw, err := vfs.DavGet(srv, url.PathEscape(file))
+	raw, err := fs.Get(file)
 	if err != nil {
-		if errors.Is(err, vfs.ErrDavNotFound) {
+		if errors.Is(err, vfs.ErrFileNotFound) {
 			return nil, nil
 		}
 		return nil, err
@@ -405,7 +407,7 @@ func openHeader(h *loginHeader, pass string) ([]byte, error) {
 // belongs to cloud accounts).
 func (a *AppAPI) activeCloud() (store.LocalProfile, error) {
 	prof, ok := a.activeProfile()
-	if !ok || !prof.SyncEnabled || prof.SyncHost == "" || a.isInstance() {
+	if !ok || !prof.SyncEnabled || !hasSyncLocation(prof) || a.isInstance() {
 		return prof, errors.New(i18n.T("svc.err.syncNotConfigured"))
 	}
 	return prof, nil
@@ -433,7 +435,7 @@ func (a *AppAPI) AccountPasswordSet(current, next string) (SyncResult, error) {
 		s.mu.Unlock() // switched to another account meanwhile
 		return SyncResult{}, errors.New(i18n.T("svc.err.accountNotFound"))
 	}
-	remote, err := remoteAccountHeader(prof)
+	remote, err := a.remoteAccountHeader(prof)
 	if err != nil {
 		s.mu.Unlock()
 		return SyncResult{}, errors.New(i18n.T("svc.err.syncFailed", errText(err)))
@@ -501,7 +503,7 @@ func (a *AppAPI) AccountPasswordEnter(pass string) (SyncResult, error) {
 		s.mu.Unlock() // switched to another account meanwhile
 		return SyncResult{}, errors.New(i18n.T("svc.err.accountNotFound"))
 	}
-	remote, err := remoteAccountHeader(prof)
+	remote, err := a.remoteAccountHeader(prof)
 	if err != nil {
 		s.mu.Unlock()
 		return SyncResult{}, errors.New(i18n.T("svc.err.syncFailed", errText(err)))

@@ -13,6 +13,7 @@ import { SignInSheet } from './AccountCloud';
 import { ServerEditor } from './ServerEditor';
 import { ServerLogo, ServerLogoTile } from './ServerLogo';
 import type { SoftwareSettings } from '../types/app';
+import { isCloudAccount } from '../lib/syncLocation';
 
 /*
  * The first-launch 引导: full-window, one step at a time (欢迎, 外观, 账户,
@@ -159,7 +160,7 @@ const Onboarding: React.FC<{ open: boolean; onFinish: () => void }> = ({ open, o
             <div className="min-w-0 flex-1">
               <div className="t-base truncate font-semibold">{profileNameLabel(activeProfile.name)}</div>
               <div className="t-xs mt-0.5" style={{ color: 'var(--ink-3)' }}>
-                {activeProfile.syncEnabled && activeProfile.syncHost ? t('account.kindCloud') : t('account.kindLocal')}
+                {isCloudAccount(activeProfile) ? t('account.kindCloud') : t('account.kindLocal')}
               </div>
             </div>
             <span style={{ color: 'var(--ok)' }}>

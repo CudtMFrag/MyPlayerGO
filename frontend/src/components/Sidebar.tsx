@@ -35,6 +35,7 @@ import { downloadsSummary, useDownloadSelect } from '../lib/downloads';
 import type { MainNavId, MountServer } from '../types/app';
 import logoDark from '../assets/brand/logo-dark.png';
 import logoLight from '../assets/brand/logo-light.png';
+import { isCloudAccount } from '../lib/syncLocation';
 
 interface SidebarProps {
   onEditServer: (s: MountServer) => void;
@@ -126,7 +127,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
   const [profileOpen, setProfileOpen] = useState(false);
   // "5 分钟前同步" ages: redraw once a minute while syncing is on.
   const [, setMinute] = useState(0);
-  const cloudOn = Boolean(activeProfile?.syncEnabled && activeProfile?.syncHost);
+  const cloudOn = isCloudAccount(activeProfile);
   useEffect(() => {
     if (!cloudOn) return;
     const id = window.setInterval(() => setMinute((n) => n + 1), 60000);
@@ -375,7 +376,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
             <span className="relative flex shrink-0">
               <AccountAvatar profile={activeProfile} size={32} />
               {/* A failed sync stays visible where the status line isn't shown. */}
-              {activeProfile.syncEnabled && activeProfile.syncHost && activeProfile.syncError && (collapsed || activeProfile.signature) && (
+              {isCloudAccount(activeProfile) && activeProfile.syncError && (collapsed || activeProfile.signature) && (
                 <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full" style={{ background: 'var(--err)', boxShadow: '0 0 0 2px var(--bg-window)' }} />
               )}
             </span>
@@ -389,7 +390,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
                       moves to the tip). */}
                   {(() => {
                     const p = activeProfile;
-                    const cloud = p.syncEnabled && p.syncHost;
+                    const cloud = isCloudAccount(p);
                     const at = cloud && !p.syncError && p.lastSynced && p.lastSynced !== '未启用' ? p.lastSynced : '';
                     const status = !cloud ? t('account.kindLocal') : p.syncError ? t('account.syncFailed') : at ? relativeSynced(at, t) : t('account.syncOn');
                     const tip = at ? t('account.syncedAt', { time: lastSyncedLabel(at) }) : undefined;

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -135,6 +134,16 @@ func (a *AppAPI) activeProfile() (store.LocalProfile, bool) {
 
 // AccountTestSync checks a sync folder before it is saved.
 func (a *AppAPI) AccountTestSync(p store.LocalProfile) vfs.TestResult {
+	if p.SyncServerID != "" {
+		fs, err := a.syncStoreOf(cloudLocation(p))
+		if err == nil {
+			_, err = fs.List("")
+		}
+		if err != nil {
+			return vfs.TestResult{OK: false, Message: errText(err)}
+		}
+		return vfs.TestResult{OK: true}
+	}
 	if p.SyncHost == "" {
 		return vfs.TestResult{OK: false, Message: i18n.T("svc.err.syncHostRequired")}
 	}
@@ -144,10 +153,15 @@ func (a *AppAPI) AccountTestSync(p store.LocalProfile) vfs.TestResult {
 // AccountListRemote lists the accounts already in a sync folder, so a PC
 // can join one.
 func (a *AppAPI) AccountListRemote(p store.LocalProfile) ([]RemoteAccount, error) {
-	if p.SyncHost == "" {
+	p = cloudLocation(p)
+	if !hasSyncLocation(p) {
 		return []RemoteAccount{}, nil
 	}
-	list, err := remoteAccounts(syncServer(p), false)
+	fs, err := a.syncStoreOf(p)
+	if err != nil {
+		return []RemoteAccount{}, err
+	}
+	list, err := remoteAccounts(fs, false)
 	out := make([]RemoteAccount, 0, len(list))
 	for _, r := range list {
 		out = append(out, r.RemoteAccount)
@@ -165,8 +179,8 @@ type remoteEntry struct {
 
 // remoteAccounts lists the accounts in a sync folder, each with its file
 // read (keepDoc keeps the documents, for the caller to use).
-func remoteAccounts(srv store.MountServer, keepDoc bool) ([]remoteEntry, error) {
-	names, err := vfs.DavList(srv, "")
+func remoteAccounts(fs vfs.FileStore, keepDoc bool) ([]remoteEntry, error) {
+	names, err := fs.List("")
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +192,7 @@ func remoteAccounts(srv store.MountServer, keepDoc bool) ([]remoteEntry, error) 
 			continue
 		}
 		r := remoteEntry{RemoteAccount: RemoteAccount{ID: m[2], Username: store.UsernameFromName(m[1]), Name: m[1]}, file: n}
-		if raw, err := vfs.DavGet(srv, url.PathEscape(n)); err == nil {
+		if raw, err := fs.Get(n); err == nil {
 			var doc accountDoc
 			if json.Unmarshal(raw, &doc) == nil && doc.Format == accountFormat {
 				r.ok = true
@@ -203,7 +217,7 @@ func remoteAccounts(srv store.MountServer, keepDoc bool) ([]remoteEntry, error) 
 // AccountSyncNow syncs the active account (立即同步).
 func (a *AppAPI) AccountSyncNow() (SyncResult, error) {
 	prof, ok := a.activeProfile()
-	if !ok || !prof.SyncEnabled || prof.SyncHost == "" {
+	if !ok || !prof.SyncEnabled || !hasSyncLocation(prof) {
 		return SyncResult{}, errors.New(i18n.T("svc.err.syncNotConfigured"))
 	}
 	return a.syncAccount(prof)
@@ -220,7 +234,7 @@ func (a *AppAPI) syncAccount(prof store.LocalProfile) (SyncResult, error) {
 		s.mu.Unlock()
 		return SyncResult{}, errors.New(i18n.T("svc.err.accountNotFound"))
 	}
-	if !cur.SyncEnabled || cur.SyncHost == "" {
+	if !cur.SyncEnabled || !hasSyncLocation(cur) {
 		s.mu.Unlock()
 		return SyncResult{}, errors.New(i18n.T("svc.err.syncNotConfigured"))
 	}
@@ -277,8 +291,11 @@ func syncedBefore(p store.LocalProfile) bool {
 // back when it changed. It returns the account's ID and, when the merge
 // changed them, its name and avatar.
 func (a *AppAPI) syncAccountLocked(s *accountSync, prof store.LocalProfile) (res SyncResult, id string, prec *syncProfileRec, err error) {
-	srv := syncServer(prof)
-	names, err := vfs.DavList(srv, "")
+	fs, err := a.syncStoreOf(prof)
+	if err != nil {
+		return res, "", nil, err
+	}
+	names, err := fs.List("")
 	if err != nil {
 		return res, "", nil, err
 	}
@@ -289,8 +306,8 @@ func (a *AppAPI) syncAccountLocked(s *accountSync, prof store.LocalProfile) (res
 	var remote accountDoc
 	var legacyRaw []byte
 	if file != "" {
-		raw, err := vfs.DavGet(srv, url.PathEscape(file))
-		if err != nil && !errors.Is(err, vfs.ErrDavNotFound) {
+		raw, err := fs.Get(file)
+		if err != nil && !errors.Is(err, vfs.ErrFileNotFound) {
 			return res, "", nil, err
 		}
 		if err == nil {
@@ -302,7 +319,7 @@ func (a *AppAPI) syncAccountLocked(s *accountSync, prof store.LocalProfile) (res
 			}
 		}
 	} else if prof.SyncID == "" && containsName(names, legacySyncFile) {
-		if raw, err := vfs.DavGet(srv, legacySyncFile); err == nil {
+		if raw, err := fs.Get(legacySyncFile); err == nil {
 			legacyRaw = raw
 		}
 	}
@@ -383,7 +400,7 @@ func (a *AppAPI) syncAccountLocked(s *accountSync, prof store.LocalProfile) (res
 		return res, "", nil, err
 	}
 
-	a.syncTicketImages(srv, id, merged["tickets"])
+	a.syncTicketImages(fs, id, merged["tickets"])
 
 	// The 用户名 is the account's: its file's when it has one (so two PCs
 	// never rename the file back and forth), else this PC's.
@@ -398,16 +415,16 @@ func (a *AppAPI) syncAccountLocked(s *accountSync, prof store.LocalProfile) (res
 		if err != nil {
 			return res, id, prec, err
 		}
-		if err := vfs.DavPut(srv, url.PathEscape(newFile), out); err != nil {
+		if err := fs.Put(newFile, out); err != nil {
 			return res, id, prec, err
 		}
 		if file != "" && file != newFile {
-			_ = vfs.DavDelete(srv, url.PathEscape(file))
+			_ = fs.Delete(file)
 		}
 	}
 	if legacyRaw != nil {
-		if err := vfs.DavPut(srv, legacyMigratedFile, legacyRaw); err == nil {
-			_ = vfs.DavDelete(srv, legacySyncFile)
+		if err := fs.Put(legacyMigratedFile, legacyRaw); err == nil {
+			_ = fs.Delete(legacySyncFile)
 		}
 	}
 	// The file is written: now this PC's key may follow (a removal done,
@@ -553,7 +570,7 @@ func legacySections(c *syncCtx, raw []byte) map[string]syncSection {
 // syncTicketImages keeps the passes' posters and logos in the account's
 // images folder: missing ones go up, ones this PC lacks come down, those
 // of removed passes go.
-func (a *AppAPI) syncTicketImages(srv store.MountServer, id string, sec syncSection) {
+func (a *AppAPI) syncTicketImages(fs vfs.FileStore, id string, sec syncSection) {
 	want := map[string]bool{}
 	for _, r := range sec {
 		var t Ticket
@@ -567,7 +584,7 @@ func (a *AppAPI) syncTicketImages(srv store.MountServer, id string, sec syncSect
 		}
 	}
 	dir := "MyPlayerGO-" + id + "-images"
-	remote, err := vfs.DavList(srv, dir)
+	remote, err := fs.List(dir)
 	if err != nil {
 		return
 	}
@@ -583,10 +600,10 @@ func (a *AppAPI) syncTicketImages(srv store.MountServer, id string, sec syncSect
 		switch {
 		case lerr == nil && !have[f]:
 			if data, err := os.ReadFile(local); err == nil {
-				_ = vfs.DavPut(srv, dir+"/"+f, data)
+				_ = fs.Put(dir+"/"+f, data)
 			}
 		case lerr != nil && have[f]:
-			data, err := vfs.DavGet(srv, dir+"/"+f)
+			data, err := fs.Get(dir + "/" + f)
 			if err != nil || !strings.HasPrefix(http.DetectContentType(data), "image/") {
 				continue
 			}
@@ -597,7 +614,7 @@ func (a *AppAPI) syncTicketImages(srv store.MountServer, id string, sec syncSect
 	}
 	for n := range have {
 		if !want[n] && ticketFileName.MatchString(n) {
-			_ = vfs.DavDelete(srv, dir+"/"+n)
+			_ = fs.Delete(dir + "/" + n)
 		}
 	}
 	if got {
@@ -614,14 +631,14 @@ func (a *AppAPI) autoSyncProfile() (store.LocalProfile, bool) {
 		return store.LocalProfile{}, false
 	}
 	p, ok := a.activeProfile()
-	return p, ok && p.SyncEnabled && p.SyncHost != "" && !p.AutoSyncOff
+	return p, ok && p.SyncEnabled && hasSyncLocation(p) && !p.AutoSyncOff
 }
 
 // tracking: this PC's changes are dated while any account syncs (or has).
 func (a *AppAPI) accountTracking() bool {
 	st := a.store.Snapshot()
 	for _, p := range st.Profiles {
-		if p.SyncID != "" || (st.Settings.AccountEnabled && p.SyncEnabled && p.SyncHost != "") {
+		if p.SyncID != "" || (st.Settings.AccountEnabled && p.SyncEnabled && hasSyncLocation(p)) {
 			return true
 		}
 	}

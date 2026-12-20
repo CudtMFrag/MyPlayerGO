@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"os"
 	"strconv"
@@ -31,8 +32,12 @@ const (
 	cloudMerge = "merge"
 )
 
-// cloudLocation keeps only the WebDAV folder of what a page sent.
+// cloudLocation keeps only the folder of what a page sent: a server of the
+// account and a folder on it, or a WebDAV address.
 func cloudLocation(p store.LocalProfile) store.LocalProfile {
+	if id := strings.TrimSpace(p.SyncServerID); id != "" {
+		return store.LocalProfile{SyncServerID: id, SyncFolder: cleanFolder(p.SyncFolder)}
+	}
 	scheme := p.SyncScheme
 	if scheme != "http" {
 		scheme = "https"
@@ -43,8 +48,16 @@ func cloudLocation(p store.LocalProfile) store.LocalProfile {
 	}
 }
 
-// syncTargetOf is the folder in one line (as the page shows it).
-func syncTargetOf(p store.LocalProfile) string {
+// syncTargetOf is the folder in one line (as the page shows it): the
+// server's name and the folder, or the WebDAV address.
+func syncTargetOf(p store.LocalProfile, st store.State) string {
+	if p.SyncServerID != "" {
+		name := p.SyncServerID
+		if srv, ok := serverIn(st, p.SyncServerID); ok && srv.Name != "" {
+			name = srv.Name
+		}
+		return name + " › /" + strings.Trim(p.SyncFolder, "/")
+	}
 	if p.SyncHost == "" {
 		return ""
 	}
@@ -58,8 +71,11 @@ func syncTargetOf(p store.LocalProfile) string {
 	return t
 }
 
-// sameFolder: two accounts sync through the same WebDAV folder.
+// sameFolder: two accounts sync through the same folder.
 func sameFolder(a, b store.LocalProfile) bool {
+	if a.SyncServerID != "" || b.SyncServerID != "" {
+		return a.SyncServerID == b.SyncServerID && strings.Trim(a.SyncFolder, "/") == strings.Trim(b.SyncFolder, "/")
+	}
 	return strings.EqualFold(a.SyncHost, b.SyncHost) && a.SyncPort == b.SyncPort && strings.Trim(a.SyncPath, "/") == strings.Trim(b.SyncPath, "/")
 }
 
@@ -78,8 +94,9 @@ func (a *AppAPI) AccountCloudEnable(loc store.LocalProfile, mode, username strin
 		return a.GetState(), errors.New(i18n.T("svc.err.accountNotFound"))
 	}
 	loc = cloudLocation(loc)
-	if loc.SyncHost == "" {
-		return a.GetState(), errors.New(i18n.T("svc.err.syncHostRequired"))
+	fs, err := a.syncStoreOf(loc)
+	if err != nil {
+		return a.GetState(), err
 	}
 	want := prof.Username
 	if mode == cloudNew && strings.TrimSpace(username) != "" {
@@ -87,7 +104,7 @@ func (a *AppAPI) AccountCloudEnable(loc store.LocalProfile, mode, username strin
 			return a.GetState(), errors.New(i18n.T("svc.err.usernameRequired"))
 		}
 	}
-	list, err := remoteAccounts(syncServer(loc), false)
+	list, err := remoteAccounts(fs, false)
 	if err != nil {
 		return a.GetState(), errors.New(i18n.T("svc.err.syncFailed", errText(err)))
 	}
@@ -138,9 +155,8 @@ func (a *AppAPI) AccountCloudEnable(loc store.LocalProfile, mode, username strin
 				if p.ID != prof.ID {
 					continue
 				}
-				p.SyncScheme, p.SyncHost, p.SyncPort, p.SyncPath = loc.SyncScheme, loc.SyncHost, loc.SyncPort, loc.SyncPath
-				p.SyncUser, p.SyncPassword, p.SyncSkipTLS = loc.SyncUser, loc.SyncPassword, loc.SyncSkipTLS
-				p.SyncEnabled, p.SyncTarget, p.SyncID, p.Username = true, syncTargetOf(loc), syncID, want
+				setSyncLocation(p, loc, *st)
+				p.SyncEnabled, p.SyncID, p.Username = true, syncID, want
 				p.LastSynced, p.SyncError = "未启用", ""
 				p.LoginSync, p.LoginRemote = f.Key != "", false
 			}
@@ -207,9 +223,19 @@ func (a *AppAPI) AccountAddFromCloud(loc store.LocalProfile, remoteID, pass stri
 		return a.GetState(), err
 	}
 
+	// A folder on a server: the new account gets that server too (servers
+	// are each account's own), so it can reach its folder; the first sync
+	// merges it with the cloud's copy of the same server.
+	cur := a.store.Snapshot()
+	var carry *store.MountServer
+	if loc.SyncServerID != "" {
+		if srv, ok := serverIn(cur, loc.SyncServerID); ok {
+			carry = &srv
+		}
+	}
 	p := loc
 	p.Username, p.Name, p.Emoji, p.Avatar, p.Signature = store.UsernameFromName(r.Username), r.Name, r.Emoji, r.Avatar, r.Signature
-	p.SyncEnabled, p.SyncTarget, p.SyncID, p.LastSynced = true, syncTargetOf(loc), remoteID, "未启用"
+	p.SyncEnabled, p.SyncTarget, p.SyncID, p.LastSynced = true, syncTargetOf(loc, cur), remoteID, "未启用"
 	p.LoginSync, p.LoginRemote = key.Key != "", r.doc.Logins != nil
 	p = tidyProfile(p)
 	if p.Name == "" {
@@ -232,6 +258,13 @@ func (a *AppAPI) AccountAddFromCloud(loc store.LocalProfile, remoteID, pass stri
 	if _, err := a.AccountSwitch(created.ID); err != nil {
 		return a.GetState(), err
 	}
+	if carry != nil {
+		_ = a.store.Update(func(st *store.State) {
+			if _, ok := serverIn(*st, carry.ID); !ok {
+				st.Servers = append(st.Servers, *carry)
+			}
+		})
+	}
 	// The first sync now, so the page opens on the account's data.
 	if cur, ok := a.activeProfile(); ok && cur.ID == created.ID {
 		_, _ = a.syncAccount(cur)
@@ -244,10 +277,11 @@ func (a *AppAPI) AccountAddFromCloud(loc store.LocalProfile, remoteID, pass stri
 // PC then keeps. A wrong password, an account already here or a file of a
 // newer version fail before anything changes.
 func (a *AppAPI) cloudAccountFor(loc store.LocalProfile, remoteID, pass string) (*remoteEntry, loginKeyFile, error) {
-	if loc.SyncHost == "" {
-		return nil, loginKeyFile{}, errors.New(i18n.T("svc.err.syncHostRequired"))
+	fs, err := a.syncStoreOf(loc)
+	if err != nil {
+		return nil, loginKeyFile{}, err
 	}
-	list, err := remoteAccounts(syncServer(loc), true)
+	list, err := remoteAccounts(fs, true)
 	if err != nil {
 		return nil, loginKeyFile{}, errors.New(i18n.T("svc.err.syncFailed", errText(err)))
 	}
@@ -312,7 +346,7 @@ func (a *AppAPI) AccountSignIn(loc store.LocalProfile, remoteID, pass, mode stri
 	if mode != "" && mode != cloudMerge && mode != cloudNew {
 		return fail(errors.New("bad mode"))
 	}
-	if mode == cloudNew || prof.SyncID != "" || (prof.SyncEnabled && prof.SyncHost != "") {
+	if mode == cloudNew || prof.SyncID != "" || (prof.SyncEnabled && hasSyncLocation(prof)) {
 		st, err := a.AccountAddFromCloud(loc, remoteID, pass)
 		return SignInResult{BackendStatePayload: st}, err
 	}
@@ -321,7 +355,7 @@ func (a *AppAPI) AccountSignIn(loc store.LocalProfile, remoteID, pass, mode stri
 	if err != nil {
 		return fail(err)
 	}
-	empty := a.accountEmpty()
+	empty := a.accountEmpty(loc.SyncServerID)
 	if mode == "" && !empty {
 		return SignInResult{BackendStatePayload: a.GetState(), Ask: true}, nil
 	}
@@ -361,9 +395,8 @@ func (a *AppAPI) joinCloudAccount(id string, loc store.LocalProfile, r *remoteEn
 				if p.ID != id {
 					continue
 				}
-				p.SyncScheme, p.SyncHost, p.SyncPort, p.SyncPath = loc.SyncScheme, loc.SyncHost, loc.SyncPort, loc.SyncPath
-				p.SyncUser, p.SyncPassword, p.SyncSkipTLS = loc.SyncUser, loc.SyncPassword, loc.SyncSkipTLS
-				p.SyncEnabled, p.SyncTarget, p.SyncID, p.Username = true, syncTargetOf(loc), r.ID, store.UsernameFromName(r.Username)
+				setSyncLocation(p, loc, *st)
+				p.SyncEnabled, p.SyncID, p.Username = true, r.ID, store.UsernameFromName(r.Username)
 				p.LastSynced, p.SyncError = "未启用", ""
 				p.LoginSync, p.LoginRemote = key.Key != "", r.doc.Logins != nil
 				if adopt && strings.TrimSpace(r.Name) != "" {
@@ -391,11 +424,16 @@ func (a *AppAPI) joinCloudAccount(id string, loc store.LocalProfile, r *remoteEn
 var signInKeptSettings = map[string]bool{"app.theme": true, "app.accent": true, "app.motion": true, "app.language": true, "app.hiddenTips": true, "app.windowFrameMode": true}
 
 // accountEmpty: the active account holds nothing of its own yet: no
-// servers, folders, history, favourites, pins, tickets or IPTV playlists,
-// and its preferences are the defaults (but for signInKeptSettings).
-func (a *AppAPI) accountEmpty() bool {
+// servers (but syncSrvID, the one just added to reach the sync folder),
+// folders, history, favourites, pins, tickets or IPTV playlists, and its
+// preferences are the defaults (but for signInKeptSettings).
+func (a *AppAPI) accountEmpty(syncSrvID string) bool {
 	st := a.store.Snapshot()
-	if len(st.Servers)+len(st.Shortcuts)+len(st.History)+len(st.FavoriteIDs)+len(st.Pins) > 0 {
+	servers := len(st.Servers)
+	if _, ok := serverIn(st, syncSrvID); ok && syncSrvID != "" {
+		servers--
+	}
+	if servers+len(st.Shortcuts)+len(st.History)+len(st.FavoriteIDs)+len(st.Pins) > 0 {
 		return false
 	}
 	c := newSyncCtx(a)
@@ -411,9 +449,22 @@ func (a *AppAPI) accountEmpty() bool {
 	pickFields("sub.", d.DefaultSubtitleStyle, subtitleFields(), def)
 	pickFields("hdr.", d.DefaultHdrMap, syncedHdrSettings, def)
 	for k, v := range mine {
-		if !signInKeptSettings[k] && hashValue(v.V) != hashValue(def[k].V) {
+		if !signInKeptSettings[k] && !sameSetting(v.V, def[k].V) {
 			return false
 		}
 	}
 	return true
+}
+
+// sameSetting: two values of a setting are the same, an empty list or
+// object counting as none (a page saves [] where the defaults have null).
+func sameSetting(a, b json.RawMessage) bool {
+	norm := func(r json.RawMessage) string {
+		switch strings.TrimSpace(string(r)) {
+		case "", "null", "[]", "{}":
+			return "null"
+		}
+		return hashValue(r)
+	}
+	return norm(a) == norm(b)
 }

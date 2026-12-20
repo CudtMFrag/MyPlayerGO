@@ -3,7 +3,6 @@ package service
 import (
 	"encoding/json"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,7 +72,7 @@ func tidyProfile(p store.LocalProfile) store.LocalProfile {
 	if p.LastSynced == "" {
 		p.LastSynced = "未启用"
 	}
-	p.SyncEnabled = p.SyncEnabled && p.SyncHost != ""
+	p.SyncEnabled = p.SyncEnabled && hasSyncLocation(p)
 	return p
 }
 
@@ -270,6 +269,12 @@ func (a *AppAPI) AccountRemove(id string, deleteCloud bool) (BackendStatePayload
 	if len(st.Profiles) < 2 {
 		return a.GetState(), errors.New(i18n.T("svc.err.accountLast"))
 	}
+	// The folder of its cloud file, found while its servers are at hand.
+	var cloud vfs.FileStore
+	var cloudErr error
+	if deleteCloud && hasSyncLocation(p) && p.SyncID != "" {
+		cloud, cloudErr = a.syncStoreOf(p)
+	}
 	if id == st.ActiveProfileID {
 		next := ""
 		for _, x := range st.Profiles {
@@ -283,8 +288,12 @@ func (a *AppAPI) AccountRemove(id string, deleteCloud bool) (BackendStatePayload
 		}
 	}
 	// After switching away: leaving a cloud account syncs it once more.
-	if deleteCloud && p.SyncHost != "" && p.SyncID != "" {
-		if err := deleteAccountFiles(p); err != nil {
+	if deleteCloud && hasSyncLocation(p) && p.SyncID != "" {
+		err := cloudErr
+		if err == nil {
+			err = deleteAccountFiles(cloud, p.SyncID)
+		}
+		if err != nil {
 			return a.GetState(), errors.New(i18n.T("svc.err.accountCloudDelete", errText(err)))
 		}
 	}
@@ -295,27 +304,26 @@ func (a *AppAPI) AccountRemove(id string, deleteCloud bool) (BackendStatePayload
 	return a.GetState(), err
 }
 
-// deleteAccountFiles removes an account's file and pictures from its sync
-// folder.
-func deleteAccountFiles(p store.LocalProfile) error {
-	srv := syncServer(p)
-	names, err := vfs.DavList(srv, "")
+// deleteAccountFiles removes an account's file and pictures (syncID's)
+// from its sync folder.
+func deleteAccountFiles(fs vfs.FileStore, syncID string) error {
+	names, err := fs.List("")
 	if err != nil {
 		return err
 	}
 	for _, n := range names {
-		if m := accountFileRe.FindStringSubmatch(n); m != nil && m[2] == p.SyncID {
-			if err := vfs.DavDelete(srv, url.PathEscape(n)); err != nil {
+		if m := accountFileRe.FindStringSubmatch(n); m != nil && m[2] == syncID {
+			if err := fs.Delete(n); err != nil {
 				return err
 			}
 		}
 	}
-	dir := "MyPlayerGO-" + p.SyncID + "-images"
-	if imgs, err := vfs.DavList(srv, dir); err == nil {
+	dir := "MyPlayerGO-" + syncID + "-images"
+	if imgs, err := fs.List(dir); err == nil {
 		for _, n := range imgs {
-			_ = vfs.DavDelete(srv, dir+"/"+n)
+			_ = fs.Delete(dir + "/" + n)
 		}
-		_ = vfs.DavDelete(srv, dir)
+		_ = fs.Delete(dir)
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
@@ -56,13 +57,19 @@ func davWriteStatus(code int) error {
 	return httpStatusErr(code, "WebDAV")
 }
 
-// davMkcols makes folder p and its missing parents; the status of the
-// last MKCOL is returned (201 made, 405 there already).
+// davMkcols makes folder p and its missing parents — from the site's root,
+// so the server's own folder is made too when it doesn't exist yet (a
+// fresh sync folder); the status of the last MKCOL is returned (201 made,
+// 405 there already).
 func davMkcols(srv store.MountServer, p string) (int, error) {
-	base := strings.TrimSuffix(webdavURL(srv, "/"), "/")
+	item := davItemURL(srv, p)
+	base := item
+	if u, err := url.Parse(item); err == nil {
+		base = u.Scheme + "://" + u.Host
+	}
 	code := http.StatusMethodNotAllowed
 	acc := base
-	for _, seg := range strings.Split(strings.Trim(davItemURL(srv, p)[len(base):], "/"), "/") {
+	for _, seg := range strings.Split(strings.Trim(item[len(base):], "/"), "/") {
 		if seg == "" {
 			continue
 		}

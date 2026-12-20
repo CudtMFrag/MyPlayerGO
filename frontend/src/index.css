@@ -1668,3 +1668,7 @@ h1 .copy-name-btn { width: 32px; height: 32px; }
 [data-blur="off"] .ms-corner-done { background: rgba(12, 13, 16, 0.82); }
 [data-blur="off"] .hero-libs { background: rgba(12, 13, 16, 0.84); }
 [data-blur="off"] .btn-round.detail-glass { background: rgba(28, 29, 33, 0.86); }
+
+/* A row of the sync folder picker: lights up under the pointer. */
+.picker-row { transition: background-color var(--dur-1) var(--ease-out); }
+.picker-row:hover { background: var(--ctl-base); }

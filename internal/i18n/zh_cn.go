@@ -91,6 +91,8 @@ var zhCN = map[string]string{
 	"svc.err.webUrlOnly":            "只能打开网页地址",
 	"svc.err.syncHostRequired":      "请填写同步服务器的地址",
 	"svc.err.syncNotConfigured":     "还没有设置同步服务器",
+	"svc.err.syncServerGone":        "存放同步文件的服务器已不在这个账户里，请重新选择同步位置",
+	"svc.err.syncServerKind":        "这种服务器不能存放同步文件",
 	"svc.err.syncFailed":            "同步失败：%s",
 	"svc.err.syncFileBad":           "同步文件 %s 无法读取，请在同步文件夹里检查或删除它",
 	"svc.err.syncFileNewer":         "这个账户由更新版本的 MyPlayerGO 同步过，请先更新",

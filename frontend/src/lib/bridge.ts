@@ -245,6 +245,8 @@ export const desktopBridge = {
   parseServerAddress: (protocol: string, address: string) =>
     rpc<Pick<MountServer, 'scheme' | 'host' | 'port' | 'path'>>('ParseServerAddress', protocol, address),
   listDirectory: (serverId: string, path: string) => rpc<DirListing>('ListDirectory', serverId, path),
+  /** Makes a folder on a server (新建文件夹 when choosing a sync folder). */
+  serverMakeFolder: (serverId: string, path: string) => rpc<void>('ServerMakeFolder', serverId, path),
   listLocalDirectory: (shortcutId: string, path: string) => rpc<DirListing>('ListLocalDirectory', shortcutId, path),
   browseServer: (serverId: string, subPath: string) => rpc<MediaItem[]>('BrowseServer', serverId, subPath),
 
