@@ -1873,7 +1873,7 @@ export const enUS = {
         handoffLabel: 'Switch to Direct Playback After Selecting Feature',
         handoffDesc: 'Menu mode lacks Dolby Vision EL and uses disc subtitles. When on, seamlessly switches to direct playback from the same timestamp (Ctrl+M returns to menu)',
         javaHomeLabel: 'Custom Java Path (JAVA_HOME)',
-        javaHomeDesc: 'Leave empty to use the Java 17 included with Blu-ray Menu (local and SMB discs)',
+        javaHomeDesc: 'Leave empty to use the Java 17 included with Blu-ray Menu (discs on this PC and on SMB, WebDAV, NFS, SFTP and FTP)',
         javaHomePlaceholder: 'Auto (included Java 17)',
         pickJavaHome: 'Select Java 17 JRE/JDK Root Folder',
       },

@@ -1872,7 +1872,7 @@ export const zhCN = {
         handoffLabel: '菜单选好正片后切到完整画质播放',
         handoffDesc: '菜单模式下没有杜比视界增强层，字幕和时间轴也是光盘自己画的。打开后正片从同一位置改用直接播放，按 Ctrl M 回菜单',
         javaHomeLabel: '自定义 Java 路径 (JAVA_HOME)',
-        javaHomeDesc: '留空时使用蓝光菜单自带的 Java 17，支持本地与 SMB 蓝光原盘',
+        javaHomeDesc: '留空时使用蓝光菜单自带的 Java 17，本地和 SMB、WebDAV、NFS、SFTP、FTP 上的蓝光原盘都能用',
         javaHomePlaceholder: '自动（自带 Java 17）',
         pickJavaHome: '选择 Java 17 JRE/JDK 根目录',
       },
