@@ -49,13 +49,27 @@ func dialIPC(path string, timeout time.Duration) (io.ReadWriteCloser, error) {
 }
 
 func locateMpv(portableRoot string) string {
-	candidates := []string{
+	var candidates []string
+	if exe, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(exeDir, "mpv"),
+			filepath.Join(exeDir, "..", "Resources", "runtime", "mpv", "mpv"),
+		)
+	}
+	candidates = append(candidates,
 		filepath.Join(portableRoot, "runtime", "mpv", "mpv"),
 		filepath.Join(portableRoot, "mpv"),
+	)
+	if wd, err := os.Getwd(); err == nil {
+		candidates = append(candidates,
+			filepath.Join(wd, "dist", "libmpv-macos", "bin", "mpv"),
+		)
 	}
 	for _, p := range candidates {
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			return p
+		clean := filepath.Clean(p)
+		if fi, err := os.Stat(clean); err == nil && !fi.IsDir() {
+			return clean
 		}
 	}
 	if p, err := exec.LookPath("mpv"); err == nil {
@@ -67,8 +81,4 @@ func locateMpv(portableRoot string) string {
 		}
 	}
 	return ""
-}
-
-func gpuAPIArgs() []string {
-	return nil
 }

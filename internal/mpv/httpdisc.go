@@ -30,7 +30,13 @@ func (c *Controller) HTTPDiscs() bool {
 	if c == nil {
 		return false
 	}
-	httpDisc.once.Do(func() { httpDisc.ok = fileContains(c.mpvExe, []byte(httpDiscMarker)) })
+	httpDisc.once.Do(func() {
+		bin := c.libmpvPath
+		if bin == "" {
+			bin = c.mpvExe
+		}
+		httpDisc.ok = fileContains(bin, []byte(httpDiscMarker))
+	})
 	return httpDisc.ok
 }
 

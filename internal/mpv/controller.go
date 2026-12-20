@@ -246,12 +246,14 @@ type Controller struct {
 	muteNext     atomic.Bool
 	portableRoot string
 	mpvExe       string
+	libmpvPath   string
 	mpvVersion   string
 	shaderPaths  shaders.Paths
 	store        *store.Manager
 	fonts        *fonts.Indexer
 
 	cmd        *exec.Cmd
+	proc       mpvProc
 	pid        uint32
 	wid        uintptr
 	cmdc       *cmdConn
@@ -380,7 +382,11 @@ func (c *Controller) SetEndAction(action string) error {
 }
 
 func NewController(portableRoot string, st *store.Manager, fi *fonts.Indexer) *Controller {
-	sp, _ := shaders.EnsureRuntimeAssets(portableRoot)
+	dataDir := ""
+	if st != nil {
+		dataDir = st.DataDir
+	}
+	sp, _ := shaders.EnsureRuntimeAssets(shaderRoot(portableRoot, dataDir))
 	c := &Controller{
 		portableRoot: portableRoot,
 		shaderPaths:  sp,
@@ -388,8 +394,12 @@ func NewController(portableRoot string, st *store.Manager, fi *fonts.Indexer) *C
 		fonts:        fi,
 		analysisMode: "off",
 	}
+	c.libmpvPath = locateLibmpv(portableRoot)
 	c.mpvExe = c.locateMpv()
-	if c.mpvExe != "" {
+	if c.libmpvPath != "" {
+		c.mpvVersion = probeLibmpvVersion(c.libmpvPath)
+	}
+	if c.mpvVersion == "" && c.mpvExe != "" {
 		c.mpvVersion = c.probeVersion()
 	}
 	return c
@@ -413,7 +423,7 @@ func (c *Controller) probeVersion() string {
 	return first
 }
 
-func (c *Controller) Available() bool { return c.mpvExe != "" }
+func (c *Controller) Available() bool { return c.libmpvPath != "" || c.mpvExe != "" }
 
 // Exe is the mpv binary (for helper processes).
 func (c *Controller) Exe() string     { return c.mpvExe }
@@ -428,7 +438,7 @@ func (c *Controller) ProcessPID() uint32 {
 func (c *Controller) IsRunning() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.cmd != nil && c.cmd.Process != nil
+	return (c.cmd != nil && c.cmd.Process != nil) || c.proc != nil
 }
 
 // CurrentRequest is what is playing.
@@ -442,9 +452,11 @@ func (c *Controller) CurrentRequest() PlayRequest {
 func (c *Controller) Stop() {
 	c.mu.Lock()
 	cmd := c.cmd
+	proc := c.proc
 	cc := c.cmdc
 	ec := c.evc
 	c.cmd = nil
+	c.proc = nil
 	c.pid = 0
 	c.cmdc = nil
 	c.evc = nil
@@ -472,6 +484,9 @@ func (c *Controller) Stop() {
 		cc.close()
 	}
 	ec.close()
+	if proc != nil {
+		proc.stop()
+	}
 	if cmd != nil && cmd.Process != nil {
 		done := make(chan struct{})
 		go func() {
@@ -590,12 +605,12 @@ type osdDims struct {
 // When mpv already runs in that same window the file is loaded into it,
 // which keeps the picture's surface and avoids a restart.
 func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) {
-	if c.mpvExe == "" {
+	if !c.Available() {
 		return LiveSnapshot{}, errors.New(i18n.T("mpv.err.portableMissing"))
 	}
 
 	c.mu.Lock()
-	reuse := c.cmd != nil && c.cmdc != nil && c.wid == wid && wid != 0 && !req.BlurayMenu && !c.currentReq.BlurayMenu
+	reuse := (c.cmd != nil || c.proc != nil) && c.cmdc != nil && c.wid == wid && wid != 0 && !req.BlurayMenu && !c.currentReq.BlurayMenu
 	c.mu.Unlock()
 	if reuse {
 		if err := c.loadInto(req); err == nil {
@@ -620,7 +635,7 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 	args = append(args, gpuAPIArgs()...)
 	args = append(args,
 		"--target-colorspace-hint=yes",
-		"--hwdec="+st.Settings.HwdecMode,
+		"--hwdec="+hwdecArg(st.Settings.HwdecMode),
 		"--osc=no",
 		"--osd-bar=no",
 		"--osd-level=0",
@@ -685,6 +700,8 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 		args = append(args, "--chapters-file="+req.ChaptersFile)
 	}
 
+	var target string
+	var fileOpts []string
 	if req.BlurayMenu {
 		discDev := req.DiscDevice
 		if discDev == "" {
@@ -693,47 +710,82 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 		if discDev == "" {
 			discDev = req.Path
 		}
-		args = append(args, "--disc-menu=yes", "--bluray-region=auto", "--bluray-device="+discDev, "bd://")
+		args = append(args, "--disc-menu=yes", "--bluray-region=auto", "--bluray-device="+discDev)
+		target = "bd://"
 		req.HasBlurayMenu = true
 	} else if req.DiscDevice != "" {
-		args = append(args, "--bluray-device="+req.DiscDevice, "bd://")
+		args = append(args, "--bluray-device="+req.DiscDevice)
+		target = "bd://"
 	} else if isDisc, discDev := isBDMVOrISO(req.Path); isDisc && !req.ForceDirect {
-		args = append(args, "--bluray-device="+discDev, "bd://")
+		args = append(args, "--bluray-device="+discDev)
+		target = "bd://"
 		req.HasBlurayMenu = true
 	} else if req.Live {
-		// A per-file group: the headers apply to this channel only.
-		args = append(args, "--{")
-		for _, o := range liveNetOpts {
-			args = append(args, "--"+o)
-		}
-		if req.UserAgent != "" {
-			args = append(args, "--user-agent="+req.UserAgent)
-		}
-		if req.Referrer != "" {
-			args = append(args, "--referrer="+req.Referrer)
-		}
-		args = append(args, req.Path, "--}")
+		target = req.Path
+		fileOpts = liveFileOpts(req)
 	} else {
-		args = append(args, "--", req.Path)
+		target = req.Path
 	}
 
-	cmd := exec.Command(c.mpvExe, args...)
-	env := os.Environ()
-	if req.BlurayMenu || req.HasBlurayMenu {
-		env = mergeEnv(env, c.bdjEnv(st.Settings.JavaHomePath))
-	} else if st.Settings.JavaHomePath != "" {
-		env = mergeEnv(env, []string{"JAVA_HOME=" + st.Settings.JavaHomePath})
-	}
-	cmd.Env = env
-	sysproc.Background(cmd, wid != 0, 0)
-	if err := cmd.Start(); err != nil {
-		cleanup()
-		return LiveSnapshot{}, err
+	var cmd *exec.Cmd
+	var proc mpvProc
+	var pid uint32
+	if c.libmpvPath != "" {
+		if req.BlurayMenu || req.HasBlurayMenu {
+			for _, kv := range c.bdjEnv(st.Settings.JavaHomePath) {
+				if k, v, ok := strings.Cut(kv, "="); ok {
+					_ = os.Setenv(k, v)
+				}
+			}
+		} else if st.Settings.JavaHomePath != "" {
+			_ = os.Setenv("JAVA_HOME", st.Settings.JavaHomePath)
+		}
+		var err error
+		proc, err = startLibmpv(c.libmpvPath, args)
+		if err != nil {
+			cleanup()
+			return LiveSnapshot{}, err
+		}
+		pid = proc.pid()
+	} else {
+		if req.Live {
+			// A per-file group: the headers apply to this channel only.
+			args = append(args, "--{")
+			for _, o := range liveNetOpts {
+				args = append(args, "--"+o)
+			}
+			if req.UserAgent != "" {
+				args = append(args, "--user-agent="+req.UserAgent)
+			}
+			if req.Referrer != "" {
+				args = append(args, "--referrer="+req.Referrer)
+			}
+			args = append(args, target, "--}")
+		} else if target == "bd://" {
+			args = append(args, target)
+		} else {
+			args = append(args, "--", target)
+		}
+		cmd = exec.Command(c.mpvExe, args...)
+		env := os.Environ()
+		if req.BlurayMenu || req.HasBlurayMenu {
+			env = mergeEnv(env, c.bdjEnv(st.Settings.JavaHomePath))
+		} else if st.Settings.JavaHomePath != "" {
+			env = mergeEnv(env, []string{"JAVA_HOME=" + st.Settings.JavaHomePath})
+		}
+		cmd.Env = env
+		sysproc.Background(cmd, wid != 0, 0)
+		if err := cmd.Start(); err != nil {
+			cleanup()
+			return LiveSnapshot{}, err
+		}
+		pid = uint32(cmd.Process.Pid)
 	}
 
 	c.mu.Lock()
 	c.cmd = cmd
-	c.pid = uint32(cmd.Process.Pid)
+	c.proc = proc
+	c.pid = pid
 	c.wid = wid
 	c.ipcCleanup = cleanup
 	c.currentReq = req
@@ -796,19 +848,42 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 	c.startFlusher()
 	c.sniffDovi(req)
 
-	if err := c.connect(pipe, cmd); err != nil {
+	if err := c.connect(pipe, cmd, proc); err != nil {
+		if proc != nil {
+			c.Stop()
+		}
 		return c.Snapshot(), err
 	}
+	if proc != nil {
+		if err := c.loadInitial(target, fileOpts); err != nil {
+			c.Stop()
+			return c.Snapshot(), err
+		}
+	}
 
-	go c.watchExit(cmd)
-	go c.watchLevel(cmd, seq)
-	if req.BlurayMenu || req.DiscDevice != "" {
+	go c.watchExit(cmd, proc)
+	go c.watchLevel(cmd, proc, seq)
+	if cmd != nil && (req.BlurayMenu || req.DiscDevice != "") {
 		go c.watchDiscRead(cmd, seq)
 	}
 	return c.Snapshot(), nil
 }
 
-func (c *Controller) connect(pipe string, launched *exec.Cmd) error {
+func (c *Controller) loadInitial(target string, fileOpts []string) error {
+	cc := c.conn()
+	if cc == nil {
+		return errNotConnected
+	}
+	var err error
+	if len(fileOpts) > 0 {
+		_, err = cc.call(3*time.Second, "loadfile", target, "replace", -1, strings.Join(fileOpts, ","))
+	} else {
+		_, err = cc.call(3*time.Second, "loadfile", target, "replace")
+	}
+	return err
+}
+
+func (c *Controller) connect(pipe string, launched *exec.Cmd, launchedProc mpvProc) error {
 	cf, err := dialIPC(pipe, 6*time.Second)
 	if err != nil {
 		return fmt.Errorf("%s", i18n.T("mpv.err.connect", err))
@@ -826,7 +901,7 @@ func (c *Controller) connect(pipe string, launched *exec.Cmd) error {
 		return err
 	}
 	c.mu.Lock()
-	if c.cmd != launched {
+	if c.cmd != launched || c.proc != launchedProc {
 		c.mu.Unlock()
 		cc.close()
 		ec.close()
@@ -839,16 +914,21 @@ func (c *Controller) connect(pipe string, launched *exec.Cmd) error {
 	return nil
 }
 
-func (c *Controller) watchExit(launched *exec.Cmd) {
-	_ = launched.Wait()
+func (c *Controller) watchExit(launched *exec.Cmd, launchedProc mpvProc) {
+	if launchedProc != nil {
+		launchedProc.wait()
+	} else {
+		_ = launched.Wait()
+	}
 	c.mu.Lock()
-	if c.cmd != launched {
+	if c.cmd != launched || c.proc != launchedProc {
 		c.mu.Unlock()
 		return
 	}
 	last, dur := c.snap.TimePos, c.snap.Duration
 	req := c.currentReq
 	c.cmd = nil
+	c.proc = nil
 	c.pid = 0
 	c.wid = 0
 	cc, ec := c.cmdc, c.evc
