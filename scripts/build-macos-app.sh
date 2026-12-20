@@ -36,6 +36,8 @@ fi
 LIBMPV_DYLIB="$LIBMPV_PREFIX/lib/libmpv.2.dylib"
 MPV_CLI="$LIBMPV_PREFIX/bin/mpv"
 MOLTENVK_DYLIB="$BREW_PREFIX/opt/molten-vk/lib/libMoltenVK.dylib"
+MEDIAINFO_CLI="${MEDIAINFO_CLI:-$(command -v mediainfo || true)}"
+MEDIAINFO_LICENSE="${MEDIAINFO_LICENSE:-$REPO_ROOT/runtime/mediainfo/LICENSE}"
 
 if [ ! -f "$LIBMPV_DYLIB" ]; then
   echo "error: $LIBMPV_DYLIB not found; run ./build/mpv/macos/build-libmpv.sh first" >&2
@@ -59,7 +61,8 @@ rm -rf "$APP_OUT"
 mkdir -p \
   "$APP_OUT/Contents/MacOS" \
   "$APP_OUT/Contents/Frameworks" \
-  "$APP_OUT/Contents/Resources/vulkan/icd.d"
+  "$APP_OUT/Contents/Resources/vulkan/icd.d" \
+  "$APP_OUT/Contents/Resources/runtime/mediainfo"
 
 echo "==> Building Go binary (darwin/arm64, CGO_ENABLED=0)..."
 (
@@ -223,16 +226,17 @@ cat > "$APP_OUT/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json" <<'EOF'
 }
 EOF
 
-python3 - "$APP_OUT" "$LIBMPV_DYLIB" "$MOLTENVK_DYLIB" "$MPV_CLI" "$BREW_PREFIX" <<'PYEOF'
+python3 - "$APP_OUT" "$LIBMPV_DYLIB" "$MOLTENVK_DYLIB" "$MPV_CLI" "$MEDIAINFO_CLI" "$MEDIAINFO_LICENSE" "$BREW_PREFIX" <<'PYEOF'
 import os
 import shutil
 import stat
 import subprocess
 import sys
 
-app_out, libmpv_dylib, moltenvk_dylib, mpv_cli, brew_prefix = sys.argv[1:6]
+app_out, libmpv_dylib, moltenvk_dylib, mpv_cli, mediainfo_cli, mediainfo_license, brew_prefix = sys.argv[1:8]
 frameworks_dir = os.path.join(app_out, "Contents", "Frameworks")
 macos_dir = os.path.join(app_out, "Contents", "MacOS")
+mediainfo_dir = os.path.join(app_out, "Contents", "Resources", "runtime", "mediainfo")
 
 SYSTEM_PREFIXES = ("/System/", "/usr/lib/")
 
@@ -324,6 +328,22 @@ if os.path.isfile(mpv_cli):
     os.chmod(mpv_dst, os.stat(mpv_dst).st_mode | stat.S_IWUSR | stat.S_IXUSR)
     queue.append((mpv_dst, os.path.realpath(mpv_cli), True))
 
+if mediainfo_cli and os.path.isfile(mediainfo_cli):
+    mi_real = os.path.realpath(mediainfo_cli)
+    mi_dst = os.path.join(mediainfo_dir, "mediainfo")
+    shutil.copy2(mi_real, mi_dst)
+    os.chmod(mi_dst, os.stat(mi_dst).st_mode | stat.S_IWUSR | stat.S_IXUSR)
+    queue.append((mi_dst, mi_real, True))
+    # Keep the BSD-2-Clause license next to the bundled MediaInfo CLI.
+    lic_candidates = [
+        os.path.normpath(os.path.join(os.path.dirname(mi_real), "..", "LICENSE")),
+        mediainfo_license,
+    ]
+    for lic in lic_candidates:
+        if lic and os.path.isfile(lic):
+            shutil.copy2(lic, os.path.join(mediainfo_dir, "LICENSE"))
+            break
+
 processed: list[tuple[str, bool]] = []
 idx = 0
 while idx < len(queue):
@@ -332,6 +352,7 @@ while idx < len(queue):
     deps = otool_deps(src_path)
     rpaths = otool_rpaths(src_path)
     rewrites = []
+    rel_fw = os.path.relpath(frameworks_dir, os.path.dirname(dst_path)) if is_exe else ""
     for dep in deps:
         if is_system(dep):
             continue
@@ -342,7 +363,7 @@ while idx < len(queue):
         dep_base = os.path.basename(dep)
         enqueue_dylib(dep_base, resolved)
         if is_exe:
-            new_ref = f"@executable_path/../Frameworks/{dep_base}"
+            new_ref = f"@executable_path/{rel_fw}/{dep_base}"
         else:
             new_ref = f"@loader_path/{dep_base}"
         if dep != new_ref:
@@ -388,6 +409,9 @@ for dylib in "$APP_OUT/Contents/Frameworks/"*.dylib; do
 done
 if [ -f "$APP_OUT/Contents/MacOS/mpv" ]; then
   codesign --force --sign - "$APP_OUT/Contents/MacOS/mpv" 2>/dev/null
+fi
+if [ -f "$APP_OUT/Contents/Resources/runtime/mediainfo/mediainfo" ]; then
+  codesign --force --sign - "$APP_OUT/Contents/Resources/runtime/mediainfo/mediainfo" 2>/dev/null
 fi
 codesign --force --sign - "$APP_OUT/Contents/MacOS/MyPlayerGO" 2>/dev/null
 codesign --force --sign - "$APP_OUT" 2>/dev/null
