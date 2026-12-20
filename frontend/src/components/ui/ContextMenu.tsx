@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../i18n';
+import { modKbd } from '../../lib/bridge';
 import { createPortal } from 'react-dom';
 import { Glyph, Icon, type IconName } from '../icons/Icon';
 import { GlidePill, useGlideHover } from './Glide';
@@ -293,19 +294,19 @@ export function textFieldMenu(el: HTMLInputElement | HTMLTextAreaElement): MenuE
     document.execCommand('insertText', false, text);
   };
   return [
-    { label: t('contextMenu.cut'), icon: 'copy', kbd: 'Ctrl X', disabled: !hasSel || !editable, onSelect: () => { el.focus(); document.execCommand('cut'); } },
-    { label: t('contextMenu.copy'), icon: 'copy-check', kbd: 'Ctrl C', disabled: !hasSel, onSelect: () => { el.focus(); document.execCommand('copy'); } },
+    { label: t('contextMenu.cut'), icon: 'copy', kbd: modKbd('X'), disabled: !hasSel || !editable, onSelect: () => { el.focus(); document.execCommand('cut'); } },
+    { label: t('contextMenu.copy'), icon: 'copy-check', kbd: modKbd('C'), disabled: !hasSel, onSelect: () => { el.focus(); document.execCommand('copy'); } },
     {
       label: t('contextMenu.paste'),
       icon: 'clipboard',
-      kbd: 'Ctrl V',
+      kbd: modKbd('V'),
       disabled: !editable,
       onSelect: () => {
         void navigator.clipboard?.readText().then(insert).catch(() => { el.focus(); document.execCommand('paste'); });
       },
     },
     { type: 'sep' },
-    { label: t('contextMenu.selectAll'), icon: 'text-cursor', kbd: 'Ctrl A', disabled: !el.value, onSelect: () => { el.focus(); el.select(); } },
+    { label: t('contextMenu.selectAll'), icon: 'text-cursor', kbd: modKbd('A'), disabled: !el.value, onSelect: () => { el.focus(); el.select(); } },
   ];
 }
 

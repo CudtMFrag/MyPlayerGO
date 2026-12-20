@@ -63,6 +63,7 @@ func main() {
 	}
 	mygo.App.SetName(appName)
 	mygo.App.SetVersion(buildinfo.Version)
+	installAppMenu()
 
 	// One MyPlayerGO at a time: a later launch hands its command line (a
 	// file opened from Explorer, or nothing) to the running one, which
@@ -212,7 +213,13 @@ func main() {
 	service.SetMainWindowFactory(api, openMainWindow)
 
 	mygo.Theme.OnUpdated(api.NotifyThemeUpdated)
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+	registerMacHooks(api, instanceMode)
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		if runtime.GOOS == "darwin" && mpvCtrl.IsRunning() {
+			e.PreventDefault()
+			stopAndQuit()
+			return
+		}
 		service.MarkQuitting()
 		service.AccountSyncOnQuit(api)
 	})

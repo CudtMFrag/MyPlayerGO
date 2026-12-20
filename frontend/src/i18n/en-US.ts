@@ -1678,7 +1678,7 @@ export const enUS = {
     screenshot: {
       groupTitle: 'Screenshots',
       showBtnLabel: 'Show Screenshot Button in Toolbar',
-      showBtnDesc: 'You can always press Ctrl+S even when hidden',
+      showBtnDesc: 'You can always press {key} even when hidden',
       modeLabel: 'Save Mode',
       modeClipboard: 'Copy to Clipboard',
       modeSaveAs: 'Save As',
@@ -1871,7 +1871,7 @@ export const enUS = {
         defaultMenuLabel: 'Open Blu-ray Discs in Menu Mode',
         defaultMenuDesc: 'When off, skips menus and plays the main feature directly; switch anytime from the menu or player',
         handoffLabel: 'Switch to Direct Playback After Selecting Feature',
-        handoffDesc: 'Menu mode lacks Dolby Vision EL and uses disc subtitles. When on, seamlessly switches to direct playback from the same timestamp (Ctrl+M returns to menu)',
+        handoffDesc: 'Menu mode lacks Dolby Vision EL and uses disc subtitles. When on, seamlessly switches to direct playback from the same timestamp ({key} returns to menu)',
         javaHomeLabel: 'Custom Java Path (JAVA_HOME)',
         javaHomeDesc: 'Leave empty to use the Java 17 included with Blu-ray Menu (discs on this PC and on SMB, WebDAV, NFS, SFTP and FTP)',
         javaHomePlaceholder: 'Auto (included Java 17)',

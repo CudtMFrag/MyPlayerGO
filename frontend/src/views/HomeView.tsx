@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppStore';
-import { desktopBridge } from '../lib/bridge';
+import { desktopBridge, modKbd } from '../lib/bridge';
 import { Glyph, Icon, type IconName } from '../components/icons/Icon';
 import { PosterCard, WideCard } from '../components/MediaCard';
 import { MediaDetail } from '../components/MediaDetail';
@@ -602,7 +602,7 @@ const WelcomeHome: React.FC<{ onOpenAddServer: () => void; empty?: boolean }> = 
       </div>
 
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-        <ActionCard index={1} icon="film" hue="#3b7bf6" title={tr('home.welcome.openLocalTitle')} text={tr('home.welcome.openLocalText')} kbd="Ctrl O" onClick={() => void openLocalFilePicker()} />
+        <ActionCard index={1} icon="film" hue="#3b7bf6" title={tr('home.welcome.openLocalTitle')} text={tr('home.welcome.openLocalText')} kbd={modKbd('O')} onClick={() => void openLocalFilePicker()} />
         <ActionCard index={2} icon="folder-plus" hue="#f2711c" title={tr('home.welcome.addFolderTitle')} text={tr('home.welcome.addFolderText')} onClick={() => (isDesktop ? void pickAndAddShortcut() : setNav('servers'))} />
         <ActionCard index={3} icon="server-rack" hue="#8b5cf6" title={tr('home.welcome.connectServerTitle')} text={tr('home.welcome.connectServerText')} onClick={onOpenAddServer} />
       </div>

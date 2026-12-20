@@ -1677,7 +1677,7 @@ export const zhCN = {
     screenshot: {
       groupTitle: '截图',
       showBtnLabel: '在工具栏显示截图按钮',
-      showBtnDesc: '不显示时也可以按 Ctrl+S 截图',
+      showBtnDesc: '不显示时也可以按 {key} 截图',
       modeLabel: '截图方式',
       modeClipboard: '复制到剪贴板',
       modeSaveAs: '另存为',
@@ -1870,7 +1870,7 @@ export const zhCN = {
         defaultMenuLabel: '打开蓝光原盘时默认进入菜单',
         defaultMenuDesc: '关闭时自动跳过菜单直接播放正片，随时可在右键菜单或播放器里切换',
         handoffLabel: '菜单选好正片后切到完整画质播放',
-        handoffDesc: '菜单模式下没有杜比视界增强层，字幕和时间轴也是光盘自己画的。打开后正片从同一位置改用直接播放，按 Ctrl M 回菜单',
+        handoffDesc: '菜单模式下没有杜比视界增强层，字幕和时间轴也是光盘自己画的。打开后正片从同一位置改用直接播放，按 {key} 回菜单',
         javaHomeLabel: '自定义 Java 路径 (JAVA_HOME)',
         javaHomeDesc: '留空时使用蓝光菜单自带的 Java 17，本地和 SMB、WebDAV、NFS、SFTP、FTP 上的蓝光原盘都能用',
         javaHomePlaceholder: '自动（自带 Java 17）',

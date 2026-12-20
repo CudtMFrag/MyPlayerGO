@@ -138,6 +138,22 @@ export function getDesktopPlatform(): 'windows' | 'darwin' | 'linux' | 'web' {
   return 'web';
 }
 
+export function isMacOS(): boolean {
+  const p = getDesktopPlatform();
+  if (p !== 'web') return p === 'darwin';
+  return typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
+}
+
+/** Formats a primary shortcut label ("⌘K" on macOS, "Ctrl K" elsewhere). */
+export function modKbd(key: string): string {
+  return isMacOS() ? `⌘${key}` : `Ctrl ${key}`;
+}
+
+/** True when the platform's primary shortcut modifier is held (Cmd on macOS, Ctrl elsewhere). */
+export function hasModKey(e: { ctrlKey: boolean; metaKey: boolean }): boolean {
+  return isMacOS() ? e.metaKey : e.ctrlKey;
+}
+
 async function rpc<T>(method: string, ...args: unknown[]): Promise<T> {
   if (!window.mygo?.call) {
     throw new Error(`Desktop bridge unavailable for ${method}`);

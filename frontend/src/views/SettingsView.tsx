@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppStore';
-import { desktopBridge, errorMessage, type MetaProvider, type SettingsResetScope } from '../lib/bridge';
+import { desktopBridge, errorMessage, isMacOS, modKbd, type MetaProvider, type SettingsResetScope } from '../lib/bridge';
 import { resetMetaMisses, useScrapeStatus } from '../lib/meta';
 import { formatBytes } from '../lib/servers';
 import { Badge, Button, IconButton, Segmented, SettingGroup, SettingRow, Slider, Switch, TextField } from '../components/ui/Primitives';
@@ -180,8 +180,8 @@ function buildShortcuts(tr: ReturnType<typeof useT>): { group: string; rows: [st
         [[tr('settings.shortcuts.keyRightClick')], tr('settings.shortcuts.playPause')],
         [[tr('settings.shortcuts.keyScroll')], tr('settings.shortcuts.volume')],
         [['Esc'], tr('settings.shortcuts.escClose')],
-        [['Ctrl S', 'PrtSc'], tr('settings.shortcuts.screenshot')],
-        [['Ctrl W'], tr('settings.shortcuts.closePlayer')],
+        [[modKbd('S'), ...(isMacOS() ? [] : ['PrtSc'])], tr('settings.shortcuts.screenshot')],
+        [[modKbd('W')], tr('settings.shortcuts.closePlayer')],
         [['S'], tr('skip.shortcut')],
       ],
     },
@@ -201,8 +201,8 @@ function buildShortcuts(tr: ReturnType<typeof useT>): { group: string; rows: [st
     {
       group: tr('settings.shortcuts.groupLibrary'),
       rows: [
-        [['Ctrl K', 'Ctrl F'], tr('settings.shortcuts.search')],
-        [['Ctrl O'], tr('settings.shortcuts.openLocal')],
+        [[modKbd('K'), modKbd('F')], tr('settings.shortcuts.search')],
+        [[modKbd('O')], tr('settings.shortcuts.openLocal')],
         [['Backspace', 'Alt ←'], tr('settings.shortcuts.goBack')],
         [[tr('settings.shortcuts.keyMouseBack')], tr('settings.shortcuts.goBack')],
       ],
@@ -697,7 +697,7 @@ const ScreenshotSettings: React.FC = () => {
       <SettingRow
         icon="camera"
         label={tr('settings.screenshot.showBtnLabel')}
-        description={tr('settings.screenshot.showBtnDesc')}
+        description={tr('settings.screenshot.showBtnDesc', { key: isMacOS() ? '⌘S' : 'Ctrl+S' })}
         control={<Switch checked={settings.screenshotButton} onChange={(screenshotButton) => updateSettings({ screenshotButton })} ariaLabel={tr('settings.screenshot.showBtnLabel')} />}
       />
       <SettingRow
@@ -1023,7 +1023,7 @@ const BdjSheet: React.FC<{ open: boolean; onClose: () => void; ext?: ExtensionIt
       <SettingRow
         icon="sparkles"
         label={tr('settings.lab.bdj.handoffLabel')}
-        description={tr('settings.lab.bdj.handoffDesc')}
+        description={tr('settings.lab.bdj.handoffDesc', { key: isMacOS() ? '⌘M' : 'Ctrl M' })}
         control={<Switch checked={!settings.discMenuKeep} onChange={(on) => updateSettings({ discMenuKeep: !on })} ariaLabel={tr('settings.lab.bdj.handoffLabel')} />}
       />
       <SettingRow
@@ -1968,7 +1968,7 @@ export const SettingsView: React.FC = () => {
                   <Glyph name="x" size={11} strokeWidth={2} />
                 </button>
               ) : (
-                !findFocus && <span className="sb-kbd t-mono shrink-0">Ctrl F</span>
+                !findFocus && <span className="sb-kbd t-mono shrink-0">{modKbd('F')}</span>
               )
             }
           />

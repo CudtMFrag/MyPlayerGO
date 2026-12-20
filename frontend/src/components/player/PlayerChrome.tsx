@@ -7,7 +7,7 @@ import { PlayerCard, fmtSpeed } from './PlayerCards';
 import { BusySpinner, ScrubBubble } from './PopupLayerView';
 import { setStatsOpen, splashFormat, statsOpen, usePopupSender, useStatsOpen, type BusyState, type CardKind, type PopupMessage, type ScrubPreview } from './popupLayer';
 import { currentTime, useTicker, type PlayerController } from './usePlayer';
-import { desktopBridge } from '../../lib/bridge';
+import { desktopBridge, hasModKey, isMacOS, modKbd } from '../../lib/bridge';
 import { featuresFromSnapshot } from '../../lib/features';
 import { FeatureBadges } from '../FeatureBadges';
 import { StatsOverlay } from './StatsOverlay';
@@ -600,6 +600,8 @@ export const PlayerChrome: React.FC<{
       if (el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') return;
       const c = ctlRef.current;
       const k = e.key;
+      const mod = hasModKey(e);
+      if (isMacOS() && e.metaKey && !['m', 'M', 'p', 'P', 's', 'S', 'w', 'W'].includes(k)) return;
       let handled = true;
       if (c.snap.discMenuActive && !card) {
         if (k === 'ArrowUp') c.discNav('up');
@@ -612,11 +614,11 @@ export const PlayerChrome: React.FC<{
           if (c.win.fullscreen) c.windowAction('exit-fullscreen');
           else c.discNav('prev');
         } else if (k === 'f' || k === 'F') actions.fullscreen();
-        else if ((k === 'm' || k === 'M') && e.ctrlKey) {
+        else if ((k === 'm' || k === 'M') && mod) {
           c.discNav('menu');
           flash(t('player.blurayMainMenu'), 'disc');
-        } else if ((k === 'p' || k === 'P') && e.ctrlKey) c.discNav('popup');
-        else if ((k === 'w' || k === 'W') && e.ctrlKey) c.windowAction('close');
+        } else if ((k === 'p' || k === 'P') && mod) c.discNav('popup');
+        else if ((k === 'w' || k === 'W') && mod) c.windowAction('close');
         else handled = false;
         // The keys drive the disc's menu: the player's bars stay hidden.
         if (handled) e.preventDefault();
@@ -641,7 +643,7 @@ export const PlayerChrome: React.FC<{
       else if (k === 'j' || k === 'J') actions.step(-1);
       else if (k === 'ArrowUp') actions.volumeBy(5);
       else if (k === 'ArrowDown') actions.volumeBy(-5);
-      else if ((k === 'm' || k === 'M') && e.ctrlKey && (c.snap.discMenuMode || c.snap.hasBlurayMenu)) {
+      else if ((k === 'm' || k === 'M') && mod && (c.snap.discMenuMode || c.snap.hasBlurayMenu)) {
         if (c.snap.discMenuMode) {
           c.discNav('menu');
           flash(t('player.blurayMainMenu'), 'disc');
@@ -649,7 +651,7 @@ export const PlayerChrome: React.FC<{
           c.openBlurayMenu();
           flash(t('player.backToDiscMenu'), 'disc');
         }
-      } else if ((k === 'p' || k === 'P') && e.ctrlKey && c.snap.discMenuMode) {
+      } else if ((k === 'p' || k === 'P') && mod && c.snap.discMenuMode) {
         c.discNav('popup');
         flash(t('player.popupMenu'), 'list');
       } else if (k === 'm' || k === 'M') actions.toggleMute();
@@ -665,7 +667,7 @@ export const PlayerChrome: React.FC<{
       else if (k === 'PageDown' || k === 'n' || k === 'N') actions.chapter(1);
       else if (k === 'PageUp' || k === 'p' || k === 'P') actions.chapter(-1);
       else if (k === 's' || k === 'S') {
-        if (e.ctrlKey) void actions.screenshot();
+        if (mod) void actions.screenshot();
         else toggleCardByKey('subtitle');
       } else if (k === 'a' || k === 'A') toggleCardByKey('audio');
       else if ((k === 'i' || k === 'I') && e.shiftKey) setStatsOpen(!statsOpen());
@@ -682,13 +684,13 @@ export const PlayerChrome: React.FC<{
         }
       } else if (k === 'h' || k === 'H') toggleCardByKey('picture');
       else if (k === 'r' || k === 'R') toggleCardByKey('aspect');
-      else if ((k === 'w' || k === 'W') && e.ctrlKey) c.windowAction('close');
+      else if ((k === 'w' || k === 'W') && mod) c.windowAction('close');
       else if (k === 'PrintScreen') void actions.screenshot();
       else if (k === 'Home') {
         c.seek(0);
         flash(t('detail.fromStart'), 'rewind');
       } else if (k === 'End' && c.snap.duration > 0) c.seek(c.snap.duration - 3);
-      else if (/^[0-9]$/.test(k) && !e.ctrlKey && c.snap.duration > 0) {
+      else if (/^[0-9]$/.test(k) && !e.ctrlKey && !e.metaKey && c.snap.duration > 0) {
         c.seek((Number(k) / 10) * c.snap.duration);
         flash(t('player.jumpPct', { pct: `${k}0` }), 'fast-forward');
       } else handled = false;
@@ -906,7 +908,7 @@ export const PlayerChrome: React.FC<{
               <Glyph name="arrow-left" size={13} strokeWidth={2} />
               {tr('common.back')}
             </button>
-            <button type="button" onClick={() => ctl.discNav('menu')} data-tip={tr('player.backToDiscMenu')} data-tip-kbd="Ctrl M" className="btn pod-btn app-no-drag h-[28px] gap-1.5 px-3 text-[12px] font-medium text-white/85">
+            <button type="button" onClick={() => ctl.discNav('menu')} data-tip={tr('player.backToDiscMenu')} data-tip-kbd={modKbd('M')} className="btn pod-btn app-no-drag h-[28px] gap-1.5 px-3 text-[12px] font-medium text-white/85">
               <Icon name="home" size={13} still />
               {tr('player.discMainMenu')}
             </button>
@@ -967,14 +969,14 @@ export const PlayerChrome: React.FC<{
           <div className={`pod ${overlayLayout ? 'glass' : ''}`}>
             {s.discMenuMode && !s.discMenuActive && (
               <>
-                <IconButton icon="home" label={tr('player.discMainMenuTip')} kbd="Ctrl M" onClick={() => ctl.discNav('menu')} />
-                <IconButton icon="list" label={tr('player.discPopupMenuTip')} kbd="Ctrl P" onClick={() => ctl.discNav('popup')} />
+                <IconButton icon="home" label={tr('player.discMainMenuTip')} kbd={modKbd('M')} onClick={() => ctl.discNav('menu')} />
+                <IconButton icon="list" label={tr('player.discPopupMenuTip')} kbd={modKbd('P')} onClick={() => ctl.discNav('popup')} />
               </>
             )}
             {/* Direct playback of a disc (handed over from its menu, or
                 opened so): the menu is reopened, straight at its top menu. */}
             {!s.discMenuMode && s.hasBlurayMenu && (
-              <IconButton icon="home" label={tr('player.backToDiscMenu')} kbd="Ctrl M" onClick={() => ctl.openBlurayMenu()} />
+              <IconButton icon="home" label={tr('player.backToDiscMenu')} kbd={modKbd('M')} onClick={() => ctl.openBlurayMenu()} />
             )}
             <MenuButton kind="enhance" icon="sparkles" label={tr('player.cards.enhance')} open={card?.kind === 'enhance'} onToggle={toggleCard} lit={enhanceLit} />
           </div>
@@ -1020,7 +1022,7 @@ export const PlayerChrome: React.FC<{
             <MenuButton kind="info" icon="info" label={tr('player.cards.info')} kbd="I" open={card?.kind === 'info'} onToggle={toggleCard} />
           </div>
           <div className={`pod ${overlayLayout ? 'glass' : ''}`}>
-            {ctl.prefs.screenshotButton && <IconButton icon="camera" label={tr('player.screenshot')} kbd="Ctrl S" onClick={() => void actions.screenshot()} />}
+            {ctl.prefs.screenshotButton && <IconButton icon="camera" label={tr('player.screenshot')} kbd={modKbd('S')} onClick={() => void actions.screenshot()} />}
             <IconButton icon={fullscreen ? 'minimize' : 'maximize'} label={fullscreen ? tr('player.exitFullscreen') : tr('player.fullscreen')} kbd="F" onClick={actions.fullscreen} />
           </div>
         </div>
