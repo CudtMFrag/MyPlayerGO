@@ -617,7 +617,10 @@ input::-ms-clear { display: none; }
   box-shadow: 0 0 0 0.5px var(--line), 0 18px 34px -18px rgba(0, 0, 0, 0.45);
 }
 .media-card:active .media-frame { transform: translateY(-1px) scale(0.985); transition-duration: 90ms; }
-.media-art { transition: transform 700ms var(--ease-out), filter var(--dur-3) var(--ease-out); }
+/* The picture is its own layer from the start: promoted only when hovered,
+   WebKit drew the progress bar and time over it a frame late (they blinked
+   out and back in as the hover zoom began and ended). */
+.media-art { transition: transform 700ms var(--ease-out), filter var(--dur-3) var(--ease-out); will-change: transform; }
 .media-card:hover .media-art { transform: scale(1.045); }
 .media-scrim {
   background: linear-gradient(to top, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0) 45%), linear-gradient(to bottom, rgba(0, 0, 0, 0.28) 0%, rgba(0, 0, 0, 0) 30%);
@@ -1669,6 +1672,38 @@ h1 .copy-name-btn { width: 32px; height: 32px; }
 [data-blur="off"] .hero-libs { background: rgba(12, 13, 16, 0.84); }
 [data-blur="off"] .btn-round.detail-glass { background: rgba(28, 29, 33, 0.86); }
 
-/* A row of the sync folder picker: lights up under the pointer. */
-.picker-row { transition: background-color var(--dur-1) var(--ease-out); }
-.picker-row:hover { background: var(--ctl-base); }
+/* ---------- Sync folder picker (存到哪里) ---------- */
+/* Servers: cards that lift under the pointer, like 添加服务器's kinds. */
+.pick-card {
+  background: var(--bg-canvas);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  transition: transform var(--dur-2) var(--ease-spring), box-shadow var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out);
+}
+.pick-card:hover { transform: translateY(-2px); background: var(--bg-raised); box-shadow: inset 0 0 0 0.5px var(--line), 0 10px 24px -16px rgba(0, 0, 0, 0.45); }
+.pick-card:active { transform: translateY(0) scale(0.985); transition-duration: 90ms; }
+.pick-add { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.pick-add:hover { box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+/* Folders: one box with its header, the list and a footer. */
+.pick-box { background: var(--bg-canvas); box-shadow: inset 0 0 0 0.5px var(--line); }
+.pick-crumb { color: var(--ink-3); transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
+.pick-crumb:hover:not([data-last]) { background: var(--ctl-base); color: var(--ink-1); }
+.pick-crumb[data-last] { color: var(--ink-1); font-weight: 600; cursor: default; }
+.pick-hover { border-radius: 10px; background: var(--ctl-base); }
+.pick-row { position: relative; }
+.pick-row .pick-chev { opacity: 0; transform: translateX(-3px); transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); }
+.pick-row:hover .pick-chev { opacity: 1; transform: none; }
+.pick-icon {
+  display: flex;
+  height: 28px;
+  width: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--ctl-base);
+  color: var(--ink-2);
+}
+.pick-icon-accent { background: var(--accent-soft); color: var(--accent-ink); }
+.pick-badge { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 9999px; background: var(--accent-soft); color: var(--accent-ink); }
+.pick-foot { box-shadow: inset 0 0.5px 0 var(--line); }
+.pick-chosen { background: var(--bg-canvas); box-shadow: inset 0 0 0 0.5px var(--line); }

@@ -241,9 +241,9 @@ export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; on
                     </div>
                   ) : (
                     <div className="space-y-1.5">
-                      {finder.remote.map((r) => {
+                      {finder.remote.map((r, i) => {
                         const here = hereAlready(r.id);
-                        return <RemoteAccountRow key={r.id} r={r} selected={picked === r.id} disabledNote={here ? t('account.alreadyHere') : undefined} onClick={() => setPicked(r.id)} />;
+                        return <RemoteAccountRow key={r.id} r={r} index={i} selected={picked === r.id} disabledNote={here ? t('account.alreadyHere') : undefined} onClick={() => setPicked(r.id)} />;
                       })}
                     </div>
                   )}

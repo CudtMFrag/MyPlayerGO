@@ -122,13 +122,13 @@ export const SyncLocationFields: React.FC<{ finder: CloudFinder; open: boolean; 
 };
 
 /** An account of the folder as a row (avatar, display name, username). */
-export const RemoteAccountRow: React.FC<{ r: RemoteAccount; selected?: boolean; disabledNote?: string; onClick?: () => void }> = ({ r, selected, disabledNote, onClick }) => (
+export const RemoteAccountRow: React.FC<{ r: RemoteAccount; selected?: boolean; disabledNote?: string; onClick?: () => void; index?: number }> = ({ r, selected, disabledNote, onClick, index = 0 }) => (
   <button
     type="button"
     disabled={Boolean(disabledNote)}
     onClick={onClick}
-    className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left"
-    style={{ background: selected ? 'var(--accent-soft)' : 'var(--ctl-base)', boxShadow: selected ? 'inset 0 0 0 1px var(--accent)' : undefined, opacity: disabledNote ? 0.55 : 1 }}
+    className="pick-card anim-item flex w-full items-center gap-3 rounded-[14px] px-3 py-2.5 text-left"
+    style={{ '--i': index, background: selected ? 'var(--accent-soft)' : undefined, boxShadow: selected ? 'inset 0 0 0 1.5px var(--accent)' : undefined, opacity: disabledNote ? 0.55 : 1 } as React.CSSProperties}
   >
     <AccountAvatar profile={{ name: r.name, emoji: r.emoji, avatar: r.avatar, initials: r.name.slice(0, 1) }} size={32} />
     <span className="min-w-0 flex-1">
@@ -224,12 +224,13 @@ export const SignInSheet: React.FC<{ open: boolean; onClose: () => void; onDone?
               </div>
             ) : (
               <div className="space-y-1.5">
-                {finder.remote.map((r) => {
+                {finder.remote.map((r, i) => {
                   const here = profiles.some((p) => p.syncEnabled && p.syncId === r.id);
                   return (
                     <RemoteAccountRow
                       key={r.id}
                       r={r}
+                      index={i}
                       selected={picked === r.id}
                       disabledNote={here ? t('account.alreadyHere') : undefined}
                       onClick={() => {
