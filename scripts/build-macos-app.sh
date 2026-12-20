@@ -72,16 +72,98 @@ echo "==> Building Go binary (darwin/arm64, CGO_ENABLED=0)..."
 )
 
 echo "==> Generating MyPlayerGO.icns..."
-ICON_SRC="$REPO_ROOT/assets/brand/logo-dark.png"
-if [ -f "$ICON_SRC" ] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+ICON_SRC="$REPO_ROOT/assets/brand/logo-light.png"
+if [ -f "$ICON_SRC" ] && command -v iconutil >/dev/null 2>&1; then
   ICON_TMP="$(mktemp -d)"
   ICONSET="$ICON_TMP/MyPlayerGO.iconset"
   mkdir -p "$ICONSET"
-  for sz in 16 32 128 256 512; do
-    sips -z "$sz" "$sz" "$ICON_SRC" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
-    sz2=$((sz * 2))
-    sips -z "$sz2" "$sz2" "$ICON_SRC" --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
-  done
+  if command -v swift >/dev/null 2>&1; then
+    swift - "$ICON_SRC" "$ICONSET" <<'SWIFT'
+import CoreGraphics
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+let srcPath = CommandLine.arguments[1]
+let iconsetDir = CommandLine.arguments[2]
+
+guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: srcPath) as CFURL, nil),
+      let srcImg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+    fputs("error: failed to load \(srcPath)\n", stderr)
+    exit(1)
+}
+
+let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+let masterSize = 1024
+// macOS app icon HIG: 824x824 rounded-square body centered on a 1024x1024 canvas
+// (100px margin on each side) with a subtle downward drop shadow.
+let inset = 100.0
+let body = Double(masterSize) - inset * 2.0
+
+guard let masterCtx = CGContext(
+    data: nil,
+    width: masterSize,
+    height: masterSize,
+    bitsPerComponent: 8,
+    bytesPerRow: 0,
+    space: cs,
+    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+) else {
+    fputs("error: failed to create master CGContext\n", stderr)
+    exit(1)
+}
+
+masterCtx.interpolationQuality = .high
+masterCtx.setShouldAntialias(true)
+masterCtx.setAllowsAntialiasing(true)
+let shadowColor = CGColor(colorSpace: cs, components: [0, 0, 0, 0.25])!
+masterCtx.setShadow(offset: CGSize(width: 0, height: -12), blur: 24, color: shadowColor)
+masterCtx.draw(srcImg, in: CGRect(x: inset, y: inset, width: body, height: body))
+
+guard let masterImg = masterCtx.makeImage() else {
+    fputs("error: failed to render master icon\n", stderr)
+    exit(1)
+}
+
+func writePNG(_ img: CGImage, size: Int, path: String) {
+    guard let ctx = CGContext(
+        data: nil,
+        width: size,
+        height: size,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: cs,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else {
+        fputs("error: failed to create CGContext for size \(size)\n", stderr)
+        exit(1)
+    }
+    ctx.interpolationQuality = .high
+    ctx.draw(img, in: CGRect(x: 0, y: 0, width: size, height: size))
+    guard let outImg = ctx.makeImage(),
+          let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+        fputs("error: failed to write \(path)\n", stderr)
+        exit(1)
+    }
+    CGImageDestinationAddImage(dest, outImg, nil)
+    if !CGImageDestinationFinalize(dest) {
+        fputs("error: failed to finalize \(path)\n", stderr)
+        exit(1)
+    }
+}
+
+for sz in [16, 32, 128, 256, 512] {
+    writePNG(masterImg, size: sz, path: "\(iconsetDir)/icon_\(sz)x\(sz).png")
+    writePNG(masterImg, size: sz * 2, path: "\(iconsetDir)/icon_\(sz)x\(sz)@2x.png")
+}
+SWIFT
+  elif command -v sips >/dev/null 2>&1; then
+    for sz in 16 32 128 256 512; do
+      sips -z "$sz" "$sz" "$ICON_SRC" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+      sz2=$((sz * 2))
+      sips -z "$sz2" "$sz2" "$ICON_SRC" --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
+    done
+  fi
   iconutil -c icns "$ICONSET" -o "$APP_OUT/Contents/Resources/MyPlayerGO.icns"
   rm -rf "$ICON_TMP"
 fi
