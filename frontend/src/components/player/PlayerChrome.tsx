@@ -370,6 +370,16 @@ export const PlayerChrome: React.FC<{
   // them after EDGE_GRACE), not a key or entering full screen (a flash).
   const edgeShown = useRef(false);
   const edgeLeaving = useRef(false);
+  // 仅在边缘显示 keeps the bars away from the middle, not the pointer: it
+  // shows while it moves there and hides 2 s after it stops.
+  const [cursorAwake, setCursorAwake] = useState(false);
+  const cursorTimer = useRef(0);
+  const wakeCursor = () => {
+    setCursorAwake(true);
+    window.clearTimeout(cursorTimer.current);
+    cursorTimer.current = window.setTimeout(() => setCursorAwake(false), 2000);
+  };
+  useEffect(() => () => window.clearTimeout(cursorTimer.current), []);
   const poke = useCallback(() => {
     edgeShown.current = false;
     edgeLeaving.current = false;
@@ -416,6 +426,7 @@ export const PlayerChrome: React.FC<{
   // top or bottom edge does it bring the bars up.
   const pokeFromPointer = (e: React.PointerEvent) => {
     if (ctlRef.current.prefs.hideChrome === 'edge') {
+      wakeCursor();
       if (!inEdge(e.clientY)) return leaveEdge();
       edgeShown.current = true;
       edgeLeaving.current = false;
@@ -1186,7 +1197,7 @@ export const PlayerChrome: React.FC<{
           ref={rootRef}
           className="player-root relative flex h-full w-full flex-col justify-between overflow-hidden"
           data-theme="dark"
-          style={{ cursor: chromeShown || s.discMenuActive ? 'default' : 'none', background: surface === 'sim' ? '#000' : 'transparent' }}
+          style={{ cursor: chromeShown || s.discMenuActive || (cursorAwake && ctl.prefs.hideChrome === 'edge') ? 'default' : 'none', background: surface === 'sim' ? '#000' : 'transparent' }}
           onPointerMove={pokeFromPointer}
           onPointerDown={pokeFromPointer}
           onPointerLeave={onRootPointerLeave}
