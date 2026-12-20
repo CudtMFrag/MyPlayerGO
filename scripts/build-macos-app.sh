@@ -212,9 +212,207 @@ cat > "$APP_OUT/Contents/Info.plist" <<EOF
     <key>NSAllowsArbitraryLoads</key>
     <true/>
   </dict>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Video</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>mkv</string>
+        <string>mp4</string>
+        <string>m4v</string>
+        <string>mov</string>
+        <string>avi</string>
+        <string>ts</string>
+        <string>m2ts</string>
+        <string>mts</string>
+        <string>webm</string>
+        <string>wmv</string>
+        <string>flv</string>
+        <string>iso</string>
+      </array>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.movie</string>
+        <string>public.mpeg-4</string>
+        <string>com.apple.quicktime-movie</string>
+        <string>public.avi</string>
+        <string>public.mpeg-2-transport-stream</string>
+        <string>org.matroska.mkv</string>
+        <string>org.webmproject.webm</string>
+        <string>com.microsoft.windows-media-wmv</string>
+        <string>com.adobe.flash-video</string>
+        <string>public.iso-image</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Audio</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>mp3</string>
+        <string>flac</string>
+        <string>m4a</string>
+        <string>aac</string>
+        <string>alac</string>
+        <string>wav</string>
+        <string>aif</string>
+        <string>aiff</string>
+        <string>ape</string>
+        <string>ogg</string>
+        <string>oga</string>
+        <string>opus</string>
+        <string>wma</string>
+        <string>dsf</string>
+        <string>dff</string>
+        <string>wv</string>
+      </array>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.audio</string>
+        <string>public.mp3</string>
+        <string>org.xiph.flac</string>
+        <string>public.mpeg-4-audio</string>
+        <string>public.aac-audio</string>
+        <string>com.microsoft.waveform-audio</string>
+        <string>public.aiff-audio</string>
+        <string>public.aifc-audio</string>
+        <string>org.xiph.ogg-audio</string>
+        <string>org.xiph.opus</string>
+        <string>com.microsoft.windows-media-wma</string>
+        <string>com.monkeysaudio.ape</string>
+        <string>com.sony.dsf</string>
+        <string>com.philips.dff</string>
+        <string>com.wavpack.wv</string>
+      </array>
+    </dict>
+  </array>
+  <key>UTImportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>org.matroska.mkv</string>
+      <key>UTTypeDescription</key>
+      <string>Matroska Video</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.movie</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>mkv</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>org.webmproject.webm</string>
+      <key>UTTypeDescription</key>
+      <string>WebM Video</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.movie</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>webm</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.microsoft.windows-media-wmv</string>
+      <key>UTTypeDescription</key>
+      <string>Windows Media Video</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.movie</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>wmv</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.adobe.flash-video</string>
+      <key>UTTypeDescription</key>
+      <string>Flash Video</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.movie</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>flv</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>org.xiph.ogg-audio</string>
+      <key>UTTypeDescription</key>
+      <string>Ogg Audio</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.audio</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>ogg</string><string>oga</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>org.xiph.opus</string>
+      <key>UTTypeDescription</key>
+      <string>Opus Audio</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.audio</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>opus</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.microsoft.windows-media-wma</string>
+      <key>UTTypeDescription</key>
+      <string>Windows Media Audio</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.audio</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>wma</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.monkeysaudio.ape</string>
+      <key>UTTypeDescription</key>
+      <string>Monkey's Audio</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.audio</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>ape</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.sony.dsf</string>
+      <key>UTTypeDescription</key>
+      <string>DSD Stream File</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.audio</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>dsf</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.philips.dff</string>
+      <key>UTTypeDescription</key>
+      <string>DSDIFF Audio</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.audio</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>dff</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.wavpack.wv</string>
+      <key>UTTypeDescription</key>
+      <string>WavPack Audio</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.audio</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>wv</string></array></dict>
+    </dict>
+  </array>
 </dict>
 </plist>
 EOF
+plutil -lint "$APP_OUT/Contents/Info.plist" >/dev/null
 
 echo "==> Bundling and relocating libmpv, MoltenVK, and non-system dylibs..."
 cat > "$APP_OUT/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json" <<'EOF'
@@ -418,6 +616,7 @@ if [ -f "$APP_OUT/Contents/Resources/runtime/mediainfo/mediainfo" ]; then
 fi
 codesign --force --sign - "$APP_OUT/Contents/MacOS/MyPlayerGO" 2>/dev/null
 codesign --force --sign - "$APP_OUT" 2>/dev/null
+codesign --verify --deep --strict "$APP_OUT"
 
 echo "==> Verifying HTTP Blu-ray marker in bundled libmpv..."
 LC_ALL=C grep -aFq "Opening Blu-ray folder over HTTP." "$APP_OUT/Contents/Frameworks/libmpv.2.dylib"

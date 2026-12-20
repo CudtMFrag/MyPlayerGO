@@ -17,6 +17,19 @@ func TestDarwinPlatformHelpers(t *testing.T) {
 		t.Fatalf("defaultDownloadDir = %q, want .../Movies/MyPlayerGO", dl)
 	}
 
+	// Default screenshot and picture directories use ~/Pictures/MyPlayerGO and ~/Pictures.
+	shot := defaultShotDir()
+	if !filepath.IsAbs(shot) || !strings.HasSuffix(shot, filepath.Join("Pictures", "MyPlayerGO")) {
+		t.Fatalf("defaultShotDir = %q, want absolute .../Pictures/MyPlayerGO", shot)
+	}
+	pics := userPicturesDir()
+	if !filepath.IsAbs(pics) || !strings.HasSuffix(pics, "Pictures") {
+		t.Fatalf("userPicturesDir = %q, want absolute .../Pictures", pics)
+	}
+	if got := expandUserPath("~/Library/Fonts/ASS"); !filepath.IsAbs(got) || !strings.HasSuffix(got, filepath.Join("Library", "Fonts", "ASS")) {
+		t.Fatalf("expandUserPath = %q, want absolute ~/Library/Fonts/ASS", got)
+	}
+
 	// Disk free space reports positive bytes on a real directory.
 	free, ok := freeBytes(t.TempDir())
 	if !ok || free <= 0 {

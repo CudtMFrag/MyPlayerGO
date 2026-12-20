@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -1115,9 +1116,20 @@ type ScreenshotResult struct {
 	Cancelled bool   `json:"cancelled,omitempty"`
 }
 
-// defaultShotDir is Pictures\MyPlayerGO.
+// userPicturesDir is the user's Pictures folder.
+func userPicturesDir() string {
+	if runtime.GOOS != "windows" {
+		if h, err := os.UserHomeDir(); err == nil && h != "" {
+			return filepath.Join(h, "Pictures")
+		}
+		return os.TempDir()
+	}
+	return filepath.Join(os.Getenv("USERPROFILE"), "Pictures")
+}
+
+// defaultShotDir is Pictures\MyPlayerGO (~/Pictures/MyPlayerGO on macOS).
 func defaultShotDir() string {
-	return filepath.Join(os.Getenv("USERPROFILE"), "Pictures", "MyPlayerGO")
+	return filepath.Join(userPicturesDir(), "MyPlayerGO")
 }
 
 // PlayerScreenshot takes the current frame (with subtitles) the way the
@@ -1148,7 +1160,7 @@ func (a *AppAPI) PlayerScreenshot() (ScreenshotResult, error) {
 		ps.mu.Lock()
 		w := ps.win
 		ps.mu.Unlock()
-		dir := s.ScreenshotFolder
+		dir := expandUserPath(s.ScreenshotFolder)
 		if dir == "" {
 			dir = defaultShotDir()
 		}
@@ -1171,7 +1183,7 @@ func (a *AppAPI) PlayerScreenshot() (ScreenshotResult, error) {
 		}
 		res.Path = out
 	case "folder":
-		dir := s.ScreenshotFolder
+		dir := expandUserPath(s.ScreenshotFolder)
 		if dir == "" {
 			dir = defaultShotDir()
 		}

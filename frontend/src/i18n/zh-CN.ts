@@ -1639,7 +1639,7 @@ export const zhCN = {
       closeToTrayLabel: '关闭窗口时最小化到托盘',
       closeToTrayDesc: '在通知区域的图标上右键可退出',
       closeToTrayLabelMac: '关闭窗口时保留在菜单栏',
-      closeToTrayDescMac: '点菜单栏或程序坞图标可重新打开，右键菜单可退出',
+      closeToTrayDescMac: '点程序坞图标可重新打开，点菜单栏图标打开菜单',
       fileAssocLabel: '关联视频和音频文件',
       fileAssocDesc: '双击视频或音频文件时用 MyPlayerGO 打开',
       standaloneLabel: '从文件打开时只启动播放器',

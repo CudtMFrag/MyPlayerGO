@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -268,7 +269,7 @@ func (t *thumbnailer) ensureLocked() error {
 		"--no-config", "--idle=no", "--pause", "--keep-open=always",
 		"--ao=null", "--aid=no", "--sid=no",
 		"--vo=image", "--vo-image-format=jpg", "--vo-image-jpeg-quality=76", "--vo-image-outdir=" + dir,
-		thumbFilter(t.ipt),
+		thumbFilter(t.exe, t.ipt),
 		// Decoding a 4K HEVC keyframe on the GPU is several times faster
 		// than in software; mpv falls back by itself when it can't.
 		"--hwdec=auto-copy", "--hr-seek=no", "--vd-lavc-skiploopfilter=all", "--vd-lavc-fast",
@@ -298,10 +299,28 @@ func (t *thumbnailer) ensureLocked() error {
 	return nil
 }
 
+var libplaceboFilterCache sync.Map // exe path -> bool
+
+func hasLibplaceboFilter(exe string) bool {
+	if exe == "" {
+		return false
+	}
+	if v, ok := libplaceboFilterCache.Load(exe); ok {
+		return v.(bool)
+	}
+	cmd := exec.Command(exe, "--no-config", "--vf=help")
+	sysproc.Background(cmd, true, 0)
+	out, err := cmd.Output()
+	ok := err == nil && strings.Contains(string(out), "\n  libplacebo ")
+	libplaceboFilterCache.Store(exe, ok)
+	return ok
+}
+
 // thumbFilter scales the frame down; for Dolby Vision profile 5 through
-// libplacebo (reshaping + tone mapping to BT.709 SDR).
-func thumbFilter(ipt bool) string {
-	if ipt {
+// libplacebo (reshaping + tone mapping to BT.709 SDR) when the bundled
+// FFmpeg includes the libplacebo avfilter.
+func thumbFilter(exe string, ipt bool) string {
+	if ipt && hasLibplaceboFilter(exe) {
 		return fmt.Sprintf("--vf=lavfi=[libplacebo=w=%d:h=-2:apply_dolbyvision=1:tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=yuv420p]", thumbWidth)
 	}
 	return fmt.Sprintf("--vf=scale=w=%d:h=-2:flags=fast_bilinear", thumbWidth)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -147,7 +148,9 @@ func (a *AppAPI) GetState() BackendStatePayload {
 
 func (a *AppAPI) SaveSettings(s store.SoftwareSettings) error {
 	prev := a.store.Snapshot().Settings
-	if s.FileAssociation != prev.FileAssociation {
+	s.ScreenshotFolder = expandUserPath(s.ScreenshotFolder)
+	s.DownloadDir = expandUserPath(s.DownloadDir)
+	if runtime.GOOS == "windows" && s.FileAssociation != prev.FileAssociation {
 		if exe, err := os.Executable(); err == nil {
 			if err := winx.SetFileAssociation(s.FileAssociation, exe); err != nil {
 				return err
@@ -440,7 +443,7 @@ func (a *AppAPI) SaveShortcuts(shortcuts []store.FolderShortcut) error {
 }
 
 func (a *AppAPI) ScanFolder(folderPath, shortcutID string) ([]vfs.MediaItem, error) {
-	items, err := vfs.ScanLocalDir(folderPath, shortcutID)
+	items, err := vfs.ScanLocalDir(expandUserPath(folderPath), shortcutID)
 	if err != nil {
 		return []vfs.MediaItem{}, err
 	}
@@ -584,6 +587,9 @@ func (a *AppAPI) RescanFontFolder(folderID string) (store.FontFolder, error) {
 }
 
 func (a *AppAPI) SaveFontFolders(folders []store.FontFolder) error {
+	for i := range folders {
+		folders[i].Path = expandUserPath(folders[i].Path)
+	}
 	err := a.store.Update(func(st *store.State) { st.FontFolders = folders })
 	go a.fonts.RebuildAll(folders)
 	return err
@@ -642,9 +648,19 @@ func (a *AppAPI) SaveExtensions(exts []store.ExtensionItem) error {
 }
 
 func (a *AppAPI) ExportConfig() (string, error) {
+	a.mu.Lock()
+	mw := a.mainWin
+	a.mu.Unlock()
+	dir := a.store.PortableRoot
+	if runtime.GOOS == "darwin" {
+		if h, err := os.UserHomeDir(); err == nil && h != "" {
+			dir = filepath.Join(h, "Desktop")
+		}
+	}
 	outPath, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent:      mw,
 		Title:       i18n.T("dialog.exportConfig.title"),
-		DefaultPath: filepath.Join(a.store.PortableRoot, "myplayergo-config.json"),
+		DefaultPath: filepath.Join(dir, "myplayergo-config.json"),
 		Filters:     []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}},
 	})
 	if err != nil || outPath == "" {
@@ -666,7 +682,11 @@ func (a *AppAPI) ExportConfig() (string, error) {
 }
 
 func (a *AppAPI) ImportConfig() (BackendStatePayload, error) {
+	a.mu.Lock()
+	mw := a.mainWin
+	a.mu.Unlock()
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent:  mw,
 		Title:   i18n.T("dialog.importConfig.title"),
 		Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}},
 	})

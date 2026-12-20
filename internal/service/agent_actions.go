@@ -769,7 +769,7 @@ func agentScreenshotAction(s *agentServer, _ map[string]any) (any, error) {
 	if !snap.Running || snap.Audio {
 		return nil, agentErr(http.StatusConflict, "not_playing", "no video is playing")
 	}
-	dir := s.a.store.Snapshot().Settings.ScreenshotFolder
+	dir := expandUserPath(s.a.store.Snapshot().Settings.ScreenshotFolder)
 	if dir == "" {
 		dir = defaultShotDir()
 	}

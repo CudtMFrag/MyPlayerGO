@@ -1640,7 +1640,7 @@ export const enUS = {
       closeToTrayLabel: 'Minimize to Tray on Close',
       closeToTrayDesc: 'Right-click the notification tray icon to quit',
       closeToTrayLabelMac: 'Keep in Menu Bar on Close',
-      closeToTrayDescMac: 'Click the menu bar or Dock icon to reopen, or quit from its menu',
+      closeToTrayDescMac: 'Click the Dock icon to reopen, or click the menu bar icon for its menu',
       fileAssocLabel: 'Associate Video and Audio Files',
       fileAssocDesc: 'Open video and audio files with MyPlayerGO on double-click',
       standaloneLabel: 'Player-Only Mode on File Open',

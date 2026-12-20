@@ -403,7 +403,7 @@ func (d *downloads) find(id string) *dlEntry {
 
 // dir is the download folder for new downloads.
 func (d *downloads) dir() string {
-	if s := strings.TrimSpace(d.deps.settings().DownloadDir); s != "" {
+	if s := expandUserPath(d.deps.settings().DownloadDir); s != "" {
 		return filepath.Clean(s)
 	}
 	return dlDefaultDir()

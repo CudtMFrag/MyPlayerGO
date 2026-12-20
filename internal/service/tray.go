@@ -1,7 +1,6 @@
 package service
 
 import (
-	_ "embed"
 	"log"
 	"sync"
 	"sync/atomic"
@@ -13,12 +12,6 @@ import (
 
 // The notification-area icon: closing the library window can keep the app
 // running there (Settings.CloseToTray), with 显示 and 退出 in its menu.
-
-// trayPNG is the logo at the tray's size (32 px; Windows scales it to the
-// notification area's 16 to 32 px).
-//
-//go:embed assets/tray.png
-var trayPNG []byte
 
 var (
 	trayOnce sync.Once
@@ -35,9 +28,10 @@ func MarkQuitting() { quitting.Store(true) }
 func EnsureTray(a *AppAPI, quit func()) {
 	trayOnce.Do(func() {
 		t, err := mygo.NewTray(mygo.TrayOptions{
-			ID:      "myplayergo",
-			Icon:    trayPNG,
-			ToolTip: "MyPlayerGO",
+			ID:             "myplayergo",
+			Icon:           trayPNG,
+			IconIsTemplate: trayIconIsTemplate,
+			ToolTip:        "MyPlayerGO",
 		})
 		if err != nil {
 			log.Print("no tray icon: ", err)
@@ -55,22 +49,27 @@ func EnsureTray(a *AppAPI, quit func()) {
 				}},
 			})
 		}
-		t.OnClick(func() { a.ShowMainWindow() })
-		t.OnRightClick(func() {
+		popMenu := func() {
 			m := menu()
 			// The icon on the taskbar: its menu opens centered on it, as
 			// Windows 11 opens its own. Clicked elsewhere (a status bar of
 			// another app that shows the notification icons, the overflow),
 			// Windows still reports the taskbar's spot, so the menu opens at
 			// the pointer instead.
-			if menuAtIcon(t.Bounds(), mygo.Screen.CursorScreenPoint()) {
+			if trayLeftClickOpensMenu || menuAtIcon(t.Bounds(), mygo.Screen.CursorScreenPoint()) {
 				t.SetMenu(m)
 				t.PopUpMenu()
 				t.SetMenu(nil)
 				return
 			}
 			m.Popup(nil)
-		})
+		}
+		if trayLeftClickOpensMenu {
+			t.OnClick(popMenu)
+		} else {
+			t.OnClick(func() { a.ShowMainWindow() })
+		}
+		t.OnRightClick(popMenu)
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) { t.Destroy() })
 	})
 }

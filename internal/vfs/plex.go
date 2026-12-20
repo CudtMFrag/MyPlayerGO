@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,8 +73,12 @@ func plexHeaders(req *http.Request, token string) {
 	req.Header.Set("X-Plex-Product", "MyPlayerGO")
 	req.Header.Set("X-Plex-Version", buildinfo.Version)
 	req.Header.Set("X-Plex-Client-Identifier", plexClientID())
-	req.Header.Set("X-Plex-Platform", "Windows")
-	req.Header.Set("X-Plex-Device", "Windows")
+	plat := "Windows"
+	if runtime.GOOS == "darwin" {
+		plat = "macOS"
+	}
+	req.Header.Set("X-Plex-Platform", plat)
+	req.Header.Set("X-Plex-Device", plat)
 	req.Header.Set("X-Plex-Device-Name", "MyPlayerGO")
 	if token != "" {
 		req.Header.Set("X-Plex-Token", token)
