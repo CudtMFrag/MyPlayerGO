@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -48,8 +49,8 @@ func (a *AppAPI) startFrameThumbs() {
 	go ft.trim()
 }
 
-// FrameThumbsEnabled says whether a file (by path) gets frame thumbnails.
-func (a *AppAPI) frameThumbAllowed(path string) bool {
+// FrameThumbsEnabled says whether a file (by server and path) gets frame thumbnails.
+func (a *AppAPI) frameThumbAllowed(serverID, path string) bool {
 	mode := a.store.Snapshot().Settings.FrameThumbs
 	switch mode {
 	case "off":
@@ -57,12 +58,15 @@ func (a *AppAPI) frameThumbAllowed(path string) bool {
 	case "on":
 		return true
 	default:
-		return isLocalFile(path)
+		return isLocalFile(serverID, path)
 	}
 }
 
-func isLocalFile(p string) bool {
+func isLocalFile(serverID, p string) bool {
 	if len(p) > 2 && p[1] == ':' && (p[2] == '\\' || p[2] == '/') {
+		return true
+	}
+	if runtime.GOOS != "windows" && strings.HasPrefix(p, "/") && (serverID == "" || serverID == "local") {
 		return true
 	}
 	return false
@@ -71,7 +75,7 @@ func isLocalFile(p string) bool {
 func (a *AppAPI) handleFrameThumb(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	serverID, path := q.Get("server"), q.Get("path")
-	if path == "" || a.frames == nil || !a.frameThumbAllowed(path) {
+	if path == "" || a.frames == nil || !a.frameThumbAllowed(serverID, path) {
 		http.NotFound(w, r)
 		return
 	}

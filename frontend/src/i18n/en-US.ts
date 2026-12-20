@@ -850,6 +850,7 @@ export const enUS = {
     playDirectFeature: 'Play Main Feature Directly',
     copyPath: 'Copy Path',
     revealInExplorer: 'Reveal in Explorer',
+    revealInFinder: 'Reveal in Finder',
     unpinFromSidebar: 'Unpin from Sidebar',
     pinToSidebar: 'Pin to Sidebar',
     removeFromHome: 'Remove from Home',

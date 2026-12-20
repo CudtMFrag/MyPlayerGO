@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppStore';
 import { useT } from '../i18n';
-import { errorMessage } from '../lib/bridge';
+import { errorMessage, isMacOS } from '../lib/bridge';
 import { formatBytes } from '../lib/servers';
 import { downloadProgress, downloadsApi, isFolderList, isRunning, itemFromDownload, seriesTitle, statusLine, useDownloads, type DownloadFile, type DownloadItem } from '../lib/downloads';
 import { useDownloadActions } from '../components/DownloadControls';
@@ -284,7 +284,7 @@ const FolderFiles: React.FC<{ d: DownloadItem; onBack: () => void }> = ({ d, onB
         </span>
         <span className="flex-1" />
         <Button size="sm" icon="folder-open" onClick={() => void downloadsApi.reveal(d.id).catch((e) => showToast(errorMessage(e)))}>
-          {tr('downloads.reveal')}
+          {isMacOS() ? tr('menus.revealInFinder') : tr('downloads.reveal')}
         </Button>
       </div>
       {files && files.length === 0 ? (

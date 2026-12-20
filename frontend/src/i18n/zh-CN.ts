@@ -849,6 +849,7 @@ export const zhCN = {
     playDirectFeature: '直接播放正片',
     copyPath: '复制路径',
     revealInExplorer: '在资源管理器中显示',
+    revealInFinder: '在访达中显示',
     unpinFromSidebar: '从侧边栏移除',
     pinToSidebar: '固定到侧边栏',
     removeFromHome: '从首页移除',

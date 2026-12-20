@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -20,7 +19,6 @@ import (
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
-	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
 )
 
@@ -85,14 +83,12 @@ func (a *AppAPI) MediaServerDetail(serverID, itemID string) (vfs.ItemDetail, err
 	return vfs.MediaServerDetail(srv, a.gateway.BaseURL, itemID)
 }
 
-// RevealInExplorer opens Explorer with a local file selected.
+// RevealInExplorer opens the system file manager with a local file selected.
 func (a *AppAPI) RevealInExplorer(path string) error {
 	if _, err := os.Stat(path); err != nil {
 		return errors.New(i18n.T("svc.err.revealLocalOnly"))
 	}
-	cmd := exec.Command("explorer.exe", "/select,"+filepath.Clean(path))
-	sysproc.Background(cmd, false, 0)
-	return cmd.Start()
+	return revealInFileManager(path)
 }
 
 /* ---------- Speed test ---------- */
