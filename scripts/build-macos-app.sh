@@ -723,6 +723,17 @@ if [ "$MAKE_DMG" -eq 1 ]; then
   ls -lh "$DMG_OUT" "$DMG_OUT.sha256"
 fi
 
+# Copies up to 0.0.14 update from a .zip (their feed knows no .dmg): the
+# release carries both until no such copy is left.
+if [ "$MAKE_DMG" -eq 1 ]; then
+  ZIP_OUT="$REPO_ROOT/dist/MyPlayerGO-${VERSION}-macos-arm64.zip"
+  echo "==> Packaging update archive for 0.0.14 and older at $ZIP_OUT..."
+  rm -f "$ZIP_OUT" "$ZIP_OUT.sha256"
+  ditto -c -k --sequesterRsrc --keepParent "$APP_OUT" "$ZIP_OUT"
+  (cd "$(dirname "$ZIP_OUT")" && shasum -a 256 "$(basename "$ZIP_OUT")" > "$(basename "$ZIP_OUT").sha256")
+  ls -lh "$ZIP_OUT" "$ZIP_OUT.sha256"
+fi
+
 if [ "$INSTALL_APP" -eq 1 ]; then
   mkdir -p "$HOME/Applications"
   rm -rf "$HOME/Applications/MyPlayerGO.app"
