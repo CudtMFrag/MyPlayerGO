@@ -161,7 +161,7 @@ func httpStatusErr(code int, protocol string) *UserError {
 	case code == 403:
 		return &UserError{Message: i18n.T("vfs.err.accessDenied"), Detail: fmt.Sprintf("HTTP %d", code)}
 	case code == 404:
-		return &UserError{Message: i18n.T("vfs.err.pathCheck"), Detail: fmt.Sprintf("HTTP %d", code)}
+		return &UserError{Message: i18n.T("vfs.err.pathCheck"), Detail: fmt.Sprintf("HTTP %d", code), missing: true}
 	case code == 405 || code == 501:
 		if protocol == "WebDAV" {
 			return &UserError{Message: i18n.T("vfs.err.notWebdav"), Detail: fmt.Sprintf("HTTP %d", code)}

@@ -18,7 +18,7 @@ import (
 // its file callbacks over the gateway's /bdfs/ route (the mpv-bdtest image
 // from _scratch/bdmenu).
 //
-//	MPG_DATA=<data dir> MPG_LIVE_BD=smb://host/share/…/Disc [MPG_LIVE_BD_SECS=60] [MPG_LIVE_BD_KEYS=…]
+//	MPG_DATA=<data dir> MPG_LIVE_BD=smb://host/share/…/Disc (or a WebDAV URL) [MPG_LIVE_BD_SECS=60] [MPG_LIVE_BD_KEYS=…]
 //	go test -tags live -run TestLiveBDMenu -v ./internal/vfs
 //
 // The servers are read from the active account; nothing is written there
@@ -47,14 +47,19 @@ func TestLiveBDMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	var srv store.MountServer
+	lower := strings.ToLower(disc)
 	for _, s := range st.Servers {
 		migrateServer(&s)
-		if s.Protocol == "SMB" && strings.Contains(strings.ToLower(disc), "//"+strings.ToLower(EndpointOf(s).Host)+"/") {
+		host := strings.ToLower(EndpointOf(s).Host)
+		switch {
+		case s.Protocol == "SMB" && strings.HasPrefix(lower, "smb://") && strings.Contains(lower, "//"+host+"/"):
+			srv = s
+		case s.Protocol == "WebDAV" && strings.HasPrefix(lower, "http") && strings.Contains(lower, "//"+host+":"):
 			srv = s
 		}
 	}
 	if srv.ID == "" {
-		t.Fatal("no configured SMB server for that address")
+		t.Fatal("no configured SMB or WebDAV server for that address")
 	}
 	t.Logf("server %q (%s)", srv.Name, EndpointOf(srv).Host)
 	m := store.NewManager(t.TempDir())

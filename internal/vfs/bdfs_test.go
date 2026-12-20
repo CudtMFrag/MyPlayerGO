@@ -3,10 +3,14 @@ package vfs
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/webdav"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 )
@@ -59,6 +63,9 @@ func TestBDFSRoute(t *testing.T) {
 			t.Fatalf("%s escaped the disc", bad)
 		}
 	}
+	if code, _ := get("BDMV/index.bdmv/", ""); code != 404 {
+		t.Fatalf("a file listed as a folder: %d", code)
+	}
 	resp, err := http.Get(gw.BaseURL + "/bdfs/unknown-token/BDMV/index.bdmv")
 	if err != nil {
 		t.Fatal(err)
@@ -66,5 +73,48 @@ func TestBDFSRoute(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 404 {
 		t.Fatalf("unknown token: %d", resp.StatusCode)
+	}
+}
+
+// A WebDAV disc: a file asked for as a folder is missing, not an empty
+// folder (libbluray would make a folder of that name in its BD-J cache and
+// the disc's menu program could no longer read the file), and so is a
+// folder that isn't there.
+func TestBDFSWebDAV(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(dir, "影片", "Disc", "BDMV", "JAR", "03000"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "影片", "Disc", "BDMV", "JAR", "03000", "bluray_project.bin"), []byte("project"), 0o644)
+	h := &webdav.Handler{FileSystem: webdav.Dir(dir), LockSystem: webdav.NewMemLS()}
+	ts := httptest.NewServer(h)
+	defer ts.Close()
+	srv := serverFor("WebDAV", ts.URL)
+	m := store.NewManager(t.TempDir())
+	_ = m.Update(func(s *store.State) { s.Servers = []store.MountServer{srv} })
+	gw, err := StartGateway(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	base := gw.RegisterDisc(srv, ts.URL+"/"+url.PathEscape("影片")+"/Disc")
+	get := func(rel string) (int, string) {
+		resp, err := http.Get(base + rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if code, body := get("BDMV/JAR/03000/"); code != 200 || body != "bluray_project.bin\n" {
+		t.Fatalf("folder: %d %q", code, body)
+	}
+	if code, body := get("BDMV/JAR/03000/bluray_project.bin"); code != 200 || body != "project" {
+		t.Fatalf("file: %d %q", code, body)
+	}
+	if code, body := get("BDMV/JAR/03000/bluray_project.bin/"); code != 404 {
+		t.Fatalf("a file listed as a folder: %d %q", code, body)
+	}
+	if code, _ := get("BDMV/JAR/03001/"); code != 404 {
+		t.Fatalf("missing folder: %d", code)
 	}
 }

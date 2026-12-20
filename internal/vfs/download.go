@@ -137,15 +137,20 @@ func ListRemote(srv store.MountServer, dirAddr string) ([]RemoteFile, error) {
 				continue
 			}
 			abs := self.ResolveReference(href)
-			if strings.TrimRight(abs.Path, "/") == strings.TrimRight(self.Path, "/") {
-				continue
-			}
 			var prop davProp
 			for _, ps := range r.Propstat {
 				if ps.Status == "" || strings.Contains(ps.Status, " 200") {
 					prop = ps.Prop
 					break
 				}
+			}
+			if strings.TrimRight(abs.Path, "/") == strings.TrimRight(self.Path, "/") {
+				// The address itself: a file there is no folder to list
+				// (servers answer a file's PROPFIND with just the file).
+				if len(ms.Responses) == 1 && prop.ResourceType.Collection == nil && !strings.HasSuffix(href.Path, "/") {
+					return nil, &UserError{Message: i18n.T("vfs.err.pathNotFound"), Detail: dirAddr, missing: true}
+				}
+				continue
 			}
 			name := path.Base(strings.TrimRight(abs.Path, "/"))
 			if name == "" || name == "/" || name == "." {
