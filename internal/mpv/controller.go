@@ -1004,9 +1004,10 @@ func (c *Controller) loadInto(req PlayRequest) error {
 	if stageDir != "" {
 		_, _ = cc.call(time.Second, "set_property", "sub-fonts-dir", stageDir)
 	}
-	// Reverse play and EL disable are session tools: the next file starts fresh.
+	// Reverse play, EL disable, and EOF pause are per-file states: the next file starts playing forward.
 	_, _ = cc.call(time.Second, "set_property", "play-direction", "forward")
 	_, _ = cc.call(time.Second, "vf", "remove", "@mpgel")
+	_, _ = cc.call(time.Second, "set_property", "pause", false)
 	c.mu.Lock()
 	oldCh := c.chaptersTempFile
 	c.chaptersTempFile = req.ChaptersFile
