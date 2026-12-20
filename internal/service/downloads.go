@@ -27,6 +27,7 @@ import (
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
 )
 
@@ -2273,7 +2274,7 @@ func (a *AppAPI) DownloadReveal(id string) error {
 		return mygo.Shell.OpenPath(existingDir(filepath.Dir(e.LocalPath)))
 	}
 	cmd := exec.Command("explorer.exe", "/select,"+filepath.Clean(target))
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: false}
+	sysproc.Background(cmd, false, 0)
 	return cmd.Start()
 }
 

@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 )
 
 // Multiple players (Settings.MultiInstance): a file played from the library
@@ -82,7 +82,7 @@ func (a *AppAPI) spawnPlayer(req mpv.PlayRequest) bool {
 		return false
 	}
 	cmd := exec.Command(exe, InstanceFlag, InstanceReqFlag+base64.StdEncoding.EncodeToString(b))
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: false}
+	sysproc.Background(cmd, false, 0)
 	cmd.Env = os.Environ()
 	if h := a.instanceHub(); h != nil {
 		_, env := h.spawnEnv()

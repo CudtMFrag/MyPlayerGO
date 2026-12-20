@@ -61,20 +61,11 @@ func ResolveLayout(root string) Layout {
 	if _, err := os.Stat(filepath.Join(root, InstalledMarker)); err == nil {
 		l.Installed = true
 	}
-	switch {
-	case os.Getenv("MPG_DATA_DIR") != "":
-		l.Home = filepath.Clean(os.Getenv("MPG_DATA_DIR"))
+	if env := os.Getenv("MPG_DATA_DIR"); env != "" {
+		l.Home = filepath.Clean(env)
 		l.Default = l.Home
-	case l.Installed:
-		base := os.Getenv("APPDATA")
-		if base == "" {
-			base, _ = os.UserConfigDir()
-		}
-		l.Home = filepath.Join(base, "MyPlayerGO")
-		l.Default = l.Home
-	default:
-		l.Home = root
-		l.Default = filepath.Join(root, "data")
+	} else {
+		l.Home, l.Default = defaultDataHome(root, l.Installed)
 	}
 	l.DataDir = l.Default
 	if p := readPointer(l.Home); p != "" {

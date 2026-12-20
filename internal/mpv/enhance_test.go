@@ -93,8 +93,15 @@ func TestAnime4KChainMatchesOfficialPresets(t *testing.T) {
 }
 
 func TestWithAnime4K(t *testing.T) {
-	base := []string{`C:\p\runtime\shaders\tone-adjust.glsl`, `C:\p\runtime\shaders\island-blur.glsl`}
-	a := []string{`C:\p\runtime\shaders\anime4k\Anime4K_Clamp_Highlights.glsl`, `C:\p\runtime\shaders\anime4k\Anime4K_Upscale_CNN_x2_S.glsl`}
+	root := t.TempDir()
+	base := []string{
+		filepath.Join(root, "runtime", "shaders", "tone-adjust.glsl"),
+		filepath.Join(root, "runtime", "shaders", "island-blur.glsl"),
+	}
+	a := []string{
+		filepath.Join(root, "runtime", "shaders", "anime4k", "Anime4K_Clamp_Highlights.glsl"),
+		filepath.Join(root, "runtime", "shaders", "anime4k", "Anime4K_Upscale_CNN_x2_S.glsl"),
+	}
 	out, same := withAnime4K(base, a)
 	if same || len(out) != 4 || out[0] != a[0] || out[3] != base[1] {
 		t.Fatalf("add: %v %v", out, same)

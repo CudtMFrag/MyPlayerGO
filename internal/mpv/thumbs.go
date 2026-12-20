@@ -11,8 +11,9 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
+
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 )
 
 // thumbnailer draws the scrub preview: a second, hidden mpv with the same
@@ -27,16 +28,17 @@ import (
 type thumbnailer struct {
 	exe string
 
-	mu      sync.Mutex
-	path    string
-	cmd     *exec.Cmd
-	conn    *cmdConn
-	dir     string
-	cache   map[int][]byte
-	order   *list.List // LRU of bucket keys
-	pending int        // the latest bucket asked for (older asks are dropped)
-	busy    sync.Mutex // one seek at a time
-	walkGen int        // bumps to stop a running walk
+	mu         sync.Mutex
+	path       string
+	cmd        *exec.Cmd
+	conn       *cmdConn
+	dir        string
+	ipcCleanup func()
+	cache      map[int][]byte
+	order      *list.List // LRU of bucket keys
+	pending    int        // the latest bucket asked for (older asks are dropped)
+	busy       sync.Mutex // one seek at a time
+	walkGen    int        // bumps to stop a running walk
 
 	lastAsk atomic.Int64 // unix ms of the latest user request
 
@@ -261,7 +263,7 @@ func (t *thumbnailer) ensureLocked() error {
 	if err != nil {
 		return err
 	}
-	pipe := fmt.Sprintf(`\\.\pipe\myplayergo-thumbs-%d-%d`, os.Getpid(), time.Now().UnixNano())
+	pipe, cleanup := ipcAddress("thumbs", time.Now().UnixNano())
 	args := []string{
 		"--no-config", "--idle=no", "--pause", "--keep-open=always",
 		"--ao=null", "--aid=no", "--sid=no",
@@ -275,18 +277,20 @@ func (t *thumbnailer) ensureLocked() error {
 		"--", t.path,
 	}
 	cmd := exec.Command(t.exe, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00004000} // below normal priority
+	sysproc.Background(cmd, true, sysproc.BelowNormalPriority) // below normal priority
 	if err := cmd.Start(); err != nil {
+		cleanup()
 		_ = os.RemoveAll(dir)
 		return err
 	}
-	f, err := dialPipe(pipe, 6*time.Second)
+	f, err := dialIPC(pipe, 6*time.Second)
 	if err != nil {
 		_ = cmd.Process.Kill()
+		cleanup()
 		_ = os.RemoveAll(dir)
 		return err
 	}
-	t.cmd, t.conn, t.dir = cmd, newCmdConn(f), dir
+	t.cmd, t.conn, t.dir, t.ipcCleanup = cmd, newCmdConn(f), dir, cleanup
 	go func(c *exec.Cmd) { _ = c.Wait() }(cmd)
 	// The paused start shows (and writes) the first frame: discard it, so a
 	// seek is never answered with it.
@@ -317,6 +321,10 @@ func (t *thumbnailer) stopLocked() {
 			time.Sleep(300 * time.Millisecond)
 			_ = os.RemoveAll(dir)
 		}()
+	}
+	if t.ipcCleanup != nil {
+		t.ipcCleanup()
+		t.ipcCleanup = nil
 	}
 	t.cmd, t.conn, t.dir = nil, nil, ""
 }

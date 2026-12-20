@@ -2,7 +2,6 @@ package mpv
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,7 +45,8 @@ func TestEnhanceIPC(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pipe := fmt.Sprintf(`\\.\pipe\myplayergo-enhance-test-%d`, os.Getpid())
+	pipe, cleanup := ipcAddress("enhance-test", 0)
+	defer cleanup()
 	cmd := exec.Command(exe, "--no-config", "--vo=gpu-next", "--gpu-api=d3d11", "--hwdec=d3d11va",
 		"--idle=yes", "--force-window=yes", "--geometry=1280x720+40+40", "--focus-on=never", "--loop-file=inf",
 		"--input-ipc-server="+pipe, "--glsl-shaders-append="+sp.ToneAdjust, "--glsl-shaders-append="+sp.IslandBlur,
@@ -54,7 +54,7 @@ func TestEnhanceIPC(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	f, err := dialPipe(pipe, 5*time.Second)
+	f, err := dialIPC(pipe, 5*time.Second)
 	if err != nil {
 		_ = cmd.Process.Kill()
 		t.Fatal(err)

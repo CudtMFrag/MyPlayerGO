@@ -14,13 +14,13 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/egoist/mygo"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
 )
 
@@ -91,7 +91,7 @@ func (a *AppAPI) RevealInExplorer(path string) error {
 		return errors.New(i18n.T("svc.err.revealLocalOnly"))
 	}
 	cmd := exec.Command("explorer.exe", "/select,"+filepath.Clean(path))
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: false}
+	sysproc.Background(cmd, false, 0)
 	return cmd.Start()
 }
 
