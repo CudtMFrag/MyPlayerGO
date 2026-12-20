@@ -1,5 +1,5 @@
 import { useEffect, useReducer } from 'react';
-import { desktopBridge, isMyGoDesktop, onDesktopEvent } from '../../lib/bridge';
+import { desktopBridge, isMacOS, isMyGoDesktop, onDesktopEvent } from '../../lib/bridge';
 import { featuresFromSnapshot } from '../../lib/features';
 import { fileName, metaKey, scrapable } from '../../lib/meta';
 import { prettyTitle } from '../../lib/servers';
@@ -391,7 +391,8 @@ export async function buildDraft(src: DraftSource, ctx: DraftContext): Promise<D
   if (!poster && isMediaServer(server) && src.remoteId && ctx.gatewayBase) poster = `${ctx.gatewayBase}/proxy/image/${encodeURIComponent(src.serverId)}/${encodeURIComponent(src.remoteId)}?type=Primary&w=600`;
 
   const spec = src.snap ? specOf(src.snap) : { picture: pictureFromHistory(src.hdrFormat || lib?.hdrFormat), sound: '' };
-  const venue = server?.name || (/^[a-z]:[\\/]|^\\\\/i.test(src.path) ? t('ticket.venueLocal') : t('ticket.venueStream'));
+  const localSrc = /^[a-z]:[\\/]|^\\\\/i.test(src.path) || ((!src.serverId || src.serverId === 'local') && src.path.startsWith('/'));
+  const venue = server?.name || (localSrc ? t(isMacOS() ? 'ticket.venueLocalMac' : 'ticket.venueLocal') : t('ticket.venueStream'));
   const ticket: Ticket = {
     id: '',
     no: 0,

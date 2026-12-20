@@ -6,7 +6,7 @@ import { useContextMenu } from '../components/ui/ContextMenu';
 import { ticketable, useMakeTicket } from '../components/ticket/TicketSheet';
 import { TicketWallet } from '../components/ticket/TicketWallet';
 import { consumeWalletRequest, sourceFromHistory, useTickets } from '../components/ticket/ticketModel';
-import { isMyGoDesktop } from '../lib/bridge';
+import { isMacOS, isMyGoDesktop } from '../lib/bridge';
 import { Art } from '../components/MediaCard';
 import { ServerLogo } from '../components/ServerLogo';
 import { Icon } from '../components/icons/Icon';
@@ -66,7 +66,7 @@ const Source: React.FC<{ server?: MountServer; serverId?: string; path: string }
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <Icon name={local ? 'hard-drive' : 'link'} size={13} still />
-      <span className="truncate">{local ? tr('history.thisPc') : tr('history.networkUrl')}</span>
+      <span className="truncate">{local ? tr(isMacOS() ? 'history.thisMac' : 'history.thisPc') : tr('history.networkUrl')}</span>
     </span>
   );
 };

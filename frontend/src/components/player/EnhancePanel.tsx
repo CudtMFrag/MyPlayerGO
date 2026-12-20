@@ -339,7 +339,7 @@ export const EnhancePanel: React.FC<{ ctl: Pick<PlayerController, 'snap'>; maxH:
                   />
                 </Choice>
               )}
-              {known && !hdrOut && <Hint tone="warn">{tr('player.enhance.sdrOutWarn')}</Hint>}
+              {known && !hdrOut && <Hint tone="warn">{tr(isMacOS() ? 'player.enhance.sdrOutWarnMac' : 'player.enhance.sdrOutWarn')}</Hint>}
               {known && hdrOut && hdrFilm && <Hint>{tr('player.enhance.alreadyHdrHint')}</Hint>}
             </Plate>
           </Group>

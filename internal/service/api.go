@@ -419,7 +419,23 @@ func (a *AppAPI) SavePins(pins []store.SidebarPin) error {
 	return a.store.Update(func(st *store.State) { st.Pins = pins })
 }
 
+func expandUserPath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+		if h, err := os.UserHomeDir(); err == nil && h != "" {
+			if p == "~" {
+				return h
+			}
+			return filepath.Join(h, p[2:])
+		}
+	}
+	return p
+}
+
 func (a *AppAPI) SaveShortcuts(shortcuts []store.FolderShortcut) error {
+	for i := range shortcuts {
+		shortcuts[i].Path = expandUserPath(shortcuts[i].Path)
+	}
 	return a.store.Update(func(st *store.State) { st.Shortcuts = shortcuts })
 }
 
@@ -511,6 +527,7 @@ func (a *AppAPI) GetCachedLibrary() []vfs.MediaItem {
 }
 
 func (a *AppAPI) AddFontFolder(folderPath string) (store.FontFolder, error) {
+	folderPath = expandUserPath(folderPath)
 	id := "ff-" + time.Now().Format("20060102150405")
 	cnt, fams, err := a.fonts.ScanFolder(id, folderPath)
 	if err != nil {

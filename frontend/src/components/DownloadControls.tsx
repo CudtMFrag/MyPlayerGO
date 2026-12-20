@@ -84,7 +84,7 @@ export function useDownloadActions() {
     (d: DownloadItem) => {
       ask = {
         title: t('downloads.deleteTitle', { title: d.episodeLabel ? `${d.title} ${d.episodeLabel}` : d.title }),
-        body: d.total > 0 ? t('downloads.deleteBody', { size: formatBytes(d.total) }) : undefined,
+        body: d.total > 0 ? t(isMacOS() ? 'downloads.deleteBodyMac' : 'downloads.deleteBody', { size: formatBytes(d.total) }) : undefined,
         ok: t('downloads.delete'),
         danger: true,
         onOk: () =>

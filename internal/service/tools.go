@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -86,6 +87,9 @@ func (a *AppAPI) MediaServerDetail(serverID, itemID string) (vfs.ItemDetail, err
 // RevealInExplorer opens the system file manager with a local file selected.
 func (a *AppAPI) RevealInExplorer(path string) error {
 	if _, err := os.Stat(path); err != nil {
+		if runtime.GOOS == "darwin" {
+			return errors.New(i18n.T("svc.err.revealLocalOnlyFinder"))
+		}
 		return errors.New(i18n.T("svc.err.revealLocalOnly"))
 	}
 	return revealInFileManager(path)

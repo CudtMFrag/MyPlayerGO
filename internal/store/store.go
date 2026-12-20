@@ -560,9 +560,9 @@ func DefaultState() State {
 			PreferredAudioLang:  "原声优先",
 			PreferredSubLang:    "简体中文",
 			AutoLoadExternalSub: true,
-			HwdecMode:           "d3d11va",
+			HwdecMode:           defaultHwdecMode(),
 			RememberProgress:    true,
-			FallbackFont:        "Microsoft YaHei",
+			FallbackFont:        defaultFallbackFont(),
 			CacheSizeMb:         512,
 			PrefetchThreads:     8,
 			ScraperSource:       "TMDB + Bangumi",
@@ -1061,6 +1061,8 @@ func normalizeState(st *State) {
 	if st.Settings.FrameThumbs == "" {
 		st.Settings.FrameThumbs = "auto"
 	}
+	st.Settings.FallbackFont = normalizeFallbackFont(st.Settings.FallbackFont)
+	st.Settings.HwdecMode = normalizeHwdecMode(st.Settings.HwdecMode)
 	if st.Shortcuts == nil {
 		st.Shortcuts = []FolderShortcut{}
 	}

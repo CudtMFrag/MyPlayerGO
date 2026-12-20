@@ -19,7 +19,7 @@ import { AboutSection } from '../components/AboutSection';
 import { appApi, vLabel } from '../lib/appUpdate';
 import { downloadsApi, useDownloads } from '../lib/downloads';
 import { AgentSettings } from '../components/AgentSettings';
-import { extDescLabel, extLabel, extSizeLabel, extTagLabel, LOCALE_OPTIONS, t, useT, type Locale, type MessageKey } from '../i18n';
+import { extDescLabel, extLabel, extSizeLabel, extTagLabel, LOCALE_OPTIONS, t, useLocale, useT, type Locale, type MessageKey } from '../i18n';
 
 type Section = 'appearance' | 'general' | 'playback' | 'shortcuts' | 'fonts' | 'lab' | 'library' | 'account' | 'agent' | 'about';
 
@@ -203,7 +203,7 @@ function buildShortcuts(tr: ReturnType<typeof useT>): { group: string; rows: [st
       rows: [
         [[modKbd('K'), modKbd('F')], tr('settings.shortcuts.search')],
         [[modKbd('O')], tr('settings.shortcuts.openLocal')],
-        [['Backspace', 'Alt ←'], tr('settings.shortcuts.goBack')],
+        [['Backspace', isMacOS() ? '⌥ ←' : 'Alt ←'], tr('settings.shortcuts.goBack')],
         [[tr('settings.shortcuts.keyMouseBack')], tr('settings.shortcuts.goBack')],
       ],
     },
@@ -687,7 +687,7 @@ const ScreenshotSettings: React.FC = () => {
   const [defDir, setDefDir] = useState('');
   React.useEffect(() => {
     if (isDesktop) void desktopBridge.playerScreenshotDir().then(setDefDir).catch(() => {});
-    else setDefDir(tr('settings.screenshot.mockDir'));
+    else setDefDir(isMacOS() ? tr('settings.screenshot.mockDirMac') : tr('settings.screenshot.mockDir'));
   }, [isDesktop, tr]);
   const mode = settings.screenshotMode || 'clipboard';
   const saving = mode !== 'clipboard';
@@ -734,7 +734,7 @@ const ScreenshotSettings: React.FC = () => {
                 <Button
                   size="sm"
                   onClick={async () => {
-                    const d = isDesktop ? await desktopBridge.pickFolder(tr('settings.screenshot.pickShotFolder')).catch(() => '') : tr('settings.screenshot.mockPickDir');
+                    const d = isDesktop ? await desktopBridge.pickFolder(tr('settings.screenshot.pickShotFolder')).catch(() => '') : isMacOS() ? tr('settings.screenshot.mockPickDirMac') : tr('settings.screenshot.mockPickDir');
                     if (d) updateSettings({ screenshotFolder: d });
                   }}
                 >
@@ -1269,9 +1269,9 @@ const ExtensionList: React.FC<{ list: ExtensionItem[] }> = ({ list }) => {
 type ResetScope = Extract<SettingsResetScope, 'player' | 'app' | 'all'>;
 
 /** Each scope's row: its name (for the dialog), what it covers, and its icon. */
-const RESET_ROWS: Record<ResetScope, { nameKey: MessageKey; labelKey: MessageKey; descKey: MessageKey; icon: IconName }> = {
+const RESET_ROWS: Record<ResetScope, { nameKey: MessageKey; labelKey: MessageKey; descKey: MessageKey; descKeyMac?: MessageKey; icon: IconName }> = {
   player: { nameKey: 'settings.reset.playerName', labelKey: 'settings.reset.playerLabel', descKey: 'settings.reset.playerDesc', icon: 'play' },
-  app: { nameKey: 'settings.reset.appName', labelKey: 'settings.reset.appLabel', descKey: 'settings.reset.appDesc', icon: 'appearance' },
+  app: { nameKey: 'settings.reset.appName', labelKey: 'settings.reset.appLabel', descKey: 'settings.reset.appDesc', descKeyMac: 'settings.reset.appDescMac', icon: 'appearance' },
   all: { nameKey: 'settings.reset.allLabel', labelKey: 'settings.reset.allLabel', descKey: 'settings.reset.allDesc', icon: 'settings' },
 };
 
@@ -1315,7 +1315,7 @@ const ResetGroup: React.FC<{ scopes: ResetScope[]; onDone: () => void }> = ({ sc
             key={s}
             icon={RESET_ROWS[s].icon}
             label={tr(RESET_ROWS[s].labelKey)}
-            description={tr(RESET_ROWS[s].descKey)}
+            description={tr(isMacOS() && RESET_ROWS[s].descKeyMac ? RESET_ROWS[s].descKeyMac! : RESET_ROWS[s].descKey)}
             last={i === scopes.length - 1}
             control={
               <Button size="sm" variant={s === 'all' ? 'danger' : undefined} onClick={() => setAsk(s)}>
@@ -1348,7 +1348,7 @@ const ResetGroup: React.FC<{ scopes: ResetScope[]; onDone: () => void }> = ({ sc
               {tr('settings.reset.resets')}
             </div>
             <div className="t-base" style={{ color: 'var(--ink-1)' }}>
-              {shown.current === 'all' ? ALL_PARTS.map((k) => tr(k)).join(tr('common.listSep')) : tr(row.descKey)}
+              {shown.current === 'all' ? ALL_PARTS.map((k) => tr(k)).join(tr('common.listSep')) : tr(isMacOS() && row.descKeyMac ? row.descKeyMac : row.descKey)}
             </div>
           </div>
           <div>
@@ -1356,13 +1356,55 @@ const ResetGroup: React.FC<{ scopes: ResetScope[]; onDone: () => void }> = ({ sc
               {tr('settings.reset.keeps')}
             </div>
             <div className="t-base" style={{ color: 'var(--ink-2)' }}>
-              {tr('settings.reset.keepList')}
+              {tr(isMacOS() ? 'settings.reset.keepListMac' : 'settings.reset.keepList')}
             </div>
           </div>
         </div>
       </Sheet>
     </>
   );
+};
+
+const FallbackFontSelect: React.FC<{ value: string; onChange: (v: string) => void }> = ({ value, onChange }) => {
+  const tr = useT();
+  const locale = useLocale();
+  const { isDesktop, fontFolders } = useApp();
+  const mac = isMacOS();
+  const [macFonts, setMacFonts] = useState<{ family: string; label: string }[]>([]);
+  React.useEffect(() => {
+    if (!mac) return;
+    if (isDesktop) {
+      void desktopBridge.subtitleFonts().then(setMacFonts).catch(() => setMacFonts([]));
+    } else {
+      setMacFonts([
+        { family: 'PingFang SC', label: locale === 'en-US' ? 'PingFang SC' : '苹方-简' },
+        { family: 'Hiragino Sans GB', label: locale === 'en-US' ? 'Hiragino Sans GB' : '冬青黑体简体中文' },
+        { family: 'STHeiti', label: locale === 'en-US' ? 'STHeiti' : '华文黑体' },
+        { family: 'Songti SC', label: locale === 'en-US' ? 'Songti SC' : '宋体-简' },
+      ]);
+    }
+  }, [mac, isDesktop, locale, fontFolders]);
+
+  const options = useMemo(() => {
+    if (!mac) {
+      const list = ['思源黑体 CN Medium', '方正准圆_GBK', 'Microsoft YaHei'].map((v) => ({ value: v, label: v }));
+      if (value && !list.some((o) => o.value === value)) list.push({ value, label: value });
+      return list;
+    }
+    const base =
+      macFonts.length > 0
+        ? macFonts.map((f) => ({ value: f.family, label: f.label, font: f.family }))
+        : [
+            { value: 'PingFang SC', label: locale === 'en-US' ? 'PingFang SC' : '苹方-简', font: 'PingFang SC' },
+            { value: 'Hiragino Sans GB', label: locale === 'en-US' ? 'Hiragino Sans GB' : '冬青黑体简体中文', font: 'Hiragino Sans GB' },
+            { value: 'STHeiti', label: locale === 'en-US' ? 'STHeiti' : '华文黑体', font: 'STHeiti' },
+            { value: 'Songti SC', label: locale === 'en-US' ? 'Songti SC' : '宋体-简', font: 'Songti SC' },
+          ];
+    if (value && !base.some((o) => o.value === value)) return [...base, { value, label: value, font: value }];
+    return base;
+  }, [mac, macFonts, locale, value]);
+
+  return <Select ariaLabel={tr('settings.fonts.fallbackLabel')} value={value} onChange={onChange} options={options} />;
 };
 
 export const SettingsView: React.FC = () => {
@@ -1494,7 +1536,7 @@ export const SettingsView: React.FC = () => {
               <SettingRow
                 icon="sun"
                 label={tr('settings.appearance.modeLabel')}
-                description={tr('settings.appearance.modeDesc')}
+                description={tr(isMacOS() ? 'settings.appearance.modeDescMac' : 'settings.appearance.modeDesc')}
                 control={
                   <Segmented<ThemePreference>
                     value={settings.theme}
@@ -1521,7 +1563,11 @@ export const SettingsView: React.FC = () => {
               <SettingRow
                 icon="window-frame"
                 label={tr('settings.appearance.materialLabel')}
-                description={settings.windowMaterial === 'system' ? tr('settings.appearance.materialSystemDesc') : tr('settings.appearance.materialSolidDesc')}
+                description={
+                  settings.windowMaterial === 'system'
+                    ? tr(isMacOS() ? 'settings.appearance.materialSystemDescMac' : 'settings.appearance.materialSystemDesc')
+                    : tr(isMacOS() ? 'settings.appearance.materialSolidDescMac' : 'settings.appearance.materialSolidDesc')
+                }
                 control={
                   <Segmented<'solid' | 'system'>
                     value={settings.windowMaterial}
@@ -1593,11 +1639,13 @@ export const SettingsView: React.FC = () => {
               />
               <SettingRow
                 icon="minimize"
-                label={tr('settings.general.closeToTrayLabel')}
-                description={tr('settings.general.closeToTrayDesc')}
-                control={<Switch checked={settings.closeToTray} onChange={(closeToTray) => updateSettings({ closeToTray })} ariaLabel={tr('settings.general.closeToTrayLabel')} />}
+                label={tr(isMacOS() ? 'settings.general.closeToTrayLabelMac' : 'settings.general.closeToTrayLabel')}
+                description={tr(isMacOS() ? 'settings.general.closeToTrayDescMac' : 'settings.general.closeToTrayDesc')}
+                control={<Switch checked={settings.closeToTray} onChange={(closeToTray) => updateSettings({ closeToTray })} ariaLabel={tr(isMacOS() ? 'settings.general.closeToTrayLabelMac' : 'settings.general.closeToTrayLabel')} />}
               />
-              <SettingRow icon="link" label={tr('settings.general.fileAssocLabel')} description={tr('settings.general.fileAssocDesc')} control={<Switch checked={settings.fileAssociation} onChange={(fileAssociation) => updateSettings({ fileAssociation })} ariaLabel={tr('settings.general.fileAssocLabel')} />} />
+              {!isMacOS() && (
+                <SettingRow icon="link" label={tr('settings.general.fileAssocLabel')} description={tr('settings.general.fileAssocDesc')} control={<Switch checked={settings.fileAssociation} onChange={(fileAssociation) => updateSettings({ fileAssociation })} ariaLabel={tr('settings.general.fileAssocLabel')} />} />
+              )}
               <SettingRow
                 icon="app-window"
                 label={tr('settings.general.standaloneLabel')}
@@ -1777,7 +1825,7 @@ export const SettingsView: React.FC = () => {
                 }}
                 className="hairline-b flex items-center gap-2 p-3"
               >
-                <TextField containerClassName="flex-1" mono value={newFontPath} onChange={(e) => setNewFontPath(e.target.value)} placeholder="D:\Fonts\ASS" />
+                <TextField containerClassName="flex-1" mono value={newFontPath} onChange={(e) => setNewFontPath(e.target.value)} placeholder={tr(isMacOS() ? 'settings.fonts.folderPlaceholderMac' : 'settings.fonts.folderPlaceholder')} />
                 {isDesktop && (
                   <Button icon="folder-open" onClick={() => void pickAndAddFontFolder()}>
                     {tr('settings.fonts.choose')}
@@ -1825,7 +1873,7 @@ export const SettingsView: React.FC = () => {
                 label={tr('settings.fonts.fallbackLabel')}
                 last
                 control={
-                  <Select ariaLabel={tr('settings.fonts.fallbackLabel')} value={settings.fallbackFont} onChange={(fallbackFont) => updateSettings({ fallbackFont })} options={['思源黑体 CN Medium', '方正准圆_GBK', 'Microsoft YaHei'].map((v) => ({ value: v, label: v }))} />
+                  <FallbackFontSelect value={settings.fallbackFont} onChange={(fallbackFont) => updateSettings({ fallbackFont })} />
                 }
               />
             </SettingGroup>

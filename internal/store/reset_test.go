@@ -95,7 +95,7 @@ func TestResetScopes(t *testing.T) {
 		},
 		"playback": func(t *testing.T, st State) {
 			s := st.Settings
-			if s.SeekForwardSec != 10 || s.HwdecMode != "d3d11va" || s.EndAction != "pause" || s.SkipAutoIntro || s.ScreenshotFolder != "" {
+			if s.SeekForwardSec != 10 || s.HwdecMode != def.Settings.HwdecMode || s.EndAction != "pause" || s.SkipAutoIntro || s.ScreenshotFolder != "" {
 				t.Errorf("playback not reset: %+v", s)
 			}
 			if st.DefaultSubtitleStyle.FontSize != 60 || st.DefaultHdrMap.ToneMode != "bright" || s.BlurayMenuEnabled != true {
@@ -113,7 +113,7 @@ func TestResetScopes(t *testing.T) {
 			}
 		},
 		"fonts": func(t *testing.T, st State) {
-			if st.Settings.FallbackFont != "Microsoft YaHei" {
+			if st.Settings.FallbackFont != def.Settings.FallbackFont {
 				t.Errorf("fonts not reset")
 			}
 		},
@@ -133,7 +133,7 @@ func TestResetScopes(t *testing.T) {
 		},
 		"player": func(t *testing.T, st State) {
 			s := st.Settings
-			if s.SeekForwardSec != 10 || s.HwdecMode != "d3d11va" || s.FallbackFont != "Microsoft YaHei" || s.BlurayMenuEnabled {
+			if s.SeekForwardSec != 10 || s.HwdecMode != def.Settings.HwdecMode || s.FallbackFont != def.Settings.FallbackFont || s.BlurayMenuEnabled {
 				t.Errorf("player not reset: %+v", s)
 			}
 			if !reflect.DeepEqual(st.DefaultSubtitleStyle, def.DefaultSubtitleStyle) || !reflect.DeepEqual(st.DefaultHdrMap, def.DefaultHdrMap) {

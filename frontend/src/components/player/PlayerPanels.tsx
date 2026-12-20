@@ -7,7 +7,7 @@ import { trackMeta, trackName } from './tracks';
 import { setStatsOpen, useStatsOpen } from './popupLayer';
 import { ANALYSIS_RATES, analysisOn, anyOverlay, NO_OVERLAYS, saveRate, savedRate, setHdrAnalysis } from './hdrAnalysis';
 import { ExtDownload, extState, HDR_ID, presetName, useExtensions, useHdrPresets } from './playerExt';
-import { desktopBridge } from '../../lib/bridge';
+import { desktopBridge, isMacOS } from '../../lib/bridge';
 import { Select } from '../ui/Select';
 import { dynamicRangeFull, primariesFull, trackFullParts, transferFull, videoCodecFull } from '../../lib/mediaNames';
 import type { AnalysisMode, AnalysisOverlays, AssOverrideScope, GamutMappingMode, HdrPreset, ToneMode } from '../../types/app';
@@ -329,7 +329,7 @@ export const AudioOutputPanel: React.FC<{ ctl: PlayerController; onBack: () => v
           </div>
         </Group>
         <Plate>
-          <ToggleRow label={tr('player.audioOut.passthrough')} hint={tr('player.audioOut.passthroughHint')} checked={s.audioPassthrough} onChange={(p) => set(s.audioDevice, p, s.audioDelayMs)} />
+          <ToggleRow label={tr('player.audioOut.passthrough')} hint={tr(isMacOS() ? 'player.audioOut.passthroughHintMac' : 'player.audioOut.passthroughHint')} checked={s.audioPassthrough} onChange={(p) => set(s.audioDevice, p, s.audioDelayMs)} />
           <Field label={tr('player.audioOut.avSync')} value={tr('player.audioOut.avSyncVal', { sign: s.audioDelayMs > 0 ? '+' : '', sec: (s.audioDelayMs / 1000).toFixed(2) })}>
             <div className="flex items-center gap-2">
               <IconButton glyph="minus" label={tr('player.audioOut.earlier')} size="xs" onClick={() => set(s.audioDevice, s.audioPassthrough, s.audioDelayMs - 50)} />

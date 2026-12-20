@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -1760,7 +1761,11 @@ func (c *Controller) SetAudioOptions(device string, passthrough bool, delayMs in
 	}
 	if passthrough {
 		c.setLevelFilter(false)
-		_ = c.send("set_property", "audio-spdif", "ac3,eac3,dts,dts-hd,truehd")
+		codecs := "ac3,eac3,dts,dts-hd,truehd"
+		if runtime.GOOS == "darwin" {
+			codecs = "ac3,eac3,dts"
+		}
+		_ = c.send("set_property", "audio-spdif", codecs)
 	} else {
 		_ = c.send("set_property", "audio-spdif", "")
 		c.setLevelFilter(true)
