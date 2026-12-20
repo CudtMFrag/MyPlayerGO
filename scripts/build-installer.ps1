@@ -32,8 +32,29 @@ if (-not $Compiler) {
 if (-not $Compiler -or -not (Test-Path -LiteralPath $Compiler)) { throw 'Inno Setup 7 not found: install it (https://jrsoftware.org/isdl.php) or pass -Compiler <path to ISCC.exe>.' }
 
 if (-not $RuntimeSource) { $RuntimeSource = Join-Path $Root 'dist\MyPlayerGO-Portable\runtime' }
-foreach ($need in 'mpv\mpv.exe') {
-    if (-not (Test-Path -LiteralPath (Join-Path $RuntimeSource $need))) { throw "Runtime incomplete: $RuntimeSource\$need is missing (pass -RuntimeSource)." }
+# mpv: the local copy in $RuntimeSource, else the one build\mpv\runtime.json
+# pins (the "mpv-runtime" release), downloaded and checked once.
+$Pin = Get-Content -Raw (Join-Path $Root 'build\mpv\runtime.json') | ConvertFrom-Json
+$MpvSource = Join-Path $RuntimeSource 'mpv'
+if (-not (Test-Path -LiteralPath (Join-Path $MpvSource 'mpv.exe'))) {
+    $Cache = Join-Path $Root "dist\mpv-runtime\$($Pin.version)"
+    if (-not (Test-Path -LiteralPath (Join-Path $Cache 'mpv.exe'))) {
+        Write-Host "    mpv $($Pin.version): downloading the pinned runtime"
+        $Zip = "$Cache.zip"
+        New-Item -ItemType Directory -Force -Path (Split-Path $Zip) | Out-Null
+        Invoke-WebRequest -Uri $Pin.url -OutFile $Zip -UseBasicParsing
+        if ((Get-FileHash $Zip -Algorithm SHA256).Hash.ToLower() -ne $Pin.sha256) { Remove-Item $Zip; throw 'mpv runtime: SHA-256 mismatch' }
+        Expand-Archive -Path $Zip -DestinationPath $Cache -Force
+        Remove-Item $Zip
+    }
+    $MpvSource = $Cache
+}
+# The disc menus on every source need the patched mpv (internal/mpv/httpdisc.go).
+$MpvText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $MpvSource 'mpv.exe')))
+if (-not $MpvText.Contains('Opening Blu-ray folder over HTTP.')) { throw "mpv in $MpvSource lacks the build\mpv patch" }
+Remove-Variable MpvText
+if ((Get-FileHash (Join-Path $MpvSource 'mpv.exe') -Algorithm SHA256).Hash.ToLower() -ne $Pin.exeSha256) {
+    Write-Warning "mpv in $MpvSource is not the pinned build: upload it to the mpv-runtime release and update build\mpv\runtime.json (scripts\README.md)."
 }
 
 if (Test-Path "$Root\.tools\go\bin\go.exe") { $env:PATH = "$Root\.tools\go\bin;$env:PATH" }
@@ -81,8 +102,8 @@ Write-Host '[4/5] Runtime'
 # mpv: the player and its fontconfig only (not its own updater, docs or
 # association scripts).
 New-Item -ItemType Directory -Force -Path "$Stage\runtime\mpv\mpv" | Out-Null
-Copy-Item "$RuntimeSource\mpv\mpv.exe", "$RuntimeSource\mpv\mpv.com" "$Stage\runtime\mpv"
-if (Test-Path "$RuntimeSource\mpv\mpv\fonts.conf") { Copy-Item "$RuntimeSource\mpv\mpv\fonts.conf" "$Stage\runtime\mpv\mpv" }
+Copy-Item "$MpvSource\mpv.exe", "$MpvSource\mpv.com" "$Stage\runtime\mpv"
+if (Test-Path "$MpvSource\mpv\fonts.conf") { Copy-Item "$MpvSource\mpv\fonts.conf" "$Stage\runtime\mpv\mpv" }
 # MediaInfo CLI (BSD-2-Clause), from the repository's runtime\mediainfo.
 $Mi = if (Test-Path "$Root\runtime\mediainfo\MediaInfo.exe") { "$Root\runtime\mediainfo" } else { "$RuntimeSource\mediainfo" }
 if (Test-Path "$Mi\MediaInfo.exe") {

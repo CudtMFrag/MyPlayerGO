@@ -10,6 +10,7 @@
 | `build/windows/installer.iss` | Inno Setup 安装包脚本 |
 | `build/tools/winres/` | 生成程序图标资源 `cmd/myplayergo/rsrc_windows_amd64.syso`（构建时生成，不进 git） |
 | `build/tools/extpack/` | 打包扩展插件的 zip 和清单 |
+| `build/mpv/` | 自己编译的 mpv：补丁、准备脚本、当前版本 `runtime.json` |
 | `scripts/` | 构建脚本（本文件所在目录） |
 
 所有脚本都可以从任意目录运行，它们会切换到仓库根目录。Go 工具链优先使用仓库里的 `.tools\go\bin`，否则用 PATH 里的 `go`（`CGO_ENABLED=0`）。
@@ -48,7 +49,7 @@ MyPlayerGO 通过 GitHub Releases 分发和自动更新。每个版本只上传�
 
 ## 构建
 
-需要 Inno Setup 7（`.tools\InnoSetup\ISCC.exe`，或安装到默认位置），以及 `dist\MyPlayerGO-Portable\runtime` 里的 mpv 和仓库 `runtime\mediainfo` 里的 MediaInfo（这些文件不在 git 里）。扩展（蓝光菜单、画面增强、HDR 分析、OLED 暗室预设）都不打进安装包，见下面的「扩展插件」。
+需要 Inno Setup 7（`.tools\InnoSetup\ISCC.exe`，或安装到默认位置），以及仓库 `runtime\mediainfo` 里的 MediaInfo（不在 git 里）。mpv 用 `dist\MyPlayerGO-Portable\runtime\mpv` 里的；本机没有时，脚本按 `build\mpv\runtime.json` 从 `mpv-runtime` Release 下载并校验（缓存在 `dist\mpv-runtime`），见下面的「mpv」。扩展（蓝光菜单、画面增强、HDR 分析、OLED 暗室预设）都不打进安装包，见下面的「扩展插件」。
 
 ```powershell
 # 1. 修改版本号
@@ -101,6 +102,20 @@ A first-launch guide.
 ## Bug Fixes
 - **accounts** Closing the account sheet no longer flashes the cloud sync sheet
 ```
+
+## mpv
+
+安装包里的 mpv 是自己编译的（mpv-winbuild-cmake 加上 `build\mpv` 里的补丁，蓝光菜单在所有网络共享上都能用靠它，见 `build\mpv\README.md`）。平时发版不重新编译 mpv，只在改了补丁、或要跟进上游 mpv / FFmpeg 时才编。
+
+- 当前用的版本记在 `build\mpv\runtime.json`（下载地址、压缩包和 mpv.exe 的 SHA-256），文件放在固定的预发布 Release `mpv-runtime` 里（标成 pre-release，自动更新不会把它当成新版本）。
+- `build-installer.ps1` 会检查 mpv.exe 里有补丁标记（没有就停止）；本机的 mpv.exe 和 `runtime.json` 记的不一样时给出警告。
+
+换一个新编的 mpv：
+
+1. GitHub Actions 里手动运行「Build mpv」（`.github/workflows/mpv.yml`，不到 2 小时），下载产物 `mpv-x86_64`。
+2. 实测：蓝光菜单（选正片、换音轨、跳章节、回菜单）、杜比视界、普通播放。
+3. 把 `mpv.exe`、`mpv.com`、`mpv\fonts.conf` 打成 `mpv-<版本>-x86_64.zip`（版本取 `mpv.com --version` 第一行），上传：`gh release upload mpv-runtime mpv-<版本>-x86_64.zip`。旧的压缩包留着（旧版本的发版还能复现）。
+4. 更新 `build\mpv\runtime.json` 里的 version、url、sha256、exeSha256，提交；把新 mpv 放进 `dist\MyPlayerGO-Portable\runtime\mpv`。
 
 ## 扩展插件
 
