@@ -645,6 +645,12 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 		levelArg(),
 	)
 	args = append(args, subtitleArgs(st.DefaultSubtitleStyle, st.Settings.FallbackFont)...)
+	// A disc's menu: a still screen (a language choice) ends its title, and
+	// keep-open's pause at the end would still hold the disc after the next
+	// pick (its menu then never draws).
+	if req.BlurayMenu {
+		args = append(args, "--keep-open-pause=no")
+	}
 	args = append(args, hdrArgs(st.DefaultHdrMap, hdrPresetInstalled(c.dataDir(), st.DefaultHdrMap.Preset))...)
 	// The tone lift and the island blur stay loaded for the whole session:
 	// loading a shader rebuilds mpv's pipeline (and restarts its HDR peak

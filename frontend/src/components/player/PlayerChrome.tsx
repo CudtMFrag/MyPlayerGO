@@ -795,7 +795,8 @@ export const PlayerChrome: React.FC<{
   let hint: { text: string; icon?: IconName; seq: number; dim?: boolean };
   if (feedback) hint = { text: feedback.text, icon: feedback.icon, seq: feedback.seq + 20000 };
   else if (s.error) hint = { text: s.error, icon: 'circle-alert', seq: -2 };
-  else if (s.eof) hint = { text: tr('player.eofHint'), seq: -4, dim: true };
+  // A disc's menu decides what follows a title (a still menu screen reads as the end).
+  else if (s.eof && !s.discMenuMode) hint = { text: tr('player.eofHint'), seq: -4, dim: true };
   else if (s.reverse) hint = { text: tr('player.reversingHint'), icon: 'rewind', seq: -3, dim: true };
   else if (chapterTitle) hint = { text: chapterTitle, seq: -5 - s.chapter, dim: true };
   else hint = { text: '', seq: -6, dim: true };
