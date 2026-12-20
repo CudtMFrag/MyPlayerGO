@@ -35,7 +35,8 @@ func TestRunHelperReplacesAppBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Create new v9.0.0 .app bundle and archive it with ditto.
+	// Create new v9.0.0 .app bundle and package it into a UDZO .dmg with an
+	// Applications symlink, matching scripts/build-macos-app.sh.
 	srcRoot := t.TempDir()
 	newApp := filepath.Join(srcRoot, "MyPlayerGO.app")
 	newBin := filepath.Join(newApp, "Contents", "MacOS", "MyPlayerGO")
@@ -48,11 +49,14 @@ func TestRunHelperReplacesAppBundle(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(newApp, "Contents", "marker.txt"), []byte("9.0.0"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink("/Applications", filepath.Join(srcRoot, "Applications")); err != nil {
+		t.Fatal(err)
+	}
 
 	updDir := t.TempDir()
-	archive := filepath.Join(updDir, "MyPlayerGO-9.0.0-macos-arm64.zip")
-	if out, err := exec.Command("/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", newApp, archive).CombinedOutput(); err != nil {
-		t.Fatalf("ditto zip: %v (%s)", err, string(out))
+	archive := filepath.Join(updDir, "MyPlayerGO-9.0.0-macos-arm64.dmg")
+	if out, err := exec.Command("/usr/bin/hdiutil", "create", "-volname", "MyPlayerGO", "-srcfolder", srcRoot, "-ov", "-format", "UDZO", archive).CombinedOutput(); err != nil {
+		t.Fatalf("hdiutil create dmg: %v (%s)", err, string(out))
 	}
 	sum, err := FileSHA256(archive)
 	if err != nil {

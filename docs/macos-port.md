@@ -328,6 +328,35 @@ Homebrew's `ffmpeg` formula builds with `--disable-vulkan` and without `--enable
 
 - **Single self-built FFmpeg 9.1 (`build/mpv/macos/build-libmpv.sh`)**: FFmpeg 9.1 is now built from its pinned release tarball alongside `libbluray` 1.5.1 and `mpv` into `dist/libmpv-macos/`, preserving the bundled codec/TLS/VideoToolbox/AudioToolbox configuration while enabling `--enable-vulkan --enable-libplacebo` (disabling unused embedded `*_vulkan` SPIR-V codecs/filters and debug symbols, plus a fallback definition in `build/mpv/macos/patches/ffmpeg-0001-vulkan-portability-subset.patch` for `VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME`, removed from `vulkan_beta.h` in Vulkan-Headers 1.4.370).
 - **Single bundled copy (`scripts/build-macos-app.sh`)**: Both `Contents/Frameworks/libmpv.2.dylib` and `Contents/MacOS/mpv` link the same relocated FFmpeg 9.1 dylibs inside `Contents/Frameworks/` (no duplicate FFmpeg dylibs, zero Homebrew references). The thumbnailer's `mpv` helper inherits `VK_DRIVER_FILES` / `VK_ICD_FILENAMES` pointing to the bundled `Contents/Resources/vulkan/icd.d/MoltenVK_icd.json` configured by `libmpv_darwin.go`, so `vf=lavfi=[libplacebo=w=320:h=-2:apply_dolbyvision=1:tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=yuv420p]` runs headlessly over MoltenVK with no runtime Homebrew dependency.
-- **Verified**: `Contents/MacOS/mpv --no-config --vf=help` lists `libplacebo`. Against a 1280×720 IPTPQc2 DV P5 sample via `AppAPI.PlayerThumbnail`, mean RGB moved from `(128.57, 108.90, 123.47)` (`MAD = 47.200` vs playback GPU screenshot `(143.58, 138.63, 123.31)`) under the old `scale` fallback to `(142.41, 136.06, 121.22)` (`MAD = 3.155`), with ~`688 ms` cold first frame and `121–147 ms` later uncached seeks (`<1 ms` cached). Update archive size changed from `48.14 MB` (`48,138,327` bytes) to `50.98 MB` (`50,980,395` bytes).
+- **Verified**: `Contents/MacOS/mpv --no-config --vf=help` lists `libplacebo`. Against a 1280×720 IPTPQc2 DV P5 sample via `AppAPI.PlayerThumbnail`, mean RGB moved from `(128.57, 108.90, 123.47)` (`MAD = 47.200` vs playback GPU screenshot `(143.58, 138.63, 123.31)`) under the old `scale` fallback to `(142.41, 136.06, 121.22)` (`MAD = 3.155`), with ~`688 ms` cold first frame and `121–147 ms` later uncached seeks (`<1 ms` cached).
+
+---
+
+## 7. Round 5 Fixes, Load-Speed Tuning & `.dmg` Release
+
+### 7.1 Playback, Windowing & UI Fixes
+
+- **WebDAV Blu-ray ISO direct play with DV P7 FEL (`internal/service/bluray.go`)**:
+  - Previously, WebDAV `.iso` playback when Blu-ray menus were off or unavailable fell through to the raw WebDAV proxy (`/stream/webdav/`), causing FFmpeg's `mpegts` demuxer to fail with immediate EOF. Wired WebDAV ISOs into `playISODirect(req, srv, "http", p)` (reusing the existing `openHTTPImage` + `DoviTS` `/stream/iso/` path). Verified live on a dual-layer DV P7 FEL Blu-ray ISO over WebDAV: plays from `0:00` with `DV P7 FEL`, dual VideoToolbox `p010` decoders (`[el_pair]`), and exact-frame FEL ON vs OFF (`MpvSetDoviEL(false)`) pixel `MAD = 1.293` (`maxDiff = 62`, `sw_fallback = false`).
+- **Warm-load unpause carryover (`internal/mpv/controller.go`)**:
+  - `loadInto()` now resets `pause=false` when loading a new file into a reused `mpv` instance, preventing a previous file's `--keep-open=yes` EOF pause from leaving the next video stuck paused at `0:00`.
+- **Reliable video-area window dragging (`internal/winx/winx_darwin.go`)**:
+  - Replaced the `[NSApp currentEvent]` + `performWindowDragWithEvent:` path (which dropped async WKWebView drag requests after the `5 px` movement threshold) with an AppKit local mouse monitor tracking left-button press/drag/release in Core Graphics coordinates and updating `setFrameOrigin:` clamped below `NSScreen.visibleFrame` top.
+- **Mini player audio waveform on macOS (`internal/winx/winx_darwin.go`, `internal/service/levelwanted_darwin.go`, `internal/mpv/audiolevel.go`)**:
+  - Added `winx.WindowVisibleOnScreen` (`isVisible && !isMiniaturized && occlusionState&NSWindowOcclusionStateVisible != 0`) so the library sidebar's mini player waveform animates whenever the library window is visible alongside a focused player window, while pausing when hidden, minimized, or fully occluded (Windows retains `IsFocused && !IsMinimized`). Hardened `setLevelFilter(true)` to remove any existing `@mpglevel` filter before adding.
+- **Ticket wallet WebKit compositing (`frontend/src/components/ticket/ticket.css`)**:
+  - Kept `.tk-card` on its own compositing layer (`will-change: transform`), isolated `.tk-card-hit`, replaced `filter: drop-shadow(...)` on collapsed rounded-rect `.tk-reveal` cards with equivalent `box-shadow`, and moved `tk-rise` onto `.tk-stage .tk-pass-slot` while keeping the notched `.tk-pass` + `filter: drop-shadow(...)` on a static promoted layer so ticket and shadow animate as one unit in WebKit.
+- **Cold-start load speed (`internal/mpv/ipc_other.go`, `internal/mpv/libmpv_darwin.go`)**:
+  - Changed `dialIPC` retry sleep from a fixed `40 ms` to exponential backoff starting at `2 ms` (cutting `mpv` init→`loadfile` from `41–42 ms` to `17–21 ms`).
+  - Disabled unused built-in Lua scripts (`ytdl`, `auto_profiles`, `commands`, `console`, `positioning`, `select`; kept `stats` for `ToggleOsdStats`), reducing startup scripts from `7` to `1`.
+  - Enabled persistent on-disk `libplacebo` shader caching (`gpu-shader-cache=yes`, `gpu-shader-cache-dir=~/Library/Caches/<AppName>/mpv-shader-cache`), eliminating `44–59 ms` of SPIR-V translation on subsequent cold launches. Cold time-to-first-frame improved from `167 ms` to `156 ms` (local 4K HEVC) and from `206 ms` to `156 ms` (WebDAV 4K HDR MKV).
+
+### 7.2 Built-in TMDB Key & `.dmg` Distribution / Auto-Updater
+
+- **Built-in TMDB key (`scripts/build-macos-app.sh`)**:
+  - Mirrors `scripts/build-installer.ps1`: reads `$MPG_TMDB_KEY` or gitignored `secrets/tmdb.key`, trims whitespace, validates `^[A-Za-z0-9._-]+$` before modifying `$APP_OUT`, injects `-X github.com/WhiteBr1ck/MyPlayerGO/internal/scrape.BuiltinTMDBKey=<key>`, and never echoes the key.
+- **Compressed `.dmg` release & updater (`scripts/build-macos-app.sh`, `internal/update/feed.go`, `internal/update/apply_darwin.go`)**:
+  - `scripts/build-macos-app.sh` now packages `dist/MyPlayerGO-<version>-macos-arm64.dmg` (UDZO compressed, volume name `MyPlayerGO`, containing `MyPlayerGO.app` and an `Applications` symlink) plus `.sha256`, verifying image integrity (`hdiutil verify`), layout, and deep ad-hoc signature on the mounted bundle instead of creating a `.zip`.
+  - `internal/update` selects `MyPlayerGO-<version>-macos-(arm64|amd64|universal).dmg` on darwin (Windows unchanged). `apply_darwin.go` verifies SHA-256, mounts read-only hidden (`hdiutil attach -nobrowse -readonly -noautoopen`), copies `MyPlayerGO.app` out via `ditto`, detaches cleanly, clears quarantine, swaps atomically with rollback, removes the `.dmg`, and relaunches. Verified end-to-end (`0.0.14` → `0.0.99` via `MPG_UPDATE_FEED`, `4.36 s` total, zero leftover mounts).
 
 

@@ -83,7 +83,7 @@ type ghRelease struct {
 
 var (
 	setupName  = regexp.MustCompile(`(?i)^MyPlayerGO-Setup-v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)\.exe$`)
-	macZipName = regexp.MustCompile(`(?i)^MyPlayerGO-v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)-macos-(arm64|amd64|universal)\.zip$`)
+	macDmgName = regexp.MustCompile(`(?i)^MyPlayerGO-v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)-macos-(arm64|amd64|universal)\.dmg$`)
 )
 
 // matchAsset reports whether name is an installable update asset for
@@ -97,7 +97,7 @@ func matchAsset(name, version, goos, goarch string) int {
 			return 2
 		}
 	case "darwin":
-		m := macZipName.FindStringSubmatch(name)
+		m := macDmgName.FindStringSubmatch(name)
 		if m == nil || !strings.EqualFold(m[1], version) {
 			return 0
 		}
