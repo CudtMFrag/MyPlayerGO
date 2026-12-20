@@ -118,6 +118,9 @@ func (g *Gateway) handleWebDAV(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden target", http.StatusForbidden)
 		return
 	}
+	if serveDAVChunked(w, r, srv, target) {
+		return
+	}
 	upReq, err := http.NewRequestWithContext(r.Context(), r.Method, target, nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
