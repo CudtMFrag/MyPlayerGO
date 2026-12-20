@@ -134,7 +134,9 @@ export function isMyGoDesktop(): boolean {
 
 export function getDesktopPlatform(): 'windows' | 'darwin' | 'linux' | 'web' {
   const p = window.mygo?.platform;
-  if (p === 'windows' || p === 'darwin' || p === 'linux') return p;
+  // mygo names Windows "win32" (as Node does).
+  if (p === 'windows' || p === 'win32') return 'windows';
+  if (p === 'darwin' || p === 'linux') return p;
   return 'web';
 }
 
