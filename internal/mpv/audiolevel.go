@@ -30,12 +30,12 @@ func (c *Controller) setLevelFilter(on bool) {
 }
 
 // watchLevel reads the level eight times a second while the file plays.
-func (c *Controller) watchLevel(cmd *exec.Cmd, seq int64) {
+func (c *Controller) watchLevel(cmd *exec.Cmd, proc mpvProc, seq int64) {
 	t := time.NewTicker(125 * time.Millisecond)
 	defer t.Stop()
 	for range t.C {
 		c.mu.Lock()
-		if seq != c.sessionSeq.Load() || c.cmd != cmd {
+		if seq != c.sessionSeq.Load() || c.cmd != cmd || c.proc != proc {
 			c.mu.Unlock()
 			return
 		}

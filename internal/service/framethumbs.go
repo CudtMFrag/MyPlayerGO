@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
 )
 
 // Frame thumbnails: a still from about a third into a file, for wide cards
@@ -28,19 +30,24 @@ import (
 const frameCacheCap = 256 << 20
 
 type frameThumbs struct {
-	dir  string
-	sem  chan struct{}
-	mu   sync.Mutex
-	busy map[string]*sync.WaitGroup
-	fail map[string]time.Time // recently failed keys, not retried at once
+	ctx    context.Context
+	cancel context.CancelFunc
+	dir    string
+	sem    chan struct{}
+	mu     sync.Mutex
+	busy   map[string]*sync.WaitGroup
+	fail   map[string]time.Time // recently failed keys, not retried at once
 }
 
 func (a *AppAPI) startFrameThumbs() {
+	ctx, cancel := context.WithCancel(context.Background())
 	ft := &frameThumbs{
-		dir:  filepath.Join(a.store.DataDir, "thumbs"),
-		sem:  make(chan struct{}, 2),
-		busy: map[string]*sync.WaitGroup{},
-		fail: map[string]time.Time{},
+		ctx:    ctx,
+		cancel: cancel,
+		dir:    filepath.Join(a.store.DataDir, "thumbs"),
+		sem:    make(chan struct{}, 2),
+		busy:   map[string]*sync.WaitGroup{},
+		fail:   map[string]time.Time{},
 	}
 	_ = os.MkdirAll(ft.dir, 0o755)
 	a.frames = ft
@@ -48,8 +55,18 @@ func (a *AppAPI) startFrameThumbs() {
 	go ft.trim()
 }
 
-// FrameThumbsEnabled says whether a file (by path) gets frame thumbnails.
-func (a *AppAPI) frameThumbAllowed(path string) bool {
+// CloseFrameThumbs cancels any in-flight frame-thumbnail helper processes.
+func (a *AppAPI) CloseFrameThumbs() {
+	if a.frames != nil && a.frames.cancel != nil {
+		a.frames.cancel()
+	}
+}
+
+// FrameThumbsEnabled says whether a file (by server and path) gets frame thumbnails.
+func (a *AppAPI) frameThumbAllowed(serverID, path string) bool {
+	if vfs.IsAudioFile(path) {
+		return false
+	}
 	mode := a.store.Snapshot().Settings.FrameThumbs
 	switch mode {
 	case "off":
@@ -57,12 +74,15 @@ func (a *AppAPI) frameThumbAllowed(path string) bool {
 	case "on":
 		return true
 	default:
-		return isLocalFile(path)
+		return isLocalFile(serverID, path)
 	}
 }
 
-func isLocalFile(p string) bool {
+func isLocalFile(serverID, p string) bool {
 	if len(p) > 2 && p[1] == ':' && (p[2] == '\\' || p[2] == '/') {
+		return true
+	}
+	if runtime.GOOS != "windows" && strings.HasPrefix(p, "/") && (serverID == "" || serverID == "local") {
 		return true
 	}
 	return false
@@ -71,7 +91,7 @@ func isLocalFile(p string) bool {
 func (a *AppAPI) handleFrameThumb(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	serverID, path := q.Get("server"), q.Get("path")
-	if path == "" || a.frames == nil || !a.frameThumbAllowed(path) {
+	if path == "" || a.frames == nil || !a.frameThumbAllowed(serverID, path) {
 		http.NotFound(w, r)
 		return
 	}
@@ -151,7 +171,11 @@ func (ft *frameThumbs) grab(exe, src, dst string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	base := ft.ctx
+	if base == nil {
+		base = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(base, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe,
 		"--no-config", "--vo=image", "--vo-image-format=jpg", "--vo-image-jpeg-quality=82",
@@ -175,6 +199,8 @@ func (ft *frameThumbs) grab(exe, src, dst string) error {
 
 // trim keeps the cache under its cap, dropping the least recently used.
 func (ft *frameThumbs) trim() {
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
 	for {
 		entries, _ := os.ReadDir(ft.dir)
 		type f struct {
@@ -204,7 +230,11 @@ func (ft *frameThumbs) trim() {
 				}
 			}
 		}
-		time.Sleep(10 * time.Minute)
+		select {
+		case <-ft.ctx.Done():
+			return
+		case <-t.C:
+		}
 	}
 }
 

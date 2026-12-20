@@ -373,6 +373,17 @@ input::-ms-clear { display: none; }
   overflow-x: hidden;
   scrollbar-gutter: stable;
 }
+/* WebKit on macOS ignores scrollbar-gutter: stable when system overlay
+   scrollbars are enabled, even though custom ::-webkit-scrollbar rules still
+   occupy layout width once overflowing. Keep the vertical gutter permanently
+   reserved on primary scroll panes so page-in animations and short-to-long
+   page switches never shift width; Windows layout stays identical. */
+.main-scroll,
+.side-scroll,
+.iptv-rail,
+.iptv-pane {
+  overflow-y: scroll;
+}
 /* Overlay-style scrollbars, as on macOS: the thumb appears while the area
    scrolls (data-scrolling, set by lib/scrollbars.ts) or when the pointer is
    over it, then fades out. The colour is a registered custom property, so
@@ -917,8 +928,11 @@ input::-ms-clear { display: none; }
 /* The full-screen bars dissolve in and out with a blur, without moving
    (mpv's blur under the islands fades in the same 300 ms). */
 .chrome-fade { transition: opacity 300ms var(--ease-out), filter 300ms var(--ease-out); }
+.chrome-snap { transition: none !important; }
 .chrome-hidden-top,
 .chrome-hidden-bottom { opacity: 0; filter: blur(10px); pointer-events: none; }
+.player-title-fade { transition: opacity 180ms var(--ease-out); }
+.player-title-hidden { opacity: 0; transition: none !important; }
 @keyframes center-pop {
   0% { opacity: 0; transform: scale(0.6); }
   30% { opacity: 1; transform: scale(1); }

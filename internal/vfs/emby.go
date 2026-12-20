@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +18,12 @@ import (
 
 // Jellyfin and Emby share the MediaBrowser API.
 
-const mbAuthHeader = `MediaBrowser Client="MyPlayerGO", Device="Windows", DeviceId="myplayergo-windows", Version="1.0.0"`
+var mbAuthHeader = func() string {
+	if runtime.GOOS == "darwin" {
+		return `MediaBrowser Client="MyPlayerGO", Device="macOS", DeviceId="myplayergo-macos", Version="1.0.0"`
+	}
+	return `MediaBrowser Client="MyPlayerGO", Device="Windows", DeviceId="myplayergo-windows", Version="1.0.0"`
+}()
 
 type mbSession struct {
 	token  string

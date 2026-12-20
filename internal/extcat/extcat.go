@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -45,21 +46,30 @@ const (
 
 // Package is a downloadable extension: its install folder under
 // <data>\extensions and the version build/tools/extpack packs. Asset names
-// its zip when the id without "ext-" doesn't.
+// its zip when the id without "ext-" doesn't. PlatformSpecific marks packages
+// whose archive carries OS/arch binaries (such as the BD-J JRE).
 type Package struct {
-	ID       string
-	Dir      string
-	Version  string
-	Category string
-	Asset    string
+	ID               string
+	Dir              string
+	Version          string
+	Category         string
+	Asset            string
+	PlatformSpecific bool
 }
+
+// DefaultWindowsPlatform is the legacy untagged platform for platform-specific
+// packages, kept compatible with Windows builds that predate the platform field.
+const DefaultWindowsPlatform = "windows-amd64"
+
+// CurrentPlatform returns the running client's "<goos>-<goarch>" identifier.
+func CurrentPlatform() string { return runtime.GOOS + "-" + runtime.GOARCH }
 
 // Packages are the extensions the catalogue may carry. 画面增强
 // (ext-enhance) is Anime4K's shaders: installing it turns the feature on.
 // Builds up to 0.0.2 downloaded those as ext-anime4k, an entry the
 // manifest keeps for them.
 var Packages = []Package{
-	{ID: "ext-bdj-menu", Dir: "bdj", Version: "1.0", Category: CatInteract},
+	{ID: "ext-bdj-menu", Dir: "bdj", Version: "1.0", Category: CatInteract, PlatformSpecific: true},
 	{ID: "ext-enhance", Dir: "anime4k", Version: "1.0", Category: CatQuality},
 	{ID: "ext-hdr-falsecolor", Dir: "hdr-analysis", Version: "1.0", Category: CatPro, Asset: "hdr-analysis"},
 	{ID: "ext-oled-preset", Dir: "oled-preset", Version: "1.0", Category: CatQuality},
@@ -122,11 +132,34 @@ func parseVersion(v string) ([2]int, bool) {
 
 // ZipName is a package's asset name: "bdj-menu-1.0.zip".
 func ZipName(id, version string) string {
+	return ZipNameFor(id, version, "")
+}
+
+// ZipNameFor returns the asset name for a package and optional platform.
+// Empty or DefaultWindowsPlatform keeps the original Windows asset name.
+func ZipNameFor(id, version, platform string) string {
 	name := strings.TrimPrefix(id, "ext-")
 	if p, ok := PackageByID(id); ok && p.Asset != "" {
 		name = p.Asset
 	}
+	if platform != "" && platform != DefaultWindowsPlatform {
+		return name + "-" + version + "-" + platform + ".zip"
+	}
 	return name + "-" + version + ".zip"
+}
+
+// PlatformRank orders entries for the same package ID so untagged / Windows
+// entries always precede other platforms (older Windows clients without
+// platform filtering take the first matching entry).
+func PlatformRank(platform string) int {
+	switch platform {
+	case "":
+		return 0
+	case DefaultWindowsPlatform:
+		return 1
+	default:
+		return 2
+	}
 }
 
 // FeedURL is the manifest's address: MPG_EXTENSIONS_FEED (tests), else the
@@ -151,6 +184,10 @@ type Entry struct {
 	ID       string `json:"id"`
 	Version  string `json:"version"`
 	Category string `json:"category"`
+	// Platform restricts the entry to one "<os>-<arch>" target (e.g.
+	// "darwin-arm64"). Empty matches all platforms for platform-independent
+	// packages, and DefaultWindowsPlatform for legacy platform-specific entries.
+	Platform string `json:"platform,omitempty"`
 	Size     int64  `json:"size"`
 	SHA256   string `json:"sha256"`
 	URL      string `json:"url"`
@@ -161,17 +198,42 @@ type Entry struct {
 	ABI int `json:"abi,omitempty"`
 }
 
-// Find returns the entry of id, or nil.
+// MatchesPlatform reports whether e is valid for platform ("<os>-<arch>").
+func (e Entry) MatchesPlatform(platform string) bool {
+	if e.Platform != "" {
+		return e.Platform == platform
+	}
+	if p, ok := PackageByID(e.ID); ok && p.PlatformSpecific {
+		return platform == DefaultWindowsPlatform
+	}
+	return true
+}
+
+// Find returns the entry of id matching the current platform, or nil.
 func (m *Manifest) Find(id string) *Entry {
+	return m.FindFor(id, CurrentPlatform())
+}
+
+// FindFor returns the entry of id matching platform, preferring an exact
+// platform tag over an untagged entry.
+func (m *Manifest) FindFor(id, platform string) *Entry {
 	if m == nil {
 		return nil
 	}
+	var fallback *Entry
 	for i := range m.Extensions {
-		if m.Extensions[i].ID == id {
-			return &m.Extensions[i]
+		e := &m.Extensions[i]
+		if e.ID != id || !e.MatchesPlatform(platform) {
+			continue
+		}
+		if e.Platform == platform {
+			return e
+		}
+		if fallback == nil {
+			fallback = e
 		}
 	}
-	return nil
+	return fallback
 }
 
 // ErrNoCatalog: the catalogue isn't published (404: no release yet, or the

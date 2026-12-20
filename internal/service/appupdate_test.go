@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -25,10 +26,14 @@ func TestManualCheckOnlyReports(t *testing.T) {
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
+	assetName := "MyPlayerGO-Setup-9.0.0.exe"
+	if runtime.GOOS == "darwin" {
+		assetName = "MyPlayerGO-9.0.0-macos-" + runtime.GOARCH + ".zip"
+	}
 	mux.HandleFunc("/latest", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"tag_name":"v9.0.0","body":"notes","html_url":"%s/page","assets":[{"name":"MyPlayerGO-Setup-9.0.0.exe","browser_download_url":"%s/setup.exe","size":%d,"digest":"sha256:%s"}]}`, srv.URL, srv.URL, len(payload), hex.EncodeToString(sum[:]))
+		fmt.Fprintf(w, `{"tag_name":"v9.0.0","body":"notes","html_url":"%s/page","assets":[{"name":"%s","browser_download_url":"%s/pkg","size":%d,"digest":"sha256:%s"}]}`, srv.URL, assetName, srv.URL, len(payload), hex.EncodeToString(sum[:]))
 	})
-	mux.HandleFunc("/setup.exe", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/pkg", func(w http.ResponseWriter, _ *http.Request) {
 		assetHits.Add(1)
 		_, _ = w.Write(payload)
 	})
@@ -68,7 +73,7 @@ func TestManualCheckOnlyReports(t *testing.T) {
 	}
 	select {
 	case ap := <-got:
-		if ap.version != "9.0.0" || !ap.relaunch || filepath.Base(ap.file) != "MyPlayerGO-Setup-9.0.0.exe" {
+		if ap.version != "9.0.0" || !ap.relaunch || filepath.Base(ap.file) != assetName {
 			t.Fatalf("applied %+v", ap)
 		}
 	case <-time.After(5 * time.Second):

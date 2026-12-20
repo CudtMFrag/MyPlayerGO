@@ -7,7 +7,7 @@ import { PlayerCard, fmtSpeed } from './PlayerCards';
 import { BusySpinner, ScrubBubble } from './PopupLayerView';
 import { setStatsOpen, splashFormat, statsOpen, usePopupSender, useStatsOpen, type BusyState, type CardKind, type PopupMessage, type ScrubPreview } from './popupLayer';
 import { currentTime, useTicker, type PlayerController } from './usePlayer';
-import { desktopBridge } from '../../lib/bridge';
+import { desktopBridge, hasModKey, isMacOS, modKbd } from '../../lib/bridge';
 import { featuresFromSnapshot } from '../../lib/features';
 import { FeatureBadges } from '../FeatureBadges';
 import { StatsOverlay } from './StatsOverlay';
@@ -25,7 +25,7 @@ import { t, useT } from '../../i18n';
 import { FLOAT_SEL, islandAlpha, islandPump, pushIsland, touchesFloat } from './islandBlur';
 import { useBlurOff } from '../../lib/blurPref';
 
-export type ChromeSurface = 'window' | 'overlay' | 'sim';
+export type ChromeSurface = 'window' | 'overlay' | 'sim' | 'unified';
 
 /** The windowed player's top bar; the caption buttons sit in it. */
 const TOP_H = 50;
@@ -81,13 +81,15 @@ export const PlayerChrome: React.FC<{
   const tr = useT();
   const s = ctl.snap;
   const fullscreen = ctl.win.fullscreen;
-  // Overlay layout: the desktop overlay window, or the simulator in full screen.
-  const overlayLayout = surface === 'overlay' || (surface === 'sim' && fullscreen);
+  const transitioning = Boolean(ctl.win.transitioning);
+  // Overlay layout: the desktop overlay window, or unified/simulator in full screen.
+  const overlayLayout = surface === 'overlay' || ((surface === 'sim' || surface === 'unified') && fullscreen);
+  const desktopWin = surface === 'window' || surface === 'unified';
   // The desktop window's bars float things over the native picture through
   // the popup layer (another window); everywhere else they draw in place.
   const remote = surface === 'window';
   // 画质增强: the player window hands the kept setup to each new mpv.
-  useEnhanceSync(surface === 'window' ? ctl : { kind: 'sim', snap: ctl.snap });
+  useEnhanceSync(desktopWin ? ctl : { kind: 'sim', snap: ctl.snap });
   // The extension list (HDR 分析 and 画面增强 depend on theirs), kept live.
   useExtensions();
   const enhanceLit = enhanceActive(useEnhance());
@@ -383,36 +385,58 @@ export const PlayerChrome: React.FC<{
     if (!chromeShown) setCard(null);
   }, [chromeShown]);
 
-  /* ---------- Blur under the islands (full screen) ---------- */
-  // The picture is another window, out of reach of any page blur: mpv blurs
-  // the spots under the islands itself (a shader), told where they are, and
-  // a soft region behind the title. Its strength fades with the bars.
+  /* ---------- Blur under the islands (full screen + unified windowed) ---------- */
+  // The picture is a native surface, out of reach of any page blur: mpv blurs
+  // the spots under floating cards/islands itself (a shader), told where they
+  // are in video-surface coordinates (whole window in full screen, inset
+  // video box between the top and bottom bars when windowed on macOS).
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const videoBoxRef = useRef<HTMLDivElement | null>(null);
   const blur = useRef({ level: 0, timer: 0, rects: [] as number[], title: [] as number[], key: '' });
   const blurOff = useBlurOff();
+  const islandBlurOn = (surface === 'overlay' || surface === 'unified') && ctl.kind === 'mpv' && !transitioning;
   useEffect(() => {
-    if (surface !== 'overlay' || ctl.kind !== 'mpv') return;
+    if (!islandBlurOn) return;
     const b = blur.current;
-    // Something over the picture keeps the blur on: the bars, a prompt, the
-    // statistics panel (it stays when the bars hide).
-    const target = chromeShown || cueOn || skipOn || statsOn ? 1 : 0;
+    // Full screen blurs bars, title, and floats (fading with the bars);
+    // unified windowed mode blurs only floating cards/overlays over the video.
+    const windowedUnified = !overlayLayout;
+    const target = windowedUnified ? 1 : chromeShown || cueOn || skipOn || statsOn ? 1 : 0;
     const measure = () => {
       const root = rootRef.current;
       if (!root) return;
-      const W = window.innerWidth;
-      const H = window.innerHeight;
-      const rects: number[] = [];
-      if (blurOff) {
+      if (blurOff || (windowedUnified && s.audio)) {
         b.rects = [];
         b.title = [];
         return;
       }
+      let ox = 0;
+      let oy = 0;
+      let W = window.innerWidth;
+      let H = window.innerHeight;
+      if (windowedUnified) {
+        const vr = videoBoxRef.current?.getBoundingClientRect();
+        if (!vr || vr.width < 2 || vr.height < 2) {
+          b.rects = [];
+          b.title = [];
+          return;
+        }
+        ox = vr.left;
+        oy = vr.top;
+        W = vr.width;
+        H = vr.height;
+      }
+      if (W < 2 || H < 2) return;
+      const rects: number[] = [];
       // What floats (a card, the statistics panel, the 生成观影票根 and
       // 跳过片头 prompts) first, each as strong as it is shown (a card
-      // fading in takes its blur with it); then the bars' islands, which
-      // fade with the level. Floats first: the islands alone can fill the
-      // shader's slots, and a card left out had no blur at all.
-      root.querySelectorAll<HTMLElement>(FLOAT_SEL).forEach((el) => pushIsland(rects, el, W, H, islandAlpha(el)));
+      // fading in takes its blur with it); then full-screen bar islands.
+      root.querySelectorAll<HTMLElement>(FLOAT_SEL).forEach((el) => pushIsland(rects, el, W, H, islandAlpha(el), ox, oy));
+      if (windowedUnified) {
+        b.rects = rects;
+        b.title = [];
+        return;
+      }
       // The islands fade with their bars. When everything goes the level
       // fades it all (the islands stay full until then); when something
       // floating stays (statistics, a prompt) the islands fade by
@@ -420,46 +444,54 @@ export const PlayerChrome: React.FC<{
       const fading = target === 0;
       root.querySelectorAll<HTMLElement>('.pod.glass').forEach((el) => {
         const bar = el.closest<HTMLElement>('.chrome-fade');
-        pushIsland(rects, el, W, H, fading || !bar ? 1 : islandAlpha(bar));
+        pushIsland(rects, el, W, H, fading || !bar ? 1 : islandAlpha(bar), ox, oy);
       });
       b.rects = rects;
       const t = root.querySelector<HTMLElement>('.fs-title')?.getBoundingClientRect();
       b.title = (chromeShown || fading) && t && t.width > 2 ? [t.left / W, t.top / H, t.width / W, t.height / H, 0.07] : [];
     };
     const push = (level: number) => {
-      const key = `${level}|${b.rects.map((v) => v.toFixed(4)).join(',')}|${b.title.join(',')}`;
+      const hasAny = b.rects.length > 0 || b.title.length > 0;
+      const hide = level <= 0 || !hasAny;
+      const key = hide ? 'hide' : `${level}|${b.rects.map((v) => v.toFixed(4)).join(',')}|${b.title.join(',')}`;
       if (key === b.key) return;
       b.key = key;
-      b.level = level;
-      void desktopBridge.mpvSetIslandBlur(level <= 0 || (!b.rects.length && !b.title.length) ? { mode: 'hide' } : { mode: 'show', rects: b.rects, title: b.title, level }).catch(() => {});
+      b.level = windowedUnified ? (hide ? 0 : 1) : level;
+      void desktopBridge.mpvSetIslandBlur(hide ? { mode: 'hide' } : { mode: 'show', rects: b.rects, title: b.title, level }).catch(() => {});
     };
     b.key = '';
     measure();
-    // Fade to the target along the bars' own ease-out curve (they fade
-    // fast at first). The blur is drawn by mpv a frame or two after it is
-    // asked, so going out it runs ahead (220 ms against the bars' 300):
-    // it used to trail them linearly and left a blurred patch behind.
-    const from = b.level;
-    const dur = target < from ? 220 : 300;
-    const t0 = performance.now();
     window.clearInterval(b.timer);
-    if (from === target) push(target);
-    else
-      b.timer = window.setInterval(() => {
-        const t = Math.min(1, (performance.now() - t0) / dur);
-        const e = 1 - Math.pow(1 - t, 3);
-        push(t >= 1 ? target : Math.round((from + (target - from) * e) * 100) / 100);
-        if (t >= 1) window.clearInterval(b.timer);
-      }, 30);
+    if (windowedUnified) {
+      push(1);
+    } else {
+      // Fade to the target along the bars' own ease-out curve (they fade
+      // fast at first). The blur is drawn by mpv a frame or two after it is
+      // asked, so going out it runs ahead (220 ms against the bars' 300):
+      // it used to trail them linearly and left a blurred patch behind.
+      const from = b.level;
+      const dur = target < from ? 220 : 300;
+      const t0 = performance.now();
+      if (from === target) push(target);
+      else
+        b.timer = window.setInterval(() => {
+          const t = Math.min(1, (performance.now() - t0) / dur);
+          const e = 1 - Math.pow(1 - t, 3);
+          push(t >= 1 ? target : Math.round((from + (target - from) * e) * 100) / 100);
+          if (t >= 1) window.clearInterval(b.timer);
+        }, 30);
+    }
     // While something floating pops in or out (it mounts after this effect
     // ran), follow it frame by frame: where it is and how far it has faded.
     const pump = islandPump((final) => {
       if (final) b.key = '';
       measure();
-      if (b.level > 0) push(b.level);
+      if (windowedUnified) push(1);
+      else if (b.level > 0) push(b.level);
     });
     const ro = new ResizeObserver(() => pump.kick(80));
     if (rootRef.current) ro.observe(rootRef.current);
+    if (videoBoxRef.current) ro.observe(videoBoxRef.current);
     if (bottomRef.current) ro.observe(bottomRef.current);
     const watchFloats = () => rootRef.current?.querySelectorAll<HTMLElement>(FLOAT_SEL).forEach((el) => ro.observe(el));
     watchFloats();
@@ -469,41 +501,59 @@ export const PlayerChrome: React.FC<{
       pump.kick();
     });
     if (rootRef.current) mo.observe(rootRef.current, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state', 'style'] });
+    const onWinResize = () => pump.kick(80);
+    window.addEventListener('resize', onWinResize);
     pump.kick(300);
     return () => {
       window.clearInterval(b.timer);
       pump.stop();
       ro.disconnect();
       mo.disconnect();
+      window.removeEventListener('resize', onWinResize);
     };
-  }, [surface, ctl.kind, chromeShown, s.chapters.length, ctl.netSpeedPinned, s.logoUrl, s.title, card, statsOn, cueOn, skipOn, blurOff]);
+  }, [islandBlurOn, overlayLayout, chromeShown, s.audio, s.chapters.length, ctl.netSpeedPinned, s.logoUrl, s.title, card, statsOn, cueOn, skipOn, blurOff]);
   useEffect(() => {
-    if (surface !== 'overlay' || ctl.kind !== 'mpv') return;
+    if (!islandBlurOn) return;
     const b = blur.current;
     return () => {
       b.level = 0;
       void desktopBridge.mpvSetIslandBlur({ mode: 'off' }).catch(() => {});
     };
-  }, [surface, ctl.kind]);
+  }, [islandBlurOn]);
   /* ---------- Insets for the native picture (window) ---------- */
   const lastInsets = useRef('');
   const reportInsets = useCallback(() => {
-    if (surface !== 'window' || !onInsets) return;
+    if (!desktopWin || overlayLayout || transitioning || !onInsets) return;
+    if (surface === 'unified' && videoBoxRef.current) {
+      const vr = videoBoxRef.current.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const snap = (v: number) => Math.max(0, Math.round(v * dpr) / dpr);
+      const top = snap(vr.top);
+      const left = snap(vr.left);
+      const right = snap(window.innerWidth - vr.right);
+      const bottom = snap(window.innerHeight - vr.bottom);
+      const key = `${top},${right},${bottom},${left}`;
+      if (key === lastInsets.current) return;
+      lastInsets.current = key;
+      onInsets(top, right, bottom, left);
+      return;
+    }
     const bottom = bottomRef.current?.offsetHeight ?? 0;
     const key = `${TOP_H},${bottom}`;
     if (key === lastInsets.current) return;
     lastInsets.current = key;
     onInsets(TOP_H, 0, bottom, 0);
-  }, [surface, onInsets]);
+  }, [desktopWin, surface, overlayLayout, transitioning, onInsets]);
   useLayoutEffect(() => {
-    reportInsets();
+    if (overlayLayout) lastInsets.current = '';
+    else reportInsets();
   });
   useEffect(() => {
-    if (surface !== 'window') return;
+    if (!desktopWin || overlayLayout) return;
     const ro = new ResizeObserver(() => reportInsets());
     if (bottomRef.current) ro.observe(bottomRef.current);
     return () => ro.disconnect();
-  }, [surface, reportInsets]);
+  }, [desktopWin, overlayLayout, reportInsets]);
 
   /* ---------- Actions with feedback ---------- */
   const actions = useMemo(
@@ -597,6 +647,8 @@ export const PlayerChrome: React.FC<{
       if (el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') return;
       const c = ctlRef.current;
       const k = e.key;
+      const mod = hasModKey(e);
+      if (isMacOS() && e.metaKey && !['m', 'M', 'p', 'P', 's', 'S', 'w', 'W'].includes(k)) return;
       let handled = true;
       if (c.snap.discMenuActive && !card) {
         if (k === 'ArrowUp') c.discNav('up');
@@ -609,11 +661,11 @@ export const PlayerChrome: React.FC<{
           if (c.win.fullscreen) c.windowAction('exit-fullscreen');
           else c.discNav('prev');
         } else if (k === 'f' || k === 'F') actions.fullscreen();
-        else if ((k === 'm' || k === 'M') && e.ctrlKey) {
+        else if ((k === 'm' || k === 'M') && mod) {
           c.discNav('menu');
           flash(t('player.blurayMainMenu'), 'disc');
-        } else if ((k === 'p' || k === 'P') && e.ctrlKey) c.discNav('popup');
-        else if ((k === 'w' || k === 'W') && e.ctrlKey) c.windowAction('close');
+        } else if ((k === 'p' || k === 'P') && mod) c.discNav('popup');
+        else if ((k === 'w' || k === 'W') && mod) c.windowAction('close');
         else handled = false;
         // The keys drive the disc's menu: the player's bars stay hidden.
         if (handled) e.preventDefault();
@@ -638,7 +690,7 @@ export const PlayerChrome: React.FC<{
       else if (k === 'j' || k === 'J') actions.step(-1);
       else if (k === 'ArrowUp') actions.volumeBy(5);
       else if (k === 'ArrowDown') actions.volumeBy(-5);
-      else if ((k === 'm' || k === 'M') && e.ctrlKey && (c.snap.discMenuMode || c.snap.hasBlurayMenu)) {
+      else if ((k === 'm' || k === 'M') && mod && (c.snap.discMenuMode || c.snap.hasBlurayMenu)) {
         if (c.snap.discMenuMode) {
           c.discNav('menu');
           flash(t('player.blurayMainMenu'), 'disc');
@@ -646,7 +698,7 @@ export const PlayerChrome: React.FC<{
           c.openBlurayMenu();
           flash(t('player.backToDiscMenu'), 'disc');
         }
-      } else if ((k === 'p' || k === 'P') && e.ctrlKey && c.snap.discMenuMode) {
+      } else if ((k === 'p' || k === 'P') && mod && c.snap.discMenuMode) {
         c.discNav('popup');
         flash(t('player.popupMenu'), 'list');
       } else if (k === 'm' || k === 'M') actions.toggleMute();
@@ -662,7 +714,7 @@ export const PlayerChrome: React.FC<{
       else if (k === 'PageDown' || k === 'n' || k === 'N') actions.chapter(1);
       else if (k === 'PageUp' || k === 'p' || k === 'P') actions.chapter(-1);
       else if (k === 's' || k === 'S') {
-        if (e.ctrlKey) void actions.screenshot();
+        if (mod) void actions.screenshot();
         else toggleCardByKey('subtitle');
       } else if (k === 'a' || k === 'A') toggleCardByKey('audio');
       else if ((k === 'i' || k === 'I') && e.shiftKey) setStatsOpen(!statsOpen());
@@ -679,13 +731,13 @@ export const PlayerChrome: React.FC<{
         }
       } else if (k === 'h' || k === 'H') toggleCardByKey('picture');
       else if (k === 'r' || k === 'R') toggleCardByKey('aspect');
-      else if ((k === 'w' || k === 'W') && e.ctrlKey) c.windowAction('close');
+      else if ((k === 'w' || k === 'W') && mod) c.windowAction('close');
       else if (k === 'PrintScreen') void actions.screenshot();
       else if (k === 'Home') {
         c.seek(0);
         flash(t('detail.fromStart'), 'rewind');
       } else if (k === 'End' && c.snap.duration > 0) c.seek(c.snap.duration - 3);
-      else if (/^[0-9]$/.test(k) && !e.ctrlKey && c.snap.duration > 0) {
+      else if (/^[0-9]$/.test(k) && !e.ctrlKey && !e.metaKey && c.snap.duration > 0) {
         c.seek((Number(k) / 10) * c.snap.duration);
         flash(t('player.jumpPct', { pct: `${k}0` }), 'fast-forward');
       } else handled = false;
@@ -728,7 +780,7 @@ export const PlayerChrome: React.FC<{
     if (remote && cueHitAt(ctlRef.current.snap.path, e.clientX - origin().x, e.clientY - origin().y, false)) return;
     // The popup layer's 跳过 pill, likewise.
     if (remote && pillHitAt(ctlRef.current, e.clientX - origin().x, e.clientY - origin().y, false)) return;
-    if (surface !== 'window' || fullscreen || e.button !== 0 || card) return;
+    if (!desktopWin || fullscreen || e.button !== 0 || card) return;
     const x0 = e.clientX;
     const y0 = e.clientY;
     const onMove = (ev: PointerEvent) => {
@@ -844,7 +896,7 @@ export const PlayerChrome: React.FC<{
   // Windowed: a bar above the picture with the window's caption buttons.
   // Full screen: no bar at all, only floating islands over the picture.
   const topBar = overlayLayout ? (
-    <div className={`pointer-events-none relative z-20 flex shrink-0 items-start justify-between gap-3 px-4 pt-4 chrome-fade ${chromeShown ? '' : 'chrome-hidden-top'}`} data-tip-mode={tipMode}>
+    <div className={`pointer-events-none relative z-20 flex shrink-0 items-start justify-between gap-3 px-4 pt-4 chrome-fade ${chromeShown && !transitioning ? '' : 'chrome-hidden-top'} ${transitioning ? 'chrome-snap' : ''}`} data-tip-mode={tipMode}>
       <div className="fs-title pointer-events-auto max-w-[min(680px,62vw)] pt-2 pl-2" {...hover}>
         {titleBlock}
       </div>
@@ -852,12 +904,16 @@ export const PlayerChrome: React.FC<{
   ) : (
     <div
       className="app-drag player-bar player-bar-top relative z-20 flex shrink-0 items-center gap-3 pl-4"
-      style={{ height: TOP_H, paddingRight: surface === 'window' ? 'calc(var(--mygo-titlebar-inset-right, 138px) + 12px)' : 12 }}
+      style={{
+        height: TOP_H,
+        paddingLeft: surface === 'unified' ? 'calc(var(--mygo-titlebar-inset-left, 0px) + 16px)' : undefined,
+        paddingRight: surface === 'window' ? 'calc(var(--mygo-titlebar-inset-right, 138px) + 12px)' : surface === 'unified' ? 'calc(var(--mygo-titlebar-inset-right, 0px) + 12px)' : 12,
+      }}
       data-tip-mode={tipMode}
       {...hover}
     >
-      <div className="min-w-0 flex-1">{titleBlock}</div>
-      {surface === 'window' && !s.discMenuActive && (
+      <div className={`player-title-fade min-w-0 flex-1 ${transitioning ? 'player-title-hidden' : ''}`}>{titleBlock}</div>
+      {desktopWin && !s.discMenuActive && (
         <button
           type="button"
           onClick={() => ctl.windowAction('background')}
@@ -878,7 +934,7 @@ export const PlayerChrome: React.FC<{
   const bottomBar = (
     <div
       ref={bottomRef}
-      className={`relative z-20 shrink-0 px-3 pt-2 pb-3 ${overlayLayout ? `pointer-events-none chrome-fade px-4 pb-4 ${chromeShown ? '' : 'chrome-hidden-bottom'}` : 'player-bar player-bar-bottom'}`}
+      className={`relative z-20 shrink-0 px-3 pt-2 pb-3 ${overlayLayout ? `pointer-events-none chrome-fade px-4 pb-4 ${chromeShown && !transitioning ? '' : 'chrome-hidden-bottom'} ${transitioning ? 'chrome-snap' : ''}` : 'player-bar player-bar-bottom'}`}
       data-tip-mode={tipMode}
     >
       <div className={`pod scrub-pod pointer-events-auto relative ${overlayLayout ? 'glass' : ''}`} {...hover}>
@@ -900,7 +956,7 @@ export const PlayerChrome: React.FC<{
               <Glyph name="arrow-left" size={13} strokeWidth={2} />
               {tr('common.back')}
             </button>
-            <button type="button" onClick={() => ctl.discNav('menu')} data-tip={tr('player.backToDiscMenu')} data-tip-kbd="Ctrl M" className="btn pod-btn app-no-drag h-[28px] gap-1.5 px-3 text-[12px] font-medium text-white/85">
+            <button type="button" onClick={() => ctl.discNav('menu')} data-tip={tr('player.backToDiscMenu')} data-tip-kbd={modKbd('M')} className="btn pod-btn app-no-drag h-[28px] gap-1.5 px-3 text-[12px] font-medium text-white/85">
               <Icon name="home" size={13} still />
               {tr('player.discMainMenu')}
             </button>
@@ -961,14 +1017,14 @@ export const PlayerChrome: React.FC<{
           <div className={`pod ${overlayLayout ? 'glass' : ''}`}>
             {s.discMenuMode && !s.discMenuActive && (
               <>
-                <IconButton icon="home" label={tr('player.discMainMenuTip')} kbd="Ctrl M" onClick={() => ctl.discNav('menu')} />
-                <IconButton icon="list" label={tr('player.discPopupMenuTip')} kbd="Ctrl P" onClick={() => ctl.discNav('popup')} />
+                <IconButton icon="home" label={tr('player.discMainMenuTip')} kbd={modKbd('M')} onClick={() => ctl.discNav('menu')} />
+                <IconButton icon="list" label={tr('player.discPopupMenuTip')} kbd={modKbd('P')} onClick={() => ctl.discNav('popup')} />
               </>
             )}
             {/* Direct playback of a disc (handed over from its menu, or
                 opened so): the menu is reopened, straight at its top menu. */}
             {!s.discMenuMode && s.hasBlurayMenu && (
-              <IconButton icon="home" label={tr('player.backToDiscMenu')} kbd="Ctrl M" onClick={() => ctl.openBlurayMenu()} />
+              <IconButton icon="home" label={tr('player.backToDiscMenu')} kbd={modKbd('M')} onClick={() => ctl.openBlurayMenu()} />
             )}
             <MenuButton kind="enhance" icon="sparkles" label={tr('player.cards.enhance')} open={card?.kind === 'enhance'} onToggle={toggleCard} lit={enhanceLit} />
           </div>
@@ -1014,7 +1070,7 @@ export const PlayerChrome: React.FC<{
             <MenuButton kind="info" icon="info" label={tr('player.cards.info')} kbd="I" open={card?.kind === 'info'} onToggle={toggleCard} />
           </div>
           <div className={`pod ${overlayLayout ? 'glass' : ''}`}>
-            {ctl.prefs.screenshotButton && <IconButton icon="camera" label={tr('player.screenshot')} kbd="Ctrl S" onClick={() => void actions.screenshot()} />}
+            {ctl.prefs.screenshotButton && <IconButton icon="camera" label={tr('player.screenshot')} kbd={modKbd('S')} onClick={() => void actions.screenshot()} />}
             <IconButton icon={fullscreen ? 'minimize' : 'maximize'} label={fullscreen ? tr('player.exitFullscreen') : tr('player.fullscreen')} kbd="F" onClick={actions.fullscreen} />
           </div>
         </div>
@@ -1061,7 +1117,7 @@ export const PlayerChrome: React.FC<{
   // A card sits above the bottom bar, its arrow over its button: windowed
   // the popup layer ends where the bar begins, so full screen does the same
   // (it used to rise from the button itself, over the progress bar).
-  const barTop = overlayLayout && card ? bottomRef.current?.getBoundingClientRect().top : undefined;
+  const barTop = (overlayLayout || surface === 'unified') && card ? bottomRef.current?.getBoundingClientRect().top : undefined;
   const barTopKey = barTop === undefined ? -1 : Math.round(barTop);
   const cardAnchor: TipRect | null = useMemo(() => (card ? (barTopKey >= 0 ? { ...card.anchor, top: Math.min(card.anchor.top, barTopKey) } : card.anchor) : null), [card, barTopKey]);
   const localFloats = !remote ? (
@@ -1109,11 +1165,11 @@ export const PlayerChrome: React.FC<{
       {/* Full screen, this window lies under the overlay's controls: when the
           picture is hidden (a file reloading) its own bars would show through
           as a second layer, so it shows only black then. */}
-      <div className="player-root relative flex h-full w-full flex-col overflow-hidden" data-theme="dark" style={{ background: fullscreen && surface === 'window' ? '#000' : '#0b0b0d' }}>
+      <div ref={rootRef} className="player-root relative flex h-full w-full flex-col overflow-hidden" data-theme="dark" data-audio={s.audio || undefined} style={{ background: surface === 'unified' ? 'transparent' : fullscreen && surface === 'window' ? '#000' : '#0b0b0d' }}>
         {fullscreen && surface === 'window' && <div className="absolute inset-0 z-[999]" style={{ background: '#000' }} />}
         {s.audio && !(fullscreen && surface === 'window') && <MusicStage ctl={ctl} layer="backdrop" />}
         {topBar}
-        <div className="relative min-h-0 flex-1 overflow-hidden" style={{ background: s.audio ? 'transparent' : '#000' }}>
+        <div ref={videoBoxRef} className="relative min-h-0 flex-1 overflow-hidden" style={{ background: s.audio || surface === 'unified' ? 'transparent' : '#000' }}>
           {video}
           {s.audio && !(fullscreen && surface === 'window') && <MusicStage ctl={ctl} layer="deck" />}
           {stateCard}

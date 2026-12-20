@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -23,10 +24,11 @@ import (
 
 // PlayerWindowState tells the player pages how their window is shown.
 type PlayerWindowState struct {
-	Fullscreen bool `json:"fullscreen"`
-	Maximized  bool `json:"maximized"`
-	OnTop      bool `json:"onTop"`
-	Focused    bool `json:"focused"`
+	Fullscreen    bool `json:"fullscreen"`
+	Transitioning bool `json:"transitioning,omitempty"`
+	Maximized     bool `json:"maximized"`
+	OnTop         bool `json:"onTop"`
+	Focused       bool `json:"focused"`
 }
 
 var (
@@ -42,15 +44,20 @@ type playerShell struct {
 	mu sync.Mutex
 	// closing is open while a closed player window's mpv is being stopped
 	// and its progress saved (off the UI thread).
-	closing    chan struct{}
-	win        *mygo.Window
-	overlay    *mygo.Window
-	host       *winx.VideoHost
-	insets     winx.Insets
-	onTop      bool
-	fullscreen bool
-	showVideo  bool
-	lastSaved  time.Time
+	closing         chan struct{}
+	win             *mygo.Window
+	overlay         *mygo.Window
+	host            *winx.VideoHost
+	insets          winx.Insets
+	onTop           bool
+	fullscreen      bool
+	fsTransition    bool
+	fsTransitionGen int
+	stopFS          func()
+	lastWinState    PlayerWindowState
+	hasWinState     bool
+	showVideo       bool
+	lastSaved       time.Time
 	// popup is how the overlay window serves the windowed player as its
 	// popup layer over the picture: "off", "passive" (shows tooltips and
 	// the scrub preview, lets the mouse through) or "interactive" (a card).
@@ -177,7 +184,7 @@ func (a *AppAPI) ensurePlayerWindow(title string) (*mygo.Window, *winx.VideoHost
 
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:           windowTitle(title),
-		URL:             "/?mode=player",
+		URL:             playerPageURL,
 		Width:           1280,
 		Height:          780,
 		MinWidth:        760,
@@ -201,29 +208,41 @@ func (a *AppAPI) ensurePlayerWindow(title string) (*mygo.Window, *winx.VideoHost
 		return nil, nil, herr
 	}
 
-	overlay := mygo.NewWindow(mygo.WindowOptions{
-		Title:           "MyPlayerGO",
-		URL:             "/?mode=overlay",
-		Parent:          w,
-		Frameless:       true,
-		Transparent:     true,
-		SkipTaskbar:     true,
-		DisableResize:   true,
-		DisableShadow:   true,
-		Hidden:          true,
-		BackgroundColor: "#00000000",
-	})
+	var overlay *mygo.Window
+	if playerNeedsOverlay {
+		overlay = mygo.NewWindow(mygo.WindowOptions{
+			Title:           "MyPlayerGO",
+			URL:             "/?mode=overlay",
+			Parent:          w,
+			Frameless:       true,
+			Transparent:     true,
+			SkipTaskbar:     true,
+			DisableResize:   true,
+			DisableShadow:   true,
+			Hidden:          true,
+			BackgroundColor: "#00000000",
+		})
+	}
 
 	ps.mu.Lock()
 	ps.win = w
 	ps.host = host
 	ps.overlay = overlay
 	ps.fullscreen = false
+	ps.fsTransition = false
+	ps.hasWinState = false
 	ps.showVideo = false
 	ps.lastFS, ps.lastMax, ps.curtainOn = false, false, false
 	ps.popup, ps.popupWant, ps.hot = "", "", nil
-	host.SetInsets(ps.insets)
+	in := ps.insets
 	ps.mu.Unlock()
+	host.SetInsets(in)
+	if !playerNeedsOverlay {
+		stopFS := winx.ObserveFullScreen(w.NativeHandle(), a.onPlayerFullscreenPhase)
+		ps.mu.Lock()
+		ps.stopFS = stopFS
+		ps.mu.Unlock()
+	}
 	a.setupThumbBar(w)
 
 	w.OnResize(func() {
@@ -233,15 +252,22 @@ func (a *AppAPI) ensurePlayerWindow(title string) (*mygo.Window, *winx.VideoHost
 		// full-screen event comes: that second layout was the jump.
 		ps.mu.Lock()
 		in := ps.insets
+		trans := ps.fsTransition
+		fsTarget := ps.fullscreen
 		ps.mu.Unlock()
 		fs, mx := w.IsFullScreen(), w.IsMaximized()
+		if trans {
+			fs = fsTarget
+		}
 		ow, oh := host.Size()
 		if fs {
 			host.SetInsets(winx.Insets{})
 		} else {
 			host.SetInsets(in)
 		}
-		a.curtainIfReshaped(host, ow, oh, fs, mx)
+		if playerNeedsCurtain {
+			a.curtainIfReshaped(host, ow, oh, fs, mx)
+		}
 		a.placePopupLayer()
 		a.emitPlayerWindowState()
 	})
@@ -270,7 +296,9 @@ func (a *AppAPI) ensurePlayerWindow(title string) (*mygo.Window, *winx.VideoHost
 		}
 	}
 	w.OnFileDrop(dropHandler)
-	overlay.OnFileDrop(dropHandler)
+	if overlay != nil {
+		overlay.OnFileDrop(dropHandler)
+	}
 	return w, host, nil
 }
 
@@ -436,12 +464,16 @@ func (a *AppAPI) onPlayerClosed(w *mygo.Window) {
 		ps.mu.Unlock()
 		return
 	}
-	host, overlay := ps.host, ps.overlay
-	ps.win, ps.host, ps.overlay = nil, nil, nil
-	ps.fullscreen = false
+	host, overlay, stopFS := ps.host, ps.overlay, ps.stopFS
+	ps.win, ps.host, ps.overlay, ps.stopFS = nil, nil, nil, nil
+	ps.fullscreen, ps.fsTransition, ps.hasWinState = false, false, false
 	done := make(chan struct{})
 	ps.closing = done
 	ps.mu.Unlock()
+
+	if stopFS != nil {
+		stopFS()
+	}
 
 	if overlay != nil && !overlay.IsDestroyed() {
 		overlay.Close()
@@ -478,14 +510,91 @@ func (a *AppAPI) onPlayerClosed(w *mygo.Window) {
 			mygo.RunOnMain(mygo.App.Quit)
 		}
 	}
-	if a.store.ReadOnly {
+	if a.store.ReadOnly && playerNeedsOverlay {
 		work()
 		return
 	}
 	go work()
 }
 
+// onPlayerFullscreenPhase handles AppKit's will/did/fail full-screen
+// notifications on macOS so the page switches layout once before the Spaces
+// animation starts (not after it finishes) and fades the title cleanly across
+// the transition.
+func (a *AppAPI) onPlayerFullscreenPhase(phase string) {
+	ps := a.playerShell()
+	ps.mu.Lock()
+	host, insets := ps.host, ps.insets
+	switch phase {
+	case "will-enter":
+		ps.fullscreen = true
+		ps.fsTransition = true
+		ps.fsTransitionGen++
+	case "did-enter":
+		ps.fullscreen = true
+		ps.fsTransition = false
+		ps.fsTransitionGen++
+	case "will-exit":
+		ps.fullscreen = false
+		ps.fsTransition = true
+		ps.fsTransitionGen++
+	case "did-exit":
+		ps.fullscreen = false
+		ps.fsTransition = true
+		ps.fsTransitionGen++
+		gen := ps.fsTransitionGen
+		time.AfterFunc(45*time.Millisecond, func() {
+			ps.mu.Lock()
+			if ps.fsTransitionGen != gen {
+				ps.mu.Unlock()
+				return
+			}
+			ps.fsTransition = false
+			ps.mu.Unlock()
+			a.emitPlayerWindowState()
+		})
+	case "fail-enter":
+		ps.fullscreen = false
+		ps.fsTransition = false
+		ps.fsTransitionGen++
+	case "fail-exit":
+		ps.fullscreen = true
+		ps.fsTransition = false
+		ps.fsTransitionGen++
+	default:
+		ps.mu.Unlock()
+		return
+	}
+	fs := ps.fullscreen
+	ps.mu.Unlock()
+
+	if phase == "will-enter" || phase == "will-exit" {
+		go a.mpv.ResetIslandBlur()
+	}
+	// Do not resize the video surface at will-enter / will-exit while the
+	// window still has its old bounds: that triggered an extra intermediate
+	// Vulkan swapchain (e.g. fullscreen width minus windowed bars). w.OnResize
+	// applies the target insets atomically with the window's new bounds; we
+	// only enforce them here on completion/failure as a safety net.
+	if host != nil && phase != "will-enter" && phase != "will-exit" {
+		if fs {
+			host.SetInsets(winx.Insets{})
+		} else {
+			host.SetInsets(insets)
+		}
+	}
+	a.emitPlayerWindowState()
+}
+
 func (a *AppAPI) onPlayerFullscreen(on bool) {
+	if !playerNeedsOverlay {
+		// macOS updates layout, insets, and blur via onPlayerFullscreenPhase
+		// at will-enter / will-exit so the transition never flips at the end.
+		if s := a.mpv.Snapshot(); s.Running {
+			a.emitMpvState(s, false)
+		}
+		return
+	}
 	go a.mpv.ResetIslandBlur()
 	ps := a.playerShell()
 	ps.mu.Lock()
@@ -541,6 +650,15 @@ func (a *AppAPI) playerWindows() []*mygo.Window {
 
 func (a *AppAPI) emitPlayerWindowState() {
 	st := a.PlayerGetWindowState()
+	ps := a.playerShell()
+	ps.mu.Lock()
+	if ps.hasWinState && ps.lastWinState == st {
+		ps.mu.Unlock()
+		return
+	}
+	ps.lastWinState = st
+	ps.hasWinState = true
+	ps.mu.Unlock()
 	for _, w := range a.playerWindows() {
 		_ = PlayerWindowEvent.Emit(w, st)
 	}
@@ -555,7 +673,7 @@ func (a *AppAPI) emitMpvState(s mpv.LiveSnapshot, fast bool) {
 	ps.mu.Lock()
 	w, overlay, fs, popup := ps.win, ps.overlay, ps.fullscreen, ps.popup
 	ps.mu.Unlock()
-	if w != nil && !w.IsDestroyed() && !(fast && fs) {
+	if w != nil && !w.IsDestroyed() && !(fast && fs && overlay != nil) {
 		_ = MpvStateEvent.Emit(w, s)
 	}
 	overlayShown := fs || (popup != "" && popup != "off")
@@ -855,9 +973,9 @@ func (a *AppAPI) PlayerSetInsets(top, right, bottom, left float64) {
 func (a *AppAPI) PlayerGetWindowState() PlayerWindowState {
 	ps := a.playerShell()
 	ps.mu.Lock()
-	w, onTop, fs := ps.win, ps.onTop, ps.fullscreen
+	w, onTop, fs, trans := ps.win, ps.onTop, ps.fullscreen, ps.fsTransition
 	ps.mu.Unlock()
-	st := PlayerWindowState{OnTop: onTop, Fullscreen: fs}
+	st := PlayerWindowState{OnTop: onTop, Fullscreen: fs, Transitioning: trans}
 	if w != nil && !w.IsDestroyed() {
 		st.Maximized = w.IsMaximized()
 		st.Focused = w.IsFocused()
@@ -890,9 +1008,17 @@ func (a *AppAPI) PlayerWindowAction(ctx context.Context, action string) {
 	case "close":
 		w.Close()
 	case "fullscreen":
-		w.SetFullScreen(!w.IsFullScreen())
+		ps.mu.Lock()
+		busy := ps.fsTransition
+		ps.mu.Unlock()
+		if !busy {
+			w.SetFullScreen(!w.IsFullScreen())
+		}
 	case "exit-fullscreen":
-		if w.IsFullScreen() {
+		ps.mu.Lock()
+		busy := ps.fsTransition
+		ps.mu.Unlock()
+		if !busy && w.IsFullScreen() {
 			w.SetFullScreen(false)
 		}
 	case "ontop":
@@ -942,53 +1068,17 @@ type SubtitleFont struct {
 }
 
 // SubtitleFonts lists the fonts the text subtitles can use: the common
-// Windows fonts that are installed on this PC (Chinese ones first), then
+// system fonts that are installed on this machine (Chinese ones first), then
 // the families of the user's enabled font folders.
 func (a *AppAPI) SubtitleFonts() []SubtitleFont {
-	dirs := []string{filepath.Join(os.Getenv("WINDIR"), "Fonts"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "Windows", "Fonts")}
-	has := func(patterns ...string) bool {
-		for _, d := range dirs {
-			for _, p := range patterns {
-				if m, _ := filepath.Glob(filepath.Join(d, p)); len(m) > 0 {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	common := []struct {
-		files         []string
-		family, label string
-	}{
-		{[]string{"msyh.ttc"}, "Microsoft YaHei", "微软雅黑"},
-		{[]string{"Deng.ttf"}, "DengXian", "等线"},
-		{[]string{"simhei.ttf"}, "SimHei", "黑体"},
-		{[]string{"simsun.ttc"}, "SimSun", "宋体"},
-		{[]string{"simkai.ttf"}, "KaiTi", "楷体"},
-		{[]string{"simfang.ttf"}, "FangSong", "仿宋"},
-		{[]string{"NotoSansSC-*.*", "NotoSansCJK*.*"}, "Noto Sans SC", "Noto Sans SC"},
-		{[]string{"SourceHanSansSC-*.*", "SourceHanSans-*.*"}, "Source Han Sans SC", "思源黑体"},
-		{[]string{"NotoSerifSC-*.*"}, "Noto Serif SC", "Noto Serif SC"},
-		{[]string{"SourceHanSerifSC-*.*"}, "Source Han Serif SC", "思源宋体"},
-		{[]string{"LXGWWenKai-*.*"}, "LXGW WenKai", "霞鹜文楷"},
-		{[]string{"msjh.ttc"}, "Microsoft JhengHei", "微軟正黑體"},
-		{[]string{"YuGothR.ttc", "YuGothM.ttc"}, "Yu Gothic", "游ゴシック"},
-		{[]string{"segoeui.ttf"}, "Segoe UI", "Segoe UI"},
-		{[]string{"arial.ttf"}, "Arial", "Arial"},
-		{[]string{"verdana.ttf"}, "Verdana", "Verdana"},
-		{[]string{"georgia.ttf"}, "Georgia", "Georgia"},
-	}
+	en := i18n.Lang() == i18n.EnUS
 	out := []SubtitleFont{}
 	seen := map[string]bool{}
-	en := i18n.Lang() == i18n.EnUS
-	for _, f := range common {
-		if has(f.files...) {
-			lbl := f.label
-			if en {
-				lbl = f.family
-			}
-			out = append(out, SubtitleFont{Family: f.family, Label: lbl})
-			seen[strings.ToLower(f.family)] = true
+	for _, f := range systemSubtitleFonts(en) {
+		k := strings.ToLower(f.Family)
+		if k != "" && !seen[k] {
+			seen[k] = true
+			out = append(out, f)
 		}
 	}
 	for _, folder := range a.store.Snapshot().FontFolders {
@@ -1026,9 +1116,20 @@ type ScreenshotResult struct {
 	Cancelled bool   `json:"cancelled,omitempty"`
 }
 
-// defaultShotDir is Pictures\MyPlayerGO.
+// userPicturesDir is the user's Pictures folder.
+func userPicturesDir() string {
+	if runtime.GOOS != "windows" {
+		if h, err := os.UserHomeDir(); err == nil && h != "" {
+			return filepath.Join(h, "Pictures")
+		}
+		return os.TempDir()
+	}
+	return filepath.Join(os.Getenv("USERPROFILE"), "Pictures")
+}
+
+// defaultShotDir is Pictures\MyPlayerGO (~/Pictures/MyPlayerGO on macOS).
 func defaultShotDir() string {
-	return filepath.Join(os.Getenv("USERPROFILE"), "Pictures", "MyPlayerGO")
+	return filepath.Join(userPicturesDir(), "MyPlayerGO")
 }
 
 // PlayerScreenshot takes the current frame (with subtitles) the way the
@@ -1059,7 +1160,7 @@ func (a *AppAPI) PlayerScreenshot() (ScreenshotResult, error) {
 		ps.mu.Lock()
 		w := ps.win
 		ps.mu.Unlock()
-		dir := s.ScreenshotFolder
+		dir := expandUserPath(s.ScreenshotFolder)
 		if dir == "" {
 			dir = defaultShotDir()
 		}
@@ -1082,7 +1183,7 @@ func (a *AppAPI) PlayerScreenshot() (ScreenshotResult, error) {
 		}
 		res.Path = out
 	case "folder":
-		dir := s.ScreenshotFolder
+		dir := expandUserPath(s.ScreenshotFolder)
 		if dir == "" {
 			dir = defaultShotDir()
 		}

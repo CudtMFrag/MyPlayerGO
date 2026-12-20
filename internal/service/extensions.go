@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -294,10 +295,12 @@ type ExtCatalogItem struct {
 	Version string `json:"version"`
 	Size    int64  `json:"size"`
 	// Newer: installed, and this version is newer. Compatible: this app
-	// version can use it (else MinApp says which can).
-	Newer      bool   `json:"newer"`
-	Compatible bool   `json:"compatible"`
-	MinApp     string `json:"minApp,omitempty"`
+	// version can use it (else MinApp says which can). PlatformUnavailable:
+	// the catalogue is live but has no archive for this OS/architecture yet.
+	Newer               bool   `json:"newer"`
+	Compatible          bool   `json:"compatible"`
+	MinApp              string `json:"minApp,omitempty"`
+	PlatformUnavailable bool   `json:"platformUnavailable,omitempty"`
 }
 
 // ExtCatalog is what 扩展插件 knows about the catalogue. State: "ok",
@@ -329,16 +332,32 @@ func (a *AppAPI) ExtensionCatalog(refresh bool) ExtCatalog {
 	if m == nil {
 		return out
 	}
+	curPlat := extcat.CurrentPlatform()
+	matched := map[string]bool{}
+	otherPlat := map[string]bool{}
 	for _, e := range m.Extensions {
 		if _, ok := extSources[e.ID]; !ok {
 			continue
 		}
+		if !e.MatchesPlatform(curPlat) {
+			otherPlat[e.ID] = true
+			continue
+		}
+		matched[e.ID] = true
 		it := ExtCatalogItem{ID: e.ID, Version: e.Version, Size: e.Size, MinApp: e.MinApp, Compatible: extCompatible(e)}
 		if cur := out.Installed[e.ID]; cur != "" && it.Compatible {
 			// An outdated copy takes any version that fits this build.
 			it.Newer = extcat.Newer(e.Version, cur) || a.extOutdated(e.ID)
 		}
 		out.Items = append(out.Items, it)
+	}
+	for id, src := range extSources {
+		if matched[id] || src.URL != "" {
+			continue
+		}
+		if otherPlat[id] {
+			out.Items = append(out.Items, ExtCatalogItem{ID: id, PlatformUnavailable: true})
+		}
 	}
 	return out
 }
@@ -660,6 +679,13 @@ func extDownloadSource(ctx context.Context, id string, base extSource) (extSourc
 	if err != nil && !errors.Is(err, extcat.ErrNoCatalog) {
 		return base, errors.New(i18n.T("ext.err.catalog", err))
 	}
+	if m != nil {
+		for _, e := range m.Extensions {
+			if e.ID == id {
+				return base, errors.New(i18n.T("ext.err.platformUnavailable"))
+			}
+		}
+	}
 	return base, errors.New(i18n.T("ext.err.notPublished"))
 }
 
@@ -908,7 +934,13 @@ func copyZipEntryMax(f *zip.File, dst string, limit int64) error {
 		w.Close()
 		return err
 	}
-	return w.Close()
+	if err := w.Close(); err != nil {
+		return err
+	}
+	if runtime.GOOS != "windows" && f.Mode()&0o111 != 0 {
+		_ = os.Chmod(dst, 0o755)
+	}
+	return nil
 }
 
 // removeDir deletes dir: renamed aside first, so a half-deleted folder is

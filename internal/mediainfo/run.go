@@ -10,19 +10,35 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"time"
 	"unicode/utf8"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 )
 
-// Locate returns the bundled MediaInfo.exe under portableRoot, or "".
+// Locate returns the bundled MediaInfo CLI binary under portableRoot, or "".
 func Locate(portableRoot string) string {
-	for _, p := range []string{
-		filepath.Join(portableRoot, "runtime", "mediainfo", "MediaInfo.exe"),
-		filepath.Join(portableRoot, "MediaInfo.exe"),
-	} {
+	var candidates []string
+	if runtime.GOOS == "windows" {
+		candidates = []string{
+			filepath.Join(portableRoot, "runtime", "mediainfo", "MediaInfo.exe"),
+			filepath.Join(portableRoot, "MediaInfo.exe"),
+		}
+	} else {
+		candidates = []string{
+			filepath.Join(portableRoot, "..", "Resources", "runtime", "mediainfo", "mediainfo"),
+			filepath.Join(portableRoot, "runtime", "mediainfo", "mediainfo"),
+			filepath.Join(portableRoot, "mediainfo"),
+		}
+	}
+	for _, p := range candidates {
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return filepath.Clean(p)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		if p, err := exec.LookPath("mediainfo"); err == nil {
 			return p
 		}
 	}

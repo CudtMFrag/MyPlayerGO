@@ -32,6 +32,7 @@ import { TicketHost } from './components/ticket/TicketSheet';
 import { AgentHost } from './components/AgentHost';
 import { OnboardingHost } from './components/Onboarding';
 import { t, useT } from './i18n';
+import { modKbd } from './lib/bridge';
 import type { HomeStyle, MountServer } from './types/app';
 
 /** The home page's title doubles as its style switch: the app's own
@@ -149,7 +150,7 @@ const Header: React.FC = () => {
   return (
     <header
       className="app-drag absolute inset-x-0 top-0 z-30 flex h-[58px] items-center gap-4 pr-4 pl-6"
-      style={{ paddingRight: isDesktop ? 'calc(var(--mygo-titlebar-inset-right, 138px) + 8px)' : undefined }}
+      style={{ paddingRight: isDesktop ? 'max(16px, calc(var(--mygo-titlebar-inset-right, 138px) + 8px))' : undefined }}
     >
       <ProgressiveBlur />
       {nav === 'home' ? (
@@ -178,7 +179,7 @@ const Header: React.FC = () => {
         <div className="p-1">
           <MenuItem
             leading={<Icon name="folder-open" size={15} />}
-            trailing={<span className="tip-kbd t-mono">Ctrl O</span>}
+            trailing={<span className="tip-kbd t-mono">{modKbd('O')}</span>}
             onClick={() => {
               setOpenMenu(false);
               void openLocalFilePicker();
@@ -188,7 +189,7 @@ const Header: React.FC = () => {
           </MenuItem>
           <MenuItem
             leading={<Icon name="globe" size={15} />}
-            trailing={<span className="tip-kbd t-mono">Ctrl U</span>}
+            trailing={<span className="tip-kbd t-mono">{modKbd('U')}</span>}
             onClick={() => {
               setOpenMenu(false);
               setUrlOpen(true);

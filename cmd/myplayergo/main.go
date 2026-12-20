@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -62,6 +63,7 @@ func main() {
 	}
 	mygo.App.SetName(appName)
 	mygo.App.SetVersion(buildinfo.Version)
+	installAppMenu()
 
 	// One MyPlayerGO at a time: a later launch hands its command line (a
 	// file opened from Explorer, or nothing) to the running one, which
@@ -108,6 +110,7 @@ func main() {
 	standaloneMode := instanceMode || (directFile != "" && st.Snapshot().Settings.StandaloneOnOpen)
 
 	api := service.NewAppAPI(st, fontIndexer, gw, mpvCtrl, standaloneMode)
+	defer api.CloseFrameThumbs()
 	mygo.Bind(api)
 	service.StartDebugBridge(api)
 	// AI 接入: the local agent API (when turned on); never in an extra player.
@@ -134,6 +137,17 @@ func main() {
 		mygo.Theme.SetSource(mygo.ThemeSystem)
 	}
 
+	stopAndQuit := func() {
+		if !mpvCtrl.IsRunning() {
+			mygo.App.Quit()
+			return
+		}
+		go func() {
+			mpvCtrl.Stop()
+			mygo.RunOnMain(mygo.App.Quit)
+		}()
+	}
+
 	openMainWindow := func() *mygo.Window {
 		// The saved theme from the first frame: the window's colour, and the
 		// page's (index.html reads ?theme), so it never flashes the other one.
@@ -151,6 +165,9 @@ func main() {
 			StateKey:        "main",
 			// Shown once the page has painted (OnReadyToShow below).
 			Hidden: true,
+		}
+		if runtime.GOOS == "darwin" {
+			opts.TrafficLightPosition = &mygo.Point{X: 12, Y: 14}
 		}
 		// The default look is drawn by the app itself, so it is identical on
 		// every PC whatever its transparency setting; the system material is
@@ -189,15 +206,22 @@ func main() {
 		win.OnClosed(func() {
 			// Keep a film that is playing; the app ends with the player.
 			if !service.HandOffToPlayer(api) {
-				mpvCtrl.Stop()
-				mygo.App.Quit()
+				stopAndQuit()
 			}
 		})
 		return win
 	}
 	service.SetMainWindowFactory(api, openMainWindow)
 
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+	mygo.Theme.OnUpdated(api.NotifyThemeUpdated)
+	registerMacHooks(api, instanceMode)
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		if runtime.GOOS == "darwin" && mpvCtrl.IsRunning() {
+			e.PreventDefault()
+			stopAndQuit()
+			return
+		}
+		api.CloseFrameThumbs()
 		service.MarkQuitting()
 		service.AccountSyncOnQuit(api)
 	})
@@ -209,10 +233,7 @@ func main() {
 			go func() { _, _ = api.PlayMedia(instanceReq) }()
 			return
 		}
-		service.EnsureTray(api, func() {
-			mpvCtrl.Stop()
-			mygo.App.Quit()
-		})
+		service.EnsureTray(api, stopAndQuit)
 		api.StartAccountSync()
 		if standaloneMode {
 			// Opened from a file: only the player, no library window.

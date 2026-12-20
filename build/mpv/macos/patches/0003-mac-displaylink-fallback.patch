@@ -1,0 +1,43 @@
+# Fall back to CVDisplayLinkCreateWithCGDisplay when
+# CVDisplayLinkCreateWithActiveCGDisplays fails (observed returning -6661 on
+# macOS 27.2), and avoid waiting forever in swapBuffer() if no DisplayLink
+# could be started.
+diff --git a/video/out/mac/common.swift b/video/out/mac/common.swift
+index 84c163b42..5b0589f3e 100644
+--- a/video/out/mac/common.swift
++++ b/video/out/mac/common.swift
+@@ -181,11 +181,18 @@ class Common: NSObject {
+     }
+ 
+     func startDisplayLink(_ vo: UnsafeMutablePointer<vo>) {
++        guard let screen = getTargetScreen(forFullscreen: false) ?? NSScreen.main else {
++            log.warning("Couldn't start DisplayLink, no Screen available")
++            return
++        }
++
+         CVDisplayLinkCreateWithActiveCGDisplays(&link)
++        if link == nil {
++            CVDisplayLinkCreateWithCGDisplay(screen.displayID, &link)
++        }
+ 
+-        guard let screen = getTargetScreen(forFullscreen: false) ?? NSScreen.main,
+-              let link = self.link else {
+-            log.warning("Couldn't start DisplayLink, no Screen or DisplayLink available")
++        guard let link = self.link else {
++            log.warning("Couldn't start DisplayLink, no DisplayLink available")
+             return
+         }
+ 
+diff --git a/video/out/mac_common.swift b/video/out/mac_common.swift
+index 272d542ef..e0ea9e05c 100644
+--- a/video/out/mac_common.swift
++++ b/video/out/mac_common.swift
+@@ -130,7 +130,7 @@ class MacCommon: Common {
+     }
+ 
+     @objc func swapBuffer() {
+-        if option.mac.macos_render_timer > RENDER_TIMER_SYSTEM {
++        if option.mac.macos_render_timer > RENDER_TIMER_SYSTEM && link != nil {
+             swapLock.lock()
+             while swapTime < 1 {
+                 swapLock.wait()

@@ -217,7 +217,7 @@ func (c *Controller) fireHandoff(playlist string, seq int64) {
 		return // re-armed for another title
 	}
 	c.disc.timer = nil
-	if seq != c.sessionSeq.Load() || c.disc.playlist != playlist || c.cmd == nil || !c.handoffWanted() {
+	if seq != c.sessionSeq.Load() || c.disc.playlist != playlist || (c.cmd == nil && c.proc == nil) || !c.handoffWanted() {
 		c.mu.Unlock()
 		return
 	}

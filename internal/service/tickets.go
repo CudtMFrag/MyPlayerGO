@@ -696,7 +696,7 @@ func (a *AppAPI) TicketExportPNG(b64, name string) (TicketExportResult, error) {
 	a.mu.Lock()
 	mw := a.mainWin
 	a.mu.Unlock()
-	dir := filepath.Join(os.Getenv("USERPROFILE"), "Pictures")
+	dir := userPicturesDir()
 	out, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 		Parent:      mw,
 		Title:       i18n.T("dialog.saveTicket.title"),

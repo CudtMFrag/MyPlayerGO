@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -58,7 +59,7 @@ type Release struct {
 	Notes     string    `json:"notes"`
 	PageURL   string    `json:"pageUrl"`
 	Published time.Time `json:"published"`
-	// Asset is nil when the release has no installer for Windows.
+	// Asset is nil when the release has no installer for the current platform.
 	Asset *Asset `json:"asset,omitempty"`
 }
 
@@ -80,10 +81,45 @@ type ghRelease struct {
 	Assets     []ghAsset `json:"assets"`
 }
 
-var setupName = regexp.MustCompile(`(?i)^MyPlayerGO-Setup-v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)\.exe$`)
+var (
+	setupName  = regexp.MustCompile(`(?i)^MyPlayerGO-Setup-v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)\.exe$`)
+	macZipName = regexp.MustCompile(`(?i)^MyPlayerGO-v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)-macos-(arm64|amd64|universal)\.zip$`)
+)
 
-// Latest reads the newest release from feed.
+// matchAsset reports whether name is an installable update asset for
+// (goos, goarch) matching version, and returns a preference rank (higher is
+// preferred, e.g. native arch over universal).
+func matchAsset(name, version, goos, goarch string) int {
+	switch goos {
+	case "windows":
+		m := setupName.FindStringSubmatch(name)
+		if m != nil && strings.EqualFold(m[1], version) {
+			return 2
+		}
+	case "darwin":
+		m := macZipName.FindStringSubmatch(name)
+		if m == nil || !strings.EqualFold(m[1], version) {
+			return 0
+		}
+		arch := strings.ToLower(m[2])
+		if arch == goarch {
+			return 2
+		}
+		if arch == "universal" {
+			return 1
+		}
+	}
+	return 0
+}
+
+// Latest reads the newest release from feed for the current platform.
 func Latest(ctx context.Context, hc *http.Client, feed string) (*Release, error) {
+	return LatestFor(ctx, hc, feed, runtime.GOOS, runtime.GOARCH)
+}
+
+// LatestFor reads the newest release from feed and selects the asset for
+// (goos, goarch).
+func LatestFor(ctx context.Context, hc *http.Client, feed, goos, goarch string) (*Release, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feed, nil)
 	if err != nil {
 		return nil, err
@@ -123,16 +159,17 @@ func Latest(ctx context.Context, hc *http.Client, feed string) (*Release, error)
 		PageURL:   gr.HTMLURL,
 		Published: gr.Published,
 	}
+	bestRank := 0
 	for _, a := range gr.Assets {
-		m := setupName.FindStringSubmatch(a.Name)
-		if m == nil || !strings.EqualFold(m[1], rel.Version) {
+		rank := matchAsset(a.Name, rel.Version, goos, goarch)
+		if rank <= bestRank {
 			continue
 		}
+		bestRank = rank
 		rel.Asset = &Asset{Name: a.Name, URL: a.URL, Size: a.Size}
 		if d, ok := strings.CutPrefix(a.Digest, "sha256:"); ok && validSHA(d) {
 			rel.Asset.SHA256 = strings.ToLower(d)
 		}
-		break
 	}
 	if rel.Asset != nil && rel.Asset.SHA256 == "" {
 		rel.Asset.SHA256 = findChecksum(ctx, hc, gr.Assets, rel.Asset.Name)

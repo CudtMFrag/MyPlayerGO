@@ -134,8 +134,26 @@ export function isMyGoDesktop(): boolean {
 
 export function getDesktopPlatform(): 'windows' | 'darwin' | 'linux' | 'web' {
   const p = window.mygo?.platform;
-  if (p === 'windows' || p === 'darwin' || p === 'linux') return p;
+  // mygo names Windows "win32" (as Node does).
+  if (p === 'windows' || p === 'win32') return 'windows';
+  if (p === 'darwin' || p === 'linux') return p;
   return 'web';
+}
+
+export function isMacOS(): boolean {
+  const p = getDesktopPlatform();
+  if (p !== 'web') return p === 'darwin';
+  return typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
+}
+
+/** Formats a primary shortcut label ("⌘K" on macOS, "Ctrl K" elsewhere). */
+export function modKbd(key: string): string {
+  return isMacOS() ? `⌘${key}` : `Ctrl ${key}`;
+}
+
+/** True when the platform's primary shortcut modifier is held (Cmd on macOS, Ctrl elsewhere). */
+export function hasModKey(e: { ctrlKey: boolean; metaKey: boolean }): boolean {
+  return isMacOS() ? e.metaKey : e.ctrlKey;
 }
 
 async function rpc<T>(method: string, ...args: unknown[]): Promise<T> {

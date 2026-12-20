@@ -11,14 +11,14 @@ import { useMpvPlayer } from './usePlayer';
  * around the native picture), "/?mode=overlay" the transparent window that
  * draws the controls over the picture in full screen.
  */
-export const PlayerApp: React.FC<{ overlay: boolean }> = ({ overlay }) => {
+export const PlayerApp: React.FC<{ overlay: boolean; unified?: boolean }> = ({ overlay, unified = false }) => {
   const ctl = useMpvPlayer();
 
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-mygo', 'true');
     root.setAttribute('data-theme', 'dark');
-    if (overlay) root.setAttribute('data-surface', 'transparent');
+    if (overlay || unified) root.setAttribute('data-surface', 'transparent');
     const langParam = new URLSearchParams(window.location.search).get('lang');
     if (langParam) setLocale(normalizeLocale(langParam));
     applyAccent('graphite', 'dark');
@@ -30,7 +30,7 @@ export const PlayerApp: React.FC<{ overlay: boolean }> = ({ overlay }) => {
         if (!langParam && st.settings?.language) setLocale(normalizeLocale(st.settings.language));
       })
       .catch(() => {});
-  }, [overlay]);
+  }, [overlay, unified]);
 
   useEffect(() => {
     if (!overlay) document.title = ctl.snap.title ? `${ctl.snap.title} — MyPlayerGO` : 'MyPlayerGO';
@@ -50,5 +50,5 @@ export const PlayerApp: React.FC<{ overlay: boolean }> = ({ overlay }) => {
   // The overlay window draws the full-screen controls, and while the player
   // is windowed serves as its popup layer over the picture.
   if (overlay && !ctl.win.fullscreen) return <PopupLayerView ctl={ctl} />;
-  return <PlayerChrome ctl={ctl} surface={overlay ? 'overlay' : 'window'} onInsets={overlay ? undefined : onInsets} />;
+  return <PlayerChrome ctl={ctl} surface={overlay ? 'overlay' : unified ? 'unified' : 'window'} onInsets={overlay ? undefined : onInsets} />;
 };

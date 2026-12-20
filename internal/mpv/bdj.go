@@ -3,6 +3,7 @@ package mpv
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -22,19 +23,53 @@ type BDJStatus struct {
 }
 
 func hasJVMDLL(home string) bool {
+	return hasJVMForPlatform(home, runtime.GOOS+"-"+runtime.GOARCH)
+}
+
+func hasJVMForPlatform(home, platform string) bool {
 	if home == "" {
 		return false
 	}
-	for _, rel := range []string{
-		filepath.Join("bin", "server", "jvm.dll"),
-		filepath.Join("bin", "client", "jvm.dll"),
-		filepath.Join("jre", "bin", "server", "jvm.dll"),
-	} {
+	var rels []string
+	switch {
+	case platform == "" || strings.HasPrefix(platform, "windows"):
+		rels = []string{
+			filepath.Join("bin", "server", "jvm.dll"),
+			filepath.Join("bin", "client", "jvm.dll"),
+			filepath.Join("jre", "bin", "server", "jvm.dll"),
+		}
+	case strings.HasPrefix(platform, "darwin"):
+		rels = []string{
+			filepath.Join("lib", "server", "libjvm.dylib"),
+			filepath.Join("Contents", "Home", "lib", "server", "libjvm.dylib"),
+			filepath.Join("jre", "lib", "server", "libjvm.dylib"),
+		}
+	default:
+		rels = []string{
+			filepath.Join("lib", "server", "libjvm.so"),
+			filepath.Join("jre", "lib", "server", "libjvm.so"),
+		}
+	}
+	for _, rel := range rels {
 		if _, err := os.Stat(filepath.Join(home, rel)); err == nil {
 			return true
 		}
 	}
 	return false
+}
+
+func normalizeJavaHome(home string) string {
+	if runtime.GOOS != "darwin" || home == "" {
+		return home
+	}
+	if _, err := os.Stat(filepath.Join(home, "lib", "server", "libjvm.dylib")); err == nil {
+		return home
+	}
+	inner := filepath.Join(home, "Contents", "Home")
+	if _, err := os.Stat(filepath.Join(inner, "lib", "server", "libjvm.dylib")); err == nil {
+		return inner
+	}
+	return home
 }
 
 func readJavaReleaseVersion(home string) string {
@@ -83,11 +118,16 @@ func LegacyBDJDir(portableRoot string) string {
 	return ""
 }
 
-// BDJValid reports a complete runtime folder: a libbluray-j2se jar and a
-// 64-bit JRE in jre\.
+// BDJValid reports a complete runtime folder for the current platform:
+// a libbluray-j2se jar and a 64-bit JRE in jre/.
 func BDJValid(dir string) bool {
+	return BDJValidForPlatform(dir, runtime.GOOS+"-"+runtime.GOARCH)
+}
+
+// BDJValidForPlatform reports a complete BD-J runtime folder for platform.
+func BDJValidForPlatform(dir, platform string) bool {
 	jars, _ := filepath.Glob(filepath.Join(dir, "libbluray-j2se-*.jar"))
-	return len(jars) > 0 && hasJVMDLL(filepath.Join(dir, "jre"))
+	return len(jars) > 0 && hasJVMForPlatform(filepath.Join(dir, "jre"), platform)
 }
 
 // BDJInstalled reports the extension's runtime in the data folder or the
@@ -150,13 +190,36 @@ func DetectBDJ(dataDir, portableRoot, customJavaHome string) BDJStatus {
 		st.JavaHome = os.Getenv("JAVA_HOME")
 		st.JavaSource = "system"
 	default:
-		// Probe standard 64-bit Windows Java install roots
-		for _, base := range []string{
-			`C:\Program Files\Eclipse Adoptium`,
-			`C:\Program Files\Java`,
-			`C:\Program Files\Microsoft`,
-			`C:\Program Files\Zulu`,
-		} {
+		// Probe standard 64-bit OS Java install roots.
+		var roots []string
+		if runtime.GOOS == "darwin" {
+			roots = []string{"/Library/Java/JavaVirtualMachines"}
+			if h, err := os.UserHomeDir(); err == nil && h != "" {
+				roots = append(roots, filepath.Join(h, "Library", "Java", "JavaVirtualMachines"))
+			}
+			for _, direct := range []string{
+				"/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home",
+				"/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home",
+			} {
+				if hasJVMDLL(direct) {
+					st.JavaReady = true
+					st.JavaHome = direct
+					st.JavaSource = "system"
+					break
+				}
+			}
+		} else {
+			roots = []string{
+				`C:\Program Files\Eclipse Adoptium`,
+				`C:\Program Files\Java`,
+				`C:\Program Files\Microsoft`,
+				`C:\Program Files\Zulu`,
+			}
+		}
+		for _, base := range roots {
+			if st.JavaReady {
+				break
+			}
 			ents, err := os.ReadDir(base)
 			if err != nil {
 				continue
@@ -179,6 +242,7 @@ func DetectBDJ(dataDir, portableRoot, customJavaHome string) BDJStatus {
 		}
 	}
 	if st.JavaReady {
+		st.JavaHome = normalizeJavaHome(st.JavaHome)
 		st.JavaVersion = readJavaReleaseVersion(st.JavaHome)
 	}
 	st.Ready = st.JarReady && st.JavaReady

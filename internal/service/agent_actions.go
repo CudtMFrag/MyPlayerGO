@@ -769,7 +769,7 @@ func agentScreenshotAction(s *agentServer, _ map[string]any) (any, error) {
 	if !snap.Running || snap.Audio {
 		return nil, agentErr(http.StatusConflict, "not_playing", "no video is playing")
 	}
-	dir := s.a.store.Snapshot().Settings.ScreenshotFolder
+	dir := expandUserPath(s.a.store.Snapshot().Settings.ScreenshotFolder)
 	if dir == "" {
 		dir = defaultShotDir()
 	}
@@ -1105,7 +1105,7 @@ var agentSettings = []agentSetting{
 	{Key: "skipAutoIntro", Type: "bool"},
 	{Key: "skipAutoOutro", Type: "bool"},
 	{Key: "skipNext", Type: "bool"},
-	{Key: "hwdecMode", Type: "string", Enum: []string{"d3d11va", "d3d11va-copy", "auto-copy", "software"}},
+	{Key: "hwdecMode", Type: "string", Enum: []string{"d3d11va", "d3d11va-copy", "auto-copy", "videotoolbox", "auto", "software"}},
 	{Key: "rememberProgress", Type: "bool"},
 	{Key: "hideHdrSplash", Type: "bool"},
 	{Key: "ticketPromptOff", Type: "bool"},

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Segmented, Switch } from '../ui/Primitives';
 import { PanelHead } from './PlayerPanels';
 import type { PlayerController } from './usePlayer';
-import { desktopBridge, isMyGoDesktop } from '../../lib/bridge';
+import { desktopBridge, isMacOS, isMyGoDesktop } from '../../lib/bridge';
 import { t, useT, type MessageKey } from '../../i18n';
 import type { Anime4KMode, EnhanceCaps, EnhanceFeatureKey, EnhanceSettings, ExtensionItem } from '../../types/app';
 import { ENHANCE_ID, ExtDownload, enhanceCapsOnce, extList, extState, useExtensions } from './playerExt';
@@ -90,7 +90,7 @@ export function enhanceActive(e: EnhanceSettings): boolean {
     (on('anime4k') && e.anime4k) ||
     (on('sdrToHdr') && e.sdrToHdr) ||
     (on('hdrToSdr') && (e.hdrCurve || e.hdrContrast || e.hdrHighlights || e.hdrSaturation)) ||
-    (on('rtx') && (e.nvidiaVsr || e.nvidiaHdr)),
+    (!isMacOS() && on('rtx') && (e.nvidiaVsr || e.nvidiaHdr)),
   );
 }
 
@@ -285,7 +285,7 @@ export const EnhancePanel: React.FC<{ ctl: Pick<PlayerController, 'snap'>; maxH:
             <ExtDownload id={ENHANCE_ID} text={tr('player.enhance.needDownload')} />
           </Plate>
         )}
-        {!missing && !(['anime4k', 'sdrToHdr', 'hdrToSdr', 'rtx'] as EnhanceFeatureKey[]).some(shown) && (
+        {!missing && !(isMacOS() ? (['anime4k', 'sdrToHdr', 'hdrToSdr'] as EnhanceFeatureKey[]) : (['anime4k', 'sdrToHdr', 'hdrToSdr', 'rtx'] as EnhanceFeatureKey[])).some(shown) && (
           <Plate>
             <Hint>{enh && !enh.enabled ? tr('player.enhance.disabledHint') : tr('player.enhance.allPartsOffHint')}</Hint>
           </Plate>
@@ -339,7 +339,7 @@ export const EnhancePanel: React.FC<{ ctl: Pick<PlayerController, 'snap'>; maxH:
                   />
                 </Choice>
               )}
-              {known && !hdrOut && <Hint tone="warn">{tr('player.enhance.sdrOutWarn')}</Hint>}
+              {known && !hdrOut && <Hint tone="warn">{tr(isMacOS() ? 'player.enhance.sdrOutWarnMac' : 'player.enhance.sdrOutWarn')}</Hint>}
               {known && hdrOut && hdrFilm && <Hint>{tr('player.enhance.alreadyHdrHint')}</Hint>}
             </Plate>
           </Group>
@@ -381,7 +381,7 @@ export const EnhancePanel: React.FC<{ ctl: Pick<PlayerController, 'snap'>; maxH:
           </Group>
         )}
 
-        {shown('rtx') && (
+        {!isMacOS() && shown('rtx') && (
           <Group title={tr('player.enhance.groupRtx')}>
             <Plate>
               <ToggleRow

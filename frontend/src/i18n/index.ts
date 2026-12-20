@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import { isMacOS } from '../lib/bridge';
 import { zhCN } from './zh-CN';
 import { enUS } from './en-US';
 
@@ -170,7 +171,7 @@ export function extDescLabel(id: string, locale: Locale = currentLocale): string
     'ext-bdj-menu': 'settings.lab.ext.bdjDesc',
     'ext-hdr-falsecolor': 'settings.lab.ext.hdrAnalysisDesc',
     'ext-oled-preset': 'settings.lab.ext.oledPresetDesc',
-    'ext-enhance': 'settings.lab.ext.enhanceDesc',
+    'ext-enhance': isMacOS() ? 'settings.lab.ext.enhanceDescMac' : 'settings.lab.ext.enhanceDesc',
     'ext-fsrcnnx': 'settings.lab.ext.fsrcnnxDesc',
     'ext-projector-preset': 'settings.lab.ext.projectorPresetDesc',
     'ext-anime-fonts': 'settings.lab.ext.animeFontsDesc',

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { t } from '../i18n';
-import { isMyGoDesktop, onDesktopEvent } from './bridge';
+import { getDesktopPlatform, isMyGoDesktop, onDesktopEvent } from './bridge';
 import { formatBytes } from './servers';
 import { INITIAL_MEDIA } from '../data/mockData';
 import type { MediaItem, MediaKind, MountServer, MSItem } from '../types/app';
@@ -218,14 +218,15 @@ export function useDownloadFor(k: DownloadKey | null | undefined): DownloadItem 
   return useDownloadSelect((s) => downloadIn(s, k));
 }
 
-/** A path on this PC (drive letter or UNC). */
-function onThisPC(p: string): boolean {
-  return /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('\\\\');
+/** A path on this computer (drive letter/UNC on Windows, or POSIX root path for local items). */
+function onThisPC(p: string, serverId?: string): boolean {
+  if (/^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('\\\\')) return true;
+  return getDesktopPlatform() !== 'windows' && p.startsWith('/') && (!serverId || serverId === 'local');
 }
 
 /** Files and folders of SMB, WebDAV, Jellyfin, Emby and Plex can be downloaded (not local folders, not live TV). */
 export function canDownload(k: DownloadKey | null | undefined, servers: MountServer[]): boolean {
-  if (!k || !k.serverId || onThisPC(k.path || '')) return false;
+  if (!k || !k.serverId || k.serverId === 'local' || onThisPC(k.path || '', k.serverId)) return false;
   const srv = servers.find((s) => s.id === k.serverId);
   return Boolean(srv && DOWNLOAD_PROTOCOLS.has(srv.protocol));
 }

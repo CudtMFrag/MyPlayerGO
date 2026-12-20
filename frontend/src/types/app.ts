@@ -558,7 +558,7 @@ export type EnhanceFeatureKey = 'anime4k' | 'sdrToHdr' | 'hdrToSdr' | 'rtx';
 /** The extension catalogue (ExtensionCatalog): state ok | none (not published) | unavailable. */
 export interface ExtensionCatalog {
   state: 'ok' | 'none' | 'unavailable';
-  items: { id: string; version: string; size: number; newer: boolean; compatible: boolean; minApp?: string }[];
+  items: { id: string; version: string; size: number; newer: boolean; compatible: boolean; minApp?: string; platformUnavailable?: boolean }[];
   /** Installed version of each downloadable extension ('' when not installed). */
   installed: Record<string, string>;
 }
@@ -697,7 +697,7 @@ export interface SoftwareSettings {
   preferredAudioLang: string;
   preferredSubLang: string;
   autoLoadExternalSub: boolean;
-  hwdecMode: 'd3d11va' | 'auto-copy' | 'd3d11va-copy' | 'videotoolbox' | 'software';
+  hwdecMode: 'd3d11va' | 'auto-copy' | 'd3d11va-copy' | 'videotoolbox' | 'auto' | 'software';
   rememberProgress: boolean;
   fallbackFont: string;
   cacheSizeMb: number;
@@ -957,6 +957,7 @@ export interface MpvLiveSnapshot {
 
 export interface PlayerWindowState {
   fullscreen: boolean;
+  transitioning?: boolean;
   maximized: boolean;
   onTop: boolean;
   focused: boolean;

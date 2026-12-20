@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -411,11 +412,22 @@ func zipOf(t *testing.T, files map[string]string) ([]byte, string) {
 	return buf.Bytes(), hex.EncodeToString(sum[:])
 }
 
+func testJVMLibRel() string {
+	switch runtime.GOOS {
+	case "windows":
+		return "jre/bin/server/jvm.dll"
+	case "darwin":
+		return "jre/lib/server/libjvm.dylib"
+	default:
+		return "jre/lib/server/libjvm.so"
+	}
+}
+
 // bdjZip is a BD-J runtime package as build/tools/extpack builds it.
 func bdjZip(t *testing.T) ([]byte, string) {
 	return zipOf(t, map[string]string{
 		"libbluray-j2se-1.5.1.jar":    "jar",
-		"jre/bin/server/jvm.dll":      "dll",
+		testJVMLibRel():               "jvm",
 		"jre/release":                 "JAVA_VERSION=\"17.0.30\"\n",
 		"jre/legal/java.base/LICENSE": "GPLv2+CE",
 	})
@@ -448,7 +460,7 @@ func catalogServer(t *testing.T, zips map[string][]byte, entries []extcat.Entry,
 func TestExtensionCatalogInstallUpdateUninstallBDJ(t *testing.T) {
 	z, sum := bdjZip(t)
 	var hits atomic.Int32
-	entries := []extcat.Entry{{ID: extBDJ, Version: "1.0", Category: "interact", Size: int64(len(z)), SHA256: sum, URL: "bdj-menu-1.0.zip"}}
+	entries := []extcat.Entry{{ID: extBDJ, Platform: extcat.CurrentPlatform(), Version: "1.0", Category: "interact", Size: int64(len(z)), SHA256: sum, URL: "bdj-menu-1.0.zip"}}
 	srv := catalogServer(t, map[string][]byte{"bdj-menu-1.0.zip": z}, entries, &hits)
 	useCatalog(t, srv.URL+"/rel/extensions.json")
 	oldClient := extClient
@@ -489,8 +501,8 @@ func TestExtensionCatalogInstallUpdateUninstallBDJ(t *testing.T) {
 	}
 
 	// A newer version in the catalogue: 更新.
-	z2, sum2 := zipOf(t, map[string]string{"libbluray-j2se-1.5.2.jar": "jar2", "jre/bin/server/jvm.dll": "dll"})
-	entries2 := []extcat.Entry{{ID: extBDJ, Version: "1.1", Category: "interact", Size: int64(len(z2)), SHA256: sum2, URL: "bdj-menu-1.1.zip"}}
+	z2, sum2 := zipOf(t, map[string]string{"libbluray-j2se-1.5.2.jar": "jar2", testJVMLibRel(): "jvm"})
+	entries2 := []extcat.Entry{{ID: extBDJ, Platform: extcat.CurrentPlatform(), Version: "1.1", Category: "interact", Size: int64(len(z2)), SHA256: sum2, URL: "bdj-menu-1.1.zip"}}
 	srv2 := catalogServer(t, map[string][]byte{"bdj-menu-1.1.zip": z2}, entries2, nil)
 	useCatalog(t, srv2.URL+"/rel/extensions.json")
 	extClient = srv2.Client
@@ -535,7 +547,7 @@ func TestExtensionCatalogInstallUpdateUninstallBDJ(t *testing.T) {
 func TestLegacyBDJCountsAsInstalledAndIsReplaced(t *testing.T) {
 	a := newTestAPI(t)
 	legacy := filepath.Join(a.store.PortableRoot, "runtime", "bdj")
-	for n, c := range map[string]string{"libbluray-j2se-1.5.1.jar": "jar", "jre/bin/server/jvm.dll": "dll"} {
+	for n, c := range map[string]string{"libbluray-j2se-1.5.1.jar": "jar", testJVMLibRel(): "jvm"} {
 		p := filepath.Join(legacy, filepath.FromSlash(n))
 		_ = os.MkdirAll(filepath.Dir(p), 0o755)
 		_ = os.WriteFile(p, []byte(c), 0o644)
@@ -546,7 +558,7 @@ func TestLegacyBDJCountsAsInstalledAndIsReplaced(t *testing.T) {
 	}
 	// Installing the catalogue's copy moves it into the data folder.
 	z, sum := bdjZip(t)
-	srv := catalogServer(t, map[string][]byte{"bdj-menu-1.0.zip": z}, []extcat.Entry{{ID: extBDJ, Version: "1.0", Size: int64(len(z)), SHA256: sum, URL: "bdj-menu-1.0.zip"}}, nil)
+	srv := catalogServer(t, map[string][]byte{"bdj-menu-1.0.zip": z}, []extcat.Entry{{ID: extBDJ, Platform: extcat.CurrentPlatform(), Version: "1.0", Size: int64(len(z)), SHA256: sum, URL: "bdj-menu-1.0.zip"}}, nil)
 	useCatalog(t, srv.URL+"/rel/extensions.json")
 	oldClient := extClient
 	extClient = srv.Client
@@ -573,7 +585,7 @@ func TestExtensionInstallWithoutCatalog(t *testing.T) {
 	}
 	// A catalogue entry for a newer app: refused.
 	z, sum := bdjZip(t)
-	srv := catalogServer(t, map[string][]byte{"b.zip": z}, []extcat.Entry{{ID: extBDJ, Version: "2.0", Size: int64(len(z)), SHA256: sum, URL: "b.zip", MinApp: "99.0.0"}}, nil)
+	srv := catalogServer(t, map[string][]byte{"b.zip": z}, []extcat.Entry{{ID: extBDJ, Platform: extcat.CurrentPlatform(), Version: "2.0", Size: int64(len(z)), SHA256: sum, URL: "b.zip", MinApp: "99.0.0"}}, nil)
 	useCatalog(t, srv.URL+"/rel/extensions.json")
 	oldClient, oldVer := extClient, buildinfo.Version
 	extClient, buildinfo.Version = srv.Client, "0.0.1"
@@ -732,7 +744,7 @@ func TestDiscMenuFallsBackWithoutBlurayMenu(t *testing.T) {
 
 	// Installed (the legacy runtime\bdj counts): the menu opens.
 	legacy := filepath.Join(a.store.PortableRoot, "runtime", "bdj")
-	for n, c := range map[string]string{"libbluray-j2se-1.5.1.jar": "jar", "jre/bin/server/jvm.dll": "dll"} {
+	for n, c := range map[string]string{"libbluray-j2se-1.5.1.jar": "jar", testJVMLibRel(): "jvm"} {
 		p := filepath.Join(legacy, filepath.FromSlash(n))
 		_ = os.MkdirAll(filepath.Dir(p), 0o755)
 		_ = os.WriteFile(p, []byte(c), 0o644)
@@ -741,5 +753,31 @@ func TestDiscMenuFallsBackWithoutBlurayMenu(t *testing.T) {
 	out, handled, err := a.resolveDiscPlayable(mpv.PlayRequest{Path: disc, BlurayMenu: true})
 	if err != nil || !handled || !out.BlurayMenu || out.DiscDevice != disc || out.DiscNotice != "" {
 		t.Fatalf("installed: %+v %v", out, err)
+	}
+}
+
+func TestCatalogPlatformUnavailable(t *testing.T) {
+	a := newTestAPI(t)
+	z, sum := bdjZip(t)
+	srv := catalogServer(t, map[string][]byte{"bdj-menu-1.0.zip": z}, []extcat.Entry{
+		{ID: extBDJ, Version: "1.0", Category: extcat.CatInteract, Platform: "plan9-386", Size: int64(len(z)), SHA256: sum, URL: "bdj-menu-1.0.zip"},
+	}, nil)
+	useCatalog(t, srv.URL+"/rel/extensions.json")
+	cat := a.ExtensionCatalog(true)
+	if cat.State != "ok" {
+		t.Fatalf("state = %q, want ok", cat.State)
+	}
+	var found *ExtCatalogItem
+	for i := range cat.Items {
+		if cat.Items[i].ID == extBDJ {
+			found = &cat.Items[i]
+			break
+		}
+	}
+	if found == nil || !found.PlatformUnavailable || found.Compatible || found.Newer {
+		t.Fatalf("expected PlatformUnavailable for %s, got %+v", extBDJ, found)
+	}
+	if _, err := a.ExtensionInstall(extBDJ); err == nil || !strings.Contains(err.Error(), i18n.T("ext.err.platformUnavailable")) {
+		t.Fatalf("expected platformUnavailable error, got %v", err)
 	}
 }

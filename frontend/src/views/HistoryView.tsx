@@ -6,7 +6,7 @@ import { useContextMenu } from '../components/ui/ContextMenu';
 import { ticketable, useMakeTicket } from '../components/ticket/TicketSheet';
 import { TicketWallet } from '../components/ticket/TicketWallet';
 import { consumeWalletRequest, sourceFromHistory, useTickets } from '../components/ticket/ticketModel';
-import { isMyGoDesktop } from '../lib/bridge';
+import { isMacOS, isMyGoDesktop } from '../lib/bridge';
 import { Art } from '../components/MediaCard';
 import { ServerLogo } from '../components/ServerLogo';
 import { Icon } from '../components/icons/Icon';
@@ -53,7 +53,7 @@ const HistoryArt: React.FC<{ h: HistoryEntry; item: MediaItem; server?: MountSer
 };
 
 /** Where an entry came from: the server (with its mark) or this PC. */
-const Source: React.FC<{ server?: MountServer; path: string }> = ({ server, path }) => {
+const Source: React.FC<{ server?: MountServer; serverId?: string; path: string }> = ({ server, serverId, path }) => {
   const tr = useT();
   if (server)
     return (
@@ -62,11 +62,11 @@ const Source: React.FC<{ server?: MountServer; path: string }> = ({ server, path
         <span className="truncate">{server.name}</span>
       </span>
     );
-  const local = /^[a-z]:[\\/]/i.test(path);
+  const local = isLocalPath(path, serverId);
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <Icon name={local ? 'hard-drive' : 'link'} size={13} still />
-      <span className="truncate">{local ? tr('history.thisPc') : tr('history.networkUrl')}</span>
+      <span className="truncate">{local ? tr(isMacOS() ? 'history.thisMac' : 'history.thisPc') : tr('history.networkUrl')}</span>
     </span>
   );
 };
@@ -97,7 +97,7 @@ const MEDIA_EXT = /\.(mkv|mp4|m4v|mov|avi|ts|m2ts|mts|webm|flv|wmv|mpg|mpeg|vob|
  * file share's address that names no media file (only a folder plays). */
 function discFolderEntry(h: HistoryEntry, server?: MountServer): boolean {
   if (h.container === 'BDMV' || h.container === 'ISO') return true;
-  const share = server ? server.protocol === 'SMB' || server.protocol === 'WebDAV' || REMOTE_FS.has(server.protocol) : isLocalPath(h.path);
+  const share = server ? server.protocol === 'SMB' || server.protocol === 'WebDAV' || REMOTE_FS.has(server.protocol) : isLocalPath(h.path, h.serverId);
   return share && !h.path.includes('?') && !MEDIA_EXT.test(h.path.replace(/[/\\]+$/, ''));
 }
 
@@ -162,7 +162,7 @@ const HistoryRow: React.FC<{ h: HistoryEntry; index: number }> = ({ h, index }) 
           {title}
         </div>
         <div className="t-xs t-num mt-1 flex min-w-0 items-center gap-3" style={{ color: 'var(--ink-3)' }}>
-          <Source server={server} path={h.path} />
+          <Source server={server} serverId={h.serverId} path={h.path} />
           <span className="shrink-0">{done ? tr('history.watched') : h.durationSec > 0 ? tr('history.progress', { pos: formatDuration(h.positionSec), dur: formatDuration(h.durationSec) }) : tr('history.played')}</span>
           <span className="shrink-0">{relativeTime(h.playedAt)}</span>
         </div>

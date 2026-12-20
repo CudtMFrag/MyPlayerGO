@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppStore';
 import { useT } from '../../i18n';
+import { modKbd } from '../../lib/bridge';
 import { Glyph } from '../icons/Icon';
 import { usePresence } from '../ui/Overlay';
 import { loadCjk } from '../../lib/search/cjk';
@@ -222,7 +223,7 @@ export const SearchBar: React.FC = () => {
             <Glyph name="x" size={11} strokeWidth={2} />
           </button>
         ) : (
-          !ui.open && <span className="sb-kbd t-mono">Ctrl K</span>
+          !ui.open && <span className="sb-kbd t-mono">{modKbd('K')}</span>
         )}
       </label>
       <div className="sb-body" style={{ height: STILL && showBody ? 'auto' : height }} aria-hidden={!showBody}>

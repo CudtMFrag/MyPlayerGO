@@ -1,6 +1,6 @@
 import { useApp } from '../context/AppStore';
 import { useT } from '../i18n';
-import { desktopBridge, errorMessage } from '../lib/bridge';
+import { desktopBridge, errorMessage, getDesktopPlatform, isMacOS } from '../lib/bridge';
 import { REMOTE_FS, playablePath, readablePath } from '../lib/servers';
 import { copyText, type MenuEntry } from './ui/ContextMenu';
 import type { MediaItem, MountServer, SidebarPin } from '../types/app';
@@ -11,9 +11,15 @@ import { useDownloadActions } from './DownloadControls';
 /** The ways a menu plays an item. */
 export type MediaPlayOpts = { fromStart?: boolean; blurayMenu?: boolean; forceDirect?: boolean };
 
-/** A path on this PC (drive letter or UNC), which Explorer can show. */
-export function isLocalPath(p: string): boolean {
-  return /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('\\\\');
+/** A path on this computer (drive letter/UNC on Windows, or an absolute POSIX
+ * path on macOS/Linux when serverId is absent or "local"). */
+export function isLocalPath(p: string, serverId?: string): boolean {
+  if (!p) return false;
+  if (/^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('\\\\')) return true;
+  if (getDesktopPlatform() !== 'windows' && p.startsWith('/') && (!serverId || serverId === 'local')) {
+    return true;
+  }
+  return false;
 }
 
 export interface FolderTarget {
@@ -79,7 +85,7 @@ export function useItemMenus() {
    * the library doesn't have, which 收藏 couldn't show).
    */
   const media = (item: MediaItem, extra: MenuEntry[] = [], opts: { play?: (o?: MediaPlayOpts) => void; favorite?: boolean } = {}): MenuEntry[] => {
-    const local = isLocalPath(item.path);
+    const local = isLocalPath(item.path, item.serverId);
     const fav = favoriteIds.has(item.id);
     const remote = !local && item.serverId !== 'local';
     const isDisc = item.hasBlurayMenu || item.container === 'BDMV' || item.container === 'ISO';
@@ -104,7 +110,7 @@ export function useItemMenus() {
       ...(local
         ? [
             {
-              label: t('menus.revealInExplorer'),
+              label: isMacOS() ? t('menus.revealInFinder') : t('menus.revealInExplorer'),
               icon: 'folder-open' as const,
               onSelect: () => void desktopBridge.revealInExplorer(item.path).catch((e) => showToast(errorMessage(e))),
             },

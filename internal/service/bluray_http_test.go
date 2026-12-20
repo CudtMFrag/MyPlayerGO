@@ -101,7 +101,7 @@ func TestDiscMenuOverGateway(t *testing.T) {
 func installFakeBDJ(t *testing.T, a *AppAPI) {
 	t.Helper()
 	dir := mpv.BDJDir(a.store.DataDir)
-	for n, c := range map[string]string{"libbluray-j2se-1.5.1.jar": "jar", "jre/bin/server/jvm.dll": "dll"} {
+	for n, c := range map[string]string{"libbluray-j2se-1.5.1.jar": "jar", testJVMLibRel(): "jvm"} {
 		p := filepath.Join(dir, filepath.FromSlash(n))
 		_ = os.MkdirAll(filepath.Dir(p), 0o755)
 		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {

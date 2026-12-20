@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -27,7 +26,6 @@ import (
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
-	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
 )
 
@@ -405,7 +403,7 @@ func (d *downloads) find(id string) *dlEntry {
 
 // dir is the download folder for new downloads.
 func (d *downloads) dir() string {
-	if s := strings.TrimSpace(d.deps.settings().DownloadDir); s != "" {
+	if s := expandUserPath(d.deps.settings().DownloadDir); s != "" {
 		return filepath.Clean(s)
 	}
 	return dlDefaultDir()
@@ -2273,9 +2271,7 @@ func (a *AppAPI) DownloadReveal(id string) error {
 	if !fileExists(target) {
 		return mygo.Shell.OpenPath(existingDir(filepath.Dir(e.LocalPath)))
 	}
-	cmd := exec.Command("explorer.exe", "/select,"+filepath.Clean(target))
-	sysproc.Background(cmd, false, 0)
-	return cmd.Start()
+	return revealInFileManager(target)
 }
 
 // DownloadsPauseAll pauses every download.

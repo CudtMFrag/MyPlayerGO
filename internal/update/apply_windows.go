@@ -35,6 +35,10 @@ type Result struct {
 	Time    time.Time `json:"time"`
 }
 
+// CanSelfUpdate reports whether this platform supports in-place updates
+// (gated further by appLayout.Installed on Windows).
+func CanSelfUpdate() bool { return true }
+
 // StartApply starts the helper for installer (already verified against sum)
 // and returns; the app must quit right after, the helper waits for it.
 // With relaunch (重启并更新) the helper shows title and a progress bar until

@@ -30,6 +30,7 @@ import { NowPlayingCard } from './NowPlayingCard';
 import { useContextMenu, type MenuEntry } from './ui/ContextMenu';
 import { useItemMenus } from './menus';
 import { DownloadRing } from './DownloadControls';
+import { getDesktopPlatform } from '../lib/bridge';
 import { downloadsSummary, useDownloadSelect } from '../lib/downloads';
 import type { MainNavId, MountServer } from '../types/app';
 import logoDark from '../assets/brand/logo-dark.png';
@@ -134,6 +135,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
 
   const pinned = servers.filter((s) => s.pinned);
   const collapsed = sidebarCollapsed;
+  const isMac = getDesktopPlatform() === 'darwin';
 
   const listActive = useGlideActive(listRef, shownNav === 'settings' ? null : shownNav, [collapsed, pinned.length, shortcuts.length, pins.length]);
   const listHover = useGlideHover(listRef);
@@ -213,8 +215,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
         transition: 'width var(--dur-3) var(--ease-out)',
       }}
     >
+      {/* Traffic-light clearance on macOS; collapses to 0 in fullscreen. */}
+      {isMac && (
+        <div
+          className="app-drag shrink-0"
+          style={{ height: 'var(--mygo-titlebar-controls-bottom, 0px)' }}
+        />
+      )}
       {/* Brand */}
-      <div className={`app-drag flex h-[58px] shrink-0 items-center ${collapsed ? 'justify-center' : 'justify-between pr-3 pl-3.5'}`}>
+      <div className={`app-drag flex shrink-0 items-center ${isMac ? 'h-[50px]' : 'h-[58px]'} ${collapsed ? 'justify-center' : 'justify-between pr-3 pl-3.5'}`}>
         {!collapsed && (
           <button type="button" onClick={() => go('home')} onPointerMove={onBrandMove} onPointerLeave={onBrandLeave} className="brand-btn app-no-drag flex min-w-0 items-center gap-3 rounded-[10px] py-1 pr-2 pl-0.5">
             <BrandMark size={36} tilt />

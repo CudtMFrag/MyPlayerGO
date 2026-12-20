@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useApp } from '../context/AppStore';
 import { t, useT } from '../i18n';
-import { errorMessage } from '../lib/bridge';
+import { errorMessage, isMacOS } from '../lib/bridge';
 import { formatBytes } from '../lib/servers';
 import { downloadIn, downloadProgress, downloadsApi, downloadsNow, useDownloadFor, useDownloadSelect, type DownloadEstimate, type DownloadItem, type DownloadKey, type DownloadRequest } from '../lib/downloads';
 import { Glyph, Icon } from './icons/Icon';
@@ -84,7 +84,7 @@ export function useDownloadActions() {
     (d: DownloadItem) => {
       ask = {
         title: t('downloads.deleteTitle', { title: d.episodeLabel ? `${d.title} ${d.episodeLabel}` : d.title }),
-        body: d.total > 0 ? t('downloads.deleteBody', { size: formatBytes(d.total) }) : undefined,
+        body: d.total > 0 ? t(isMacOS() ? 'downloads.deleteBodyMac' : 'downloads.deleteBody', { size: formatBytes(d.total) }) : undefined,
         ok: t('downloads.delete'),
         danger: true,
         onOk: () =>
@@ -104,7 +104,7 @@ export function useDownloadActions() {
       if (d.state === 'done') {
         return [
           ...(play ? [{ label: t('common.play'), icon: 'play' as const, onSelect: play }, { type: 'sep' } as MenuEntry] : []),
-          { label: t('downloads.reveal'), icon: 'folder-open', onSelect: () => reveal(d) },
+          { label: isMacOS() ? t('menus.revealInFinder') : t('downloads.reveal'), icon: 'folder-open', onSelect: () => reveal(d) },
           { type: 'sep' },
           { label: t('downloads.delete'), icon: 'trash', danger: true, onSelect: () => remove(d) },
         ];

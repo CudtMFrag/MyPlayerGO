@@ -104,7 +104,7 @@ export const Art: React.FC<{ item: MediaItem; aspect: 'poster' | 'wide'; bare?: 
 const FrameArt: React.FC<{ item: MediaItem; bare?: boolean }> = ({ item, bare }) => {
   const { gatewayBase, settings, isDesktop } = useApp();
   const [state, setState] = React.useState<'loading' | 'ok' | 'none'>('loading');
-  const allowed = isDesktop && gatewayBase && item.isRealFile && (settings.frameThumbs === 'on' || (settings.frameThumbs !== 'off' && isLocalPath(item.path)));
+  const allowed = isDesktop && gatewayBase && item.isRealFile && (settings.frameThumbs === 'on' || (settings.frameThumbs !== 'off' && isLocalPath(item.path, item.serverId)));
   const src = allowed ? `${gatewayBase}/thumb/frame?server=${encodeURIComponent(item.serverId)}&path=${encodeURIComponent(item.path)}` : '';
   return (
     <div className="media-art relative h-full w-full">

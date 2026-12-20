@@ -1,0 +1,604 @@
+# Upstream PR: https://github.com/mpv-player/mpv/pull/19011
+# Title: mac/vulkan: add --wid embedding into a host NSView
+# Commit: f1d15fa474b9c42159e14f10a25d4cd489afbb40
+# Vendored for macOS libmpv builds until merged upstream.
+From f1d15fa474b9c42159e14f10a25d4cd489afbb40 Mon Sep 17 00:00:00 2001
+From: kirakirag <50074561+kirakirag@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 09:51:16 +0000
+Subject: [PATCH] mac/vulkan: add --wid embedding into a host NSView
+
+The macvk context always created its own window and ignored --wid, so
+libmpv clients on macOS could not embed the video in their own view as
+they can on X11 and win32. --wid has had no effect on macOS since the
+cocoa backend was removed.
+
+With --wid set to an NSView pointer, the context adds its Metal layer
+view as a subview of that view instead of creating a window, and skips
+the application setup, so the host's activation policy and icon stay as
+they are. The view follows the host view's size, backing scale and
+visibility, and the host window's screen, color profile, occlusion and
+key state. AppKit state may only be read on the main thread, so the
+size, screen and visibility the VO thread needs are kept in a copy that
+is updated there under a lock. A host view without a size yet is
+resized once it has one.
+
+Mouse input follows --input-cursor and keyboard input
+--input-vo-keyboard, like on X11 and win32. Keys reach mpv's view as
+first responder after AppKit offered them to the host's menus, so mpv
+doesn't offer them again, and held keys are released when the view
+loses focus. With --input-cursor=no hit testing passes through mpv's
+view, and mpv only unhides a cursor it hid itself. Drag and drop and
+pinch gestures are left to the host. The window size controls
+(current-window-scale, geometry and autofit changes) don't apply, as on
+X11 and win32. The context menu opens in the host's window.
+
+mpv's own application has no host view, so there --wid is ignored with
+a warning. Without --wid, or with a value below 1, nothing changes.
+---
+ DOCS/interface-changes/mac-wid.txt |   1 +
+ DOCS/man/options.rst               |   8 ++
+ osdep/mac/input_helper.swift       |  13 ++-
+ video/out/mac/common.swift         |  50 +++++++++--
+ video/out/mac/menu_context.swift   |   2 +-
+ video/out/mac/view.swift           | 134 ++++++++++++++++++++++++++++-
+ video/out/mac_common.swift         |  63 ++++++++++++--
+ video/out/vulkan/context_mac.m     |  16 ++--
+ 8 files changed, 261 insertions(+), 26 deletions(-)
+ create mode 100644 DOCS/interface-changes/mac-wid.txt
+
+diff --git a/DOCS/interface-changes/mac-wid.txt b/DOCS/interface-changes/mac-wid.txt
+new file mode 100644
+index 0000000000000..cb8923612c9c3
+--- /dev/null
++++ b/DOCS/interface-changes/mac-wid.txt
+@@ -0,0 +1 @@
++add support for `--wid` on macOS with `--gpu-context=macvk`
+diff --git a/DOCS/man/options.rst b/DOCS/man/options.rst
+index ead3121e13c9c..31380debedba6 100644
+--- a/DOCS/man/options.rst
++++ b/DOCS/man/options.rst
+@@ -3863,6 +3863,14 @@ Window
+     specially, and mpv will draw on top of the desktop wallpaper and below
+     desktop icons.
+ 
++    On macOS, the ID is interpreted as ``NSView`` (libmpv with
++    ``--gpu-context=macvk`` only). Pass the view's pointer cast to
++    ``intptr_t``; values below ``1`` use mpv's own window. mpv adds its view as
++    a subview covering the given view without creating a window or changing the
++    application's activation policy or icon. The application must keep the view
++    alive until mpv is destroyed and keep its main event loop running; blocking
++    VO calls such as ``mpv_terminate_destroy()`` on the main thread deadlock.
++
+     On Android, the ID is interpreted as ``android.view.Surface``. Pass it as a
+     value cast to ``intptr_t``. Use with ``--vo=mediacodec_embed`` and
+     ``--hwdec=mediacodec`` for direct rendering using MediaCodec, or with
+diff --git a/osdep/mac/input_helper.swift b/osdep/mac/input_helper.swift
+index 709068db72b0a..c8c58d4ff8325 100644
+--- a/osdep/mac/input_helper.swift
++++ b/osdep/mac/input_helper.swift
+@@ -103,9 +103,11 @@ class InputHelper: NSObject {
+         }
+     }
+ 
+-    @objc func processKey(event: NSEvent) -> Bool {
++    // menuKeyEquivalents: false when AppKit already offered the event to the
++    // menus, as for a key sent to an embedded view (--wid)
++    @objc func processKey(event: NSEvent, menuKeyEquivalents: Bool = true) -> Bool {
+         if event.type != .keyDown && event.type != .keyUp { return false }
+-        if NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false ||
++        if menuKeyEquivalents && (NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false) ||
+            (event.type == .keyDown && event.isARepeat) {
+            return true
+         }
+@@ -178,6 +180,13 @@ class InputHelper: NSObject {
+         }
+     }
+ 
++    func keyboardEnabled() -> Bool {
++        lock.withLock {
++            guard let input = input else { return true }
++            return mp_input_vo_keyboard_enabled(input)
++        }
++    }
++
+     func setMouse(position: NSPoint) {
+         if !mouseEnabled() { return }
+         lock.withLock {
+diff --git a/video/out/mac/common.swift b/video/out/mac/common.swift
+index a6cd014b67e9f..84c163b42afc8 100644
+--- a/video/out/mac/common.swift
++++ b/video/out/mac/common.swift
+@@ -44,15 +44,29 @@ class Common: NSObject {
+     var appNotificationObservers: [NSObjectProtocol] = []
+ 
+     var cursorVisibilityWanted: Bool = true
++    var cursorHidden: Bool = false
+     var needsInitialDraw: Bool = true
+ 
++    // --wid: mpv's view is a subview of the host's NSView, without a window of
++    // its own. The host view's state is read on the main thread and kept here
++    // for the VO thread.
++    @objc let isEmbedded: Bool
++    struct EmbeddedState {
++        var size: CGSize = .zero
++        var screen: NSScreen?
++        var visible: Bool = false
++    }
++    let embeddedLock = NSLock()
++    var embedded = EmbeddedState()
++
+     var title: String = "mpv" {
+         didSet { if let window = window { window.title = title } }
+     }
+ 
+-    init(_ option: OptionHelper, _ log: LogHelper) {
++    init(_ option: OptionHelper, _ log: LogHelper, embedded: Bool = false) {
+         self.option = option
+         self.log = log
++        self.isEmbedded = embedded
+     }
+ 
+     func initMisc(_ vo: UnsafeMutablePointer<vo>) {
+@@ -121,8 +135,8 @@ class Common: NSObject {
+         }
+     }
+ 
+-    func initView(_ vo: UnsafeMutablePointer<vo>, _ layer: CALayer) {
+-        let (_, wr, _) = getInitProperties(vo)
++    func initView(_ vo: UnsafeMutablePointer<vo>, _ layer: CALayer, frame: NSRect? = nil) {
++        let wr = frame ?? getInitProperties(vo).1
+ 
+         view = View(frame: wr, common: self)
+         guard let view = self.view else {
+@@ -189,7 +203,7 @@ class Common: NSObject {
+     }
+ 
+     func updateDisplaylink() {
+-        guard let screen = window?.screen, let link = self.link else {
++        guard let screen = (isEmbedded ? view?.window : window)?.screen, let link = self.link else {
+             log.warning("Couldn't update DisplayLink, no Screen or DisplayLink available")
+             return
+         }
+@@ -314,7 +328,8 @@ class Common: NSObject {
+     var reconfigureCallback: CGDisplayReconfigurationCallBack = { (display, flags, userInfo) in
+         if flags.contains(.setModeFlag) {
+             let com = unsafeBitCast(userInfo, to: Common.self)
+-            let displayID = com.window?.screen?.displayID ?? display
++            let screen = com.isEmbedded ? com.getCurrentScreen() : com.window?.screen
++            let displayID = screen?.displayID ?? display
+ 
+             if displayID == display {
+                 com.log.verbose("Detected display mode change, updating screen refresh rate")
+@@ -370,7 +385,11 @@ class Common: NSObject {
+     }
+ 
+     func setCursorVisibility(_ visible: Bool) {
+-        NSCursor.setHiddenUntilMouseMoves(!visible && (view?.canHideCursor() ?? false))
++        let hide = !visible && (view?.canHideCursor() ?? false)
++        // embedded, only undo our own hiding: the host may hide the cursor too
++        if isEmbedded && !hide && !cursorHidden { return }
++        cursorHidden = hide
++        NSCursor.setHiddenUntilMouseMoves(hide)
+     }
+ 
+     func updateICCProfile() {
+@@ -405,6 +424,9 @@ class Common: NSObject {
+     }
+ 
+     func getCurrentScreen() -> NSScreen? {
++        if isEmbedded {
++            return embeddedLock.withLock { embedded.screen } ?? NSScreen.main
++        }
+          return window != nil ? window?.screen :
+                                     getTargetScreen(forFullscreen: false) ??
+                                     NSScreen.main
+@@ -493,6 +515,19 @@ class Common: NSObject {
+     func windowDidResize() {}
+     func windowDidChangeOcclusionState() {}
+ 
++    // main thread only
++    @discardableResult
++    func updateEmbeddedState() -> EmbeddedState {
++        guard isEmbedded, let view = view else { return EmbeddedState() }
++        let size = view.convertToBacking(view.bounds).size
++        let shown = view.window?.occlusionState.contains(.visible) ?? false
++        let hasSize = size.width >= 1 && size.height >= 1
++        let visible = shown && hasSize && !view.isHiddenOrHasHiddenAncestor
++        let state = EmbeddedState(size: size, screen: view.window?.screen, visible: visible)
++        embeddedLock.withLock { embedded = state }
++        return state
++    }
++
+     @objc func control(_ vo: UnsafeMutablePointer<vo>,
+                        events: UnsafeMutablePointer<Int32>,
+                        request: UInt32,
+@@ -543,6 +578,7 @@ class Common: NSObject {
+                      TypeHelper.toPointer(&option.voPtr.pointee.autofit_smaller),
+                      TypeHelper.toPointer(&option.voPtr.pointee.autofit_larger):
+                     DispatchQueue.main.async {
++                        if self.window == nil { return }
+                         let (_, wr, forcePosition) = self.getInitProperties(vo)
+                         forcePosition ? self.window?.updateFrame(wr) : self.window?.updateSize(wr.size)
+                     }
+@@ -604,6 +640,7 @@ class Common: NSObject {
+             }
+             return VO_NOTIMPL
+         case VOCTRL_GET_UNFS_WINDOW_SIZE:
++            if isEmbedded { return VO_FALSE }
+             let sizeData = data!.assumingMemoryBound(to: Int32.self)
+             let size = UnsafeMutableBufferPointer(start: sizeData, count: 2)
+             let rect = (Bool(option.vo.hidpi_window_scale) ? window?.unfsContentFrame
+@@ -613,6 +650,7 @@ class Common: NSObject {
+             size[1] = Int32(rect.size.height)
+             return VO_TRUE
+         case VOCTRL_SET_UNFS_WINDOW_SIZE:
++            if isEmbedded { return VO_FALSE }
+             let sizeData = data!.assumingMemoryBound(to: Int32.self)
+             let size = UnsafeBufferPointer(start: sizeData, count: 2)
+             var rect = NSRect(x: 0, y: 0, width: CGFloat(size[0]), height: CGFloat(size[1]))
+diff --git a/video/out/mac/menu_context.swift b/video/out/mac/menu_context.swift
+index 4fc337cd2acbf..af5337b938d63 100644
+--- a/video/out/mac/menu_context.swift
++++ b/video/out/mac/menu_context.swift
+@@ -39,7 +39,7 @@ class MenuContext: Menu {
+ 
+     func show() {
+         DispatchQueue.main.async {
+-            guard let view = self.common.view, let window = self.common.window else { return }
++            guard let view = self.common.view, let window = view.window else { return }
+ 
+             let pt = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+             self.input.put(key: MP_INPUT_RELEASE_ALL)
+diff --git a/video/out/mac/view.swift b/video/out/mac/view.swift
+index c2bfa57312edf..dbb5cdb9aaedf 100644
+--- a/video/out/mac/view.swift
++++ b/video/out/mac/view.swift
+@@ -24,9 +24,12 @@ class View: NSView, CALayerDelegate {
+     var tracker: NSTrackingArea?
+     var hasMouseDown: Bool = false
+     var lastMouseDownEvent: NSEvent?
++    var hostWindowObservers: [NSObjectProtocol] = []
+ 
+     override var isFlipped: Bool { return true }
+-    override var acceptsFirstResponder: Bool { return true }
++    override var acceptsFirstResponder: Bool {
++        return !common.isEmbedded || (input?.keyboardEnabled() ?? true)
++    }
+ 
+     override var isOpaque: Bool {
+         if let metalLayer = layer as? CAMetalLayer {
+@@ -41,13 +44,121 @@ class View: NSView, CALayerDelegate {
+         super.init(frame: frame)
+         autoresizingMask = [.width, .height]
+         setOpenGLProperties()
+-        registerForDraggedTypes([ .fileURL, .URL, .string ])
++        // embedded, drops belong to the host
++        if !common.isEmbedded {
++            registerForDraggedTypes([ .fileURL, .URL, .string ])
++        }
+     }
+ 
+     required init?(coder: NSCoder) {
+         fatalError("init(coder:) has not been implemented")
+     }
+ 
++    deinit {
++        hostWindowObservers.forEach { NotificationCenter.default.removeObserver($0) }
++    }
++
++    // embedded (--wid): mouse input follows --input-cursor, keyboard input
++    // --input-vo-keyboard, and what mpv doesn't take goes on to the host
++    override func hitTest(_ point: NSPoint) -> NSView? {
++        if common.isEmbedded && !(input?.mouseEnabled() ?? true) { return nil }
++        return super.hitTest(point)
++    }
++
++    // the host's application doesn't route keys to mpv, so they arrive here as
++    // first responder, after AppKit offered them to the host's menus
++    override func keyDown(with event: NSEvent) {
++        if !common.isEmbedded || !processKey(event) { super.keyDown(with: event) }
++    }
++
++    override func keyUp(with event: NSEvent) {
++        if !common.isEmbedded || !processKey(event) { super.keyUp(with: event) }
++    }
++
++    func processKey(_ event: NSEvent) -> Bool {
++        guard let input = input, input.keyboardEnabled() else { return false }
++        return input.processKey(event: event, menuKeyEquivalents: false)
++    }
++
++    // embedded there is no window delegate, so follow the view and its window
++    override func setFrameSize(_ newSize: NSSize) {
++        super.setFrameSize(newSize)
++        if common.isEmbedded { common.windowDidResize() }
++    }
++
++    override func viewDidChangeBackingProperties() {
++        super.viewDidChangeBackingProperties()
++        if !common.isEmbedded { return }
++        common.windowDidChangeBackingProperties()
++        common.flagEvents(VO_EVENT_DPI)
++    }
++
++    override func viewDidHide() {
++        super.viewDidHide()
++        if !common.isEmbedded { return }
++        common.updateEmbeddedState()
++        common.setCursorVisibility(true)
++    }
++
++    override func viewDidUnhide() {
++        super.viewDidUnhide()
++        if !common.isEmbedded { return }
++        if common.updateEmbeddedState().visible {
++            common.windowDidChangeOcclusionState()
++            common.updateCursorVisibility()
++        }
++    }
++
++    override func viewDidMoveToWindow() {
++        super.viewDidMoveToWindow()
++        hostWindowObservers.forEach { NotificationCenter.default.removeObserver($0) }
++        hostWindowObservers.removeAll()
++        if !common.isEmbedded { return }
++        common.updateEmbeddedState()
++        // detached from the host's window, mpv doesn't draw
++        guard let host = window else {
++            common.setCursorVisibility(true)
++            return
++        }
++
++        observe(NSWindow.didChangeScreenNotification, of: host) { view in
++            view.common.updateEmbeddedState()
++            view.common.updateDisplaylink()
++            view.common.windowDidChangeScreen()
++        }
++        observe(NSWindow.didChangeScreenProfileNotification, of: host) { view in
++            view.common.updateEmbeddedState()
++            view.common.windowDidChangeScreenProfile()
++        }
++        observe(NSWindow.didChangeOcclusionStateNotification, of: host) { view in
++            if view.common.updateEmbeddedState().visible {
++                view.common.windowDidChangeOcclusionState()
++                view.common.updateCursorVisibility()
++            }
++        }
++        observe(NSWindow.didBecomeKeyNotification, of: host) { view in
++            view.common.updateCursorVisibility()
++        }
++        observe(NSWindow.didResignKeyNotification, of: host) { view in
++            // the view stays first responder, so a held key never sees its key up
++            view.input?.put(key: MP_INPUT_RELEASE_ALL)
++            view.common.setCursorVisibility(true)
++        }
++
++        common.updateDisplaylink()
++        common.windowDidChangeBackingProperties()
++        common.flagEvents(VO_EVENT_DPI)
++        common.updateICCProfile()
++    }
++
++    func observe(_ name: Notification.Name, of host: NSWindow, _ action: @escaping (View) -> Void) {
++        let observer = NotificationCenter.default.addObserver(forName: name, object: host,
++                                                              queue: .main) { [weak self] _ in
++            if let view = self { action(view) }
++        }
++        hostWindowObservers.append(observer)
++    }
++
+     override func updateTrackingAreas() {
+         if let tracker = self.tracker {
+             removeTrackingArea(tracker)
+@@ -59,7 +170,7 @@ class View: NSView, CALayerDelegate {
+         // here tracker is guaranteed to be none-nil
+         addTrackingArea(tracker!)
+ 
+-        if containsMouseLocation() {
++        if containsMouseLocation() && (!common.isEmbedded || input?.mouseEnabled() ?? true) {
+             input?.put(key: SWIFT_KEY_MOUSE_LEAVE)
+         }
+     }
+@@ -104,6 +215,10 @@ class View: NSView, CALayerDelegate {
+     }
+ 
+     override func resignFirstResponder() -> Bool {
++        // embedded, the host can take the focus while a key is held down
++        if common.isEmbedded {
++            input?.put(key: MP_INPUT_RELEASE_ALL)
++        }
+         return true
+     }
+ 
+@@ -164,6 +279,11 @@ class View: NSView, CALayerDelegate {
+     }
+ 
+     override func magnify(with event: NSEvent) {
++        // pinching scales mpv's own window; the host's window is the host's
++        if common.isEmbedded {
++            super.magnify(with: event)
++            return
++        }
+         common.window?.isAnimating = event.phase != .ended
+         event.phase == .ended ? common.windowDidEndLiveResize() : common.windowWillStartLiveResize()
+         common.window?.addWindowScale(Double(event.magnification))
+@@ -184,6 +304,11 @@ class View: NSView, CALayerDelegate {
+     }
+ 
+     func containsMouseLocation() -> Bool {
++        if common.isEmbedded {
++            guard let host = window else { return false }
++            return visibleRect.contains(convert(host.mouseLocationOutsideOfEventStream, from: nil))
++        }
++
+         var topMargin: CGFloat = 0.0
+         let menuBarHeight = NSApp.mainMenu?.menuBarHeight ?? 23.0
+ 
+@@ -209,7 +334,8 @@ class View: NSView, CALayerDelegate {
+     }
+ 
+     func canHideCursor() -> Bool {
+-        guard let window = common.window else { return false }
++        if common.isEmbedded && !(input?.mouseEnabled() ?? true) { return false }
++        guard let window = common.isEmbedded ? self.window : common.window else { return false }
+         return !hasMouseDown && containsMouseLocation() && window.isKeyWindow
+     }
+ }
+diff --git a/video/out/mac_common.swift b/video/out/mac_common.swift
+index eb2ebd6da462a..272d542ef084c 100644
+--- a/video/out/mac_common.swift
++++ b/video/out/mac_common.swift
+@@ -28,7 +28,12 @@ class MacCommon: Common {
+     @objc init(_ vo: UnsafeMutablePointer<vo>) {
+         let log = LogHelper(mp_log_new(vo, vo.pointee.log, "mac"))
+         let option = OptionHelper(vo, vo.pointee.global)
+-        super.init(option, log)
++        // --wid needs a host view, which mpv's own application doesn't have
++        let wid = option.vo.WinID
++        super.init(option, log, embedded: wid > 0 && !AppHub.shared.isApplication)
++        if wid > 0 && !isEmbedded {
++            log.warning("--wid is only supported through libmpv")
++        }
+         eventsLock.withLock { self.vo = vo }
+         input = InputHelper(vo.pointee.input_ctx, option)
+         presentation = Presentation(common: self)
+@@ -44,15 +49,27 @@ class MacCommon: Common {
+         eventsLock.withLock { self.vo = vo }
+ 
+         DispatchQueue.main.sync {
+-            let previousActiveApp = getActiveApp()
+-            initApp()
+-
+-            let (screen, wr, forcePosition) = getInitProperties(vo)
+             guard let layer = self.layer else {
+                 log.error("Something went wrong, no MetalLayer was initialized")
+                 exit(1)
+             }
+ 
++            // --wid: render into the host's NSView; the host owns the window,
++            // the app and its activation
++            if isEmbedded {
++                if view == nil, let host = hostView() {
++                    embed(vo, layer, in: host)
++                }
++                windowDidResize()
++                updateICCProfile()
++                return
++            }
++
++            let previousActiveApp = getActiveApp()
++            initApp()
++
++            let (screen, wr, forcePosition) = getInitProperties(vo)
++
+             if window == nil {
+                 initView(vo, layer)
+                 initWindow(vo, previousActiveApp)
+@@ -76,6 +93,29 @@ class MacCommon: Common {
+         return true
+     }
+ 
++    // --wid is an NSView pointer (Unmanaged.passUnretained(view).toOpaque());
++    // the host keeps it alive
++    func hostView() -> NSView? {
++        let wid = option.vo.WinID
++        guard wid > 0, let ptr = UnsafeRawPointer(bitPattern: Int(wid)) else { return nil }
++        return Unmanaged<NSView>.fromOpaque(ptr).takeUnretainedValue()
++    }
++
++    func embed(_ vo: UnsafeMutablePointer<vo>, _ layer: MetalLayer, in host: NSView) {
++        initView(vo, layer, frame: host.bounds)
++        guard let view = self.view else { return }
++        host.addSubview(view)
++        updateEmbeddedState()
++    }
++
++    // pixel size of the window, or of the host view while embedded
++    @objc var framePixelSize: CGSize {
++        if isEmbedded {
++            return embeddedLock.withLock { embedded.size }
++        }
++        return window?.framePixel.size ?? .zero
++    }
++
+     @objc func uninit(_ vo: UnsafeMutablePointer<vo>) {
+         window?.waitForAnimation()
+ 
+@@ -111,6 +151,11 @@ class MacCommon: Common {
+     }
+ 
+     @objc func isVisible() -> Bool {
++        if isEmbedded {
++            let state = embeddedLock.withLock { embedded }
++            let hasSize = state.size.width >= 1 && state.size.height >= 1
++            return hasSize && (state.visible || option.vo.force_render)
++        }
+         return window?.occlusionState.contains(.visible) ?? false ||
+                option.vo.force_render ||
+                needsInitialDraw
+@@ -118,6 +163,7 @@ class MacCommon: Common {
+ 
+     @objc func update(alpha: Bool) {
+         layer?.wantsAlpha = alpha
++        if isEmbedded { return }
+         DispatchQueue.main.sync {
+             window?.isOpaque = !alpha
+             window?.backgroundColor = alpha ? NSColor.clear : nil
+@@ -168,6 +214,11 @@ class MacCommon: Common {
+     }
+ 
+     override func windowDidResize() {
++        if isEmbedded {
++            // a host view without a size yet is resized once it has one
++            let size = updateEmbeddedState().size
++            if size.width < 1 || size.height < 1 { return }
++        }
+         flagEvents(VO_EVENT_RESIZE | VO_EVENT_EXPOSE)
+     }
+ 
+@@ -176,7 +227,7 @@ class MacCommon: Common {
+     }
+ 
+     override func windowDidChangeBackingProperties() {
+-        layer?.contentsScale = window?.backingScaleFactor ?? 1
++        layer?.contentsScale = (isEmbedded ? view?.window : window)?.backingScaleFactor ?? 1
+         windowDidResize()
+     }
+ 
+diff --git a/video/out/vulkan/context_mac.m b/video/out/vulkan/context_mac.m
+index 57e9e07bac8b2..0d9679d677858 100644
+--- a/video/out/vulkan/context_mac.m
++++ b/video/out/vulkan/context_mac.m
+@@ -112,14 +112,10 @@ static bool mac_vk_init(struct ra_ctx *ctx)
+     return false;
+ }
+ 
+-static bool resize(struct ra_ctx *ctx)
++static bool resize(struct ra_ctx *ctx, CGSize size)
+ {
+-    struct priv *p = ctx->priv;
+-
+-    if (!p->vo_mac.window) {
++    if (size.width < 1 || size.height < 1)
+         return false;
+-    }
+-    CGSize size = p->vo_mac.window.framePixel.size;
+ 
+     return ra_vk_ctx_resize(ctx, (int)size.width, (int)size.height);
+ }
+@@ -141,8 +137,14 @@ static int mac_vk_control(struct ra_ctx *ctx, int *events, int request, void *ar
+     int ret = [p->vo_mac control:ctx->vo events:events request:request data:arg];
+ 
+     if (*events & VO_EVENT_RESIZE) {
+-        if (!resize(ctx))
++        CGSize size = p->vo_mac.framePixelSize;
++        // an embedded view (--wid) can be empty for a while; it is resized
++        // once it has a size again
++        if (p->vo_mac.isEmbedded && (size.width < 1 || size.height < 1)) {
++            *events &= ~VO_EVENT_RESIZE;
++        } else if (!resize(ctx, size)) {
+             return VO_ERROR;
++        }
+     }
+ 
+     return ret;
