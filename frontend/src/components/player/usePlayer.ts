@@ -31,6 +31,8 @@ export class PlaybackClock {
   private at = 0;
   private holdUntil = 0;
   private holdTarget = 0;
+  private holdSince = 0;
+  private holdFar = 0;
   running = false;
   rate = 1;
   duration = 0;
@@ -46,13 +48,21 @@ export class PlaybackClock {
     return this.duration > 0 ? Math.min(this.duration, v) : v;
   }
 
-  /** Takes mpv's state. Small backward corrections are ignored while
-   * playing so the seconds never tick back and forth. */
-  sync(s: Pick<MpvLiveSnapshot, 'timePos' | 'playing' | 'speed' | 'duration' | 'cacheEnd' | 'seeking' | 'buffering' | 'loading'>) {
+  /** Takes mpv's state (report: false for the page's own optimistic
+   * updates). Small backward corrections are ignored while playing so the
+   * seconds never tick back and forth. After a seek the user made, the
+   * playhead stays on its target until mpv has got there. */
+  sync(s: Pick<MpvLiveSnapshot, 'timePos' | 'playing' | 'speed' | 'duration' | 'cacheEnd' | 'seeking' | 'buffering' | 'loading'>, report = true) {
     const t = performance.now();
-    const running = s.playing && !s.seeking && !s.buffering && !s.loading;
+    let running = s.playing && !s.seeking && !s.buffering && !s.loading;
     let pos = s.timePos;
-    if (t < this.holdUntil && Math.abs(pos - this.holdTarget) > 1.5) pos = this.holdTarget;
+    if (t < this.holdUntil) {
+      if (report && this.settles(s, t)) this.holdUntil = 0;
+      else {
+        pos = this.holdTarget;
+        running = false;
+      }
+    }
     const cur = this.now(t);
     if (this.running && running && cur > pos && cur - pos < 0.3) pos = cur;
     this.base = pos;
@@ -64,15 +74,36 @@ export class PlaybackClock {
     this.emit();
   }
 
-  /** A seek the user made: moves at once and holds against stale reports. */
+  /** Whether a report after a seek the user made ends the hold. While mpv
+   * seeks it reports the position of whichever seek it is doing; on a slow
+   * source that is still one queued while dragging, after the pointer is
+   * up. Not seeking and at the target settles it; not seeking somewhere
+   * else is either a report from before mpv took the seek or where it
+   * really landed: two in a row, a moment after the seek, settle it too. */
+  private settles(s: Pick<MpvLiveSnapshot, 'timePos' | 'seeking'>, t: number): boolean {
+    if (s.seeking) {
+      this.holdFar = 0;
+      return false;
+    }
+    if (Math.abs(s.timePos - this.holdTarget) < 1) return true;
+    if (t - this.holdSince < 400) return false;
+    this.holdFar += 1;
+    return this.holdFar >= 2;
+  }
+
+  /** A seek the user made: moves at once and holds against stale reports
+   * until mpv is there (at most 15 s, for a source that never answers). */
   jump(to: number) {
     const t = performance.now();
     this.jumpDir = to >= this.now(t) ? 1 : -1;
     this.jumpSeq += 1;
     this.base = to;
     this.at = t;
+    this.running = false;
     this.holdTarget = to;
-    this.holdUntil = t + 900;
+    this.holdSince = t;
+    this.holdFar = 0;
+    this.holdUntil = t + 15000;
     this.emit();
   }
 
@@ -288,7 +319,7 @@ export function useMpvPlayer(): PlayerController {
         lastKey.current = layoutKey(next);
         return next;
       });
-      clock.sync({ ...liveRef.current, ...rest, timePos: clock.now() });
+      clock.sync({ ...liveRef.current, ...rest, timePos: clock.now() }, false);
     }
   }, [clock]);
 

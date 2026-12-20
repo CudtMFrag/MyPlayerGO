@@ -130,6 +130,63 @@ export const ClockText: React.FC<{
 
 /* ---------- Scrubber ---------- */
 
+const FILL_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+/** The scale a transform: scaleX(...) element is drawn at right now. */
+function drawnScale(el: HTMLElement): number | null {
+  const m = getComputedStyle(el).transform;
+  if (m === 'none') return 1;
+  if (!m.startsWith('matrix(')) return null;
+  const v = parseFloat(m.slice(7));
+  return Number.isFinite(v) ? v : null;
+}
+
+/**
+ * How the fill moves: one compositor animation along a path of
+ * (milliseconds, scale) points, replaced only when the playhead leaves it
+ * (a seek, pause, a speed change, a correction from mpv). While playing the
+ * path runs to the end of the file, so the edge glides with no work from
+ * the page between corrections.
+ */
+class FillMotion {
+  private anim: Animation | null = null;
+  private start = 0;
+  private pts: [number, number][] = [[0, 0]];
+
+  /** Where the path puts the edge at time now (performance.now()). */
+  at(now: number): number {
+    const e = now - this.start;
+    const p = this.pts;
+    if (e <= p[0][0]) return p[0][1];
+    for (let i = 1; i < p.length; i++) {
+      if (e <= p[i][0]) {
+        const [x0, y0] = p[i - 1];
+        const [x1, y1] = p[i];
+        return y0 + (y1 - y0) * ((e - x0) / (x1 - x0 || 1));
+      }
+    }
+    return p[p.length - 1][1];
+  }
+
+  /** Follows pts from now; the first stretch eases out when ease is set. */
+  run(el: HTMLElement, now: number, pts: [number, number][], ease: boolean) {
+    this.anim?.cancel();
+    this.anim = null;
+    this.start = now;
+    this.pts = pts;
+    const total = pts[pts.length - 1][0];
+    el.style.transform = `scaleX(${pts[pts.length - 1][1]})`;
+    if (total <= 0) return;
+    const frames = pts.map(([x, y], i) => ({ offset: x / total, transform: `scaleX(${y})`, easing: i === 0 && ease ? FILL_EASE : 'linear' }));
+    this.anim = el.animate(frames, { duration: total, fill: 'forwards' });
+  }
+
+  stop() {
+    this.anim?.cancel();
+    this.anim = null;
+  }
+}
+
 interface ScrubberProps {
   ctl: PlayerController;
   /** The hover preview (time bubble over the bar); null when it goes. */
@@ -154,32 +211,54 @@ export const Scrubber: React.FC<ScrubberProps> = ({ ctl, onPreview }) => {
   const [hovering, setHovering] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [showRemaining, setShowRemaining] = useState(true);
-  const lastPct = useRef(-1);
   const lastJump = useRef(ctl.clock.jumpSeq);
+  const lastMode = useRef('');
+  const lastBuf = useRef(-1);
+  const motion = useRef<FillMotion | null>(null);
+  if (!motion.current) motion.current = new FillMotion();
   const clock = ctl.clock;
   const duration = ctl.snap.duration;
+  useEffect(() => () => motion.current?.stop(), []);
 
-  // The fill moves a few pixels a second at most; four updates a second with
-  // a matching linear transition look continuous and cost next to nothing.
+  // Called by the ticker and on every clock change, but it only replaces the
+  // fill's animation when the drawn edge is off the playhead by a device
+  // pixel or more, or the motion changes (playing, paused, dragged, a seek).
+  // Stepping the fill a quarter second at a time made it move in jerks.
   const paint = () => {
     const fill = fillRef.current;
-    if (!fill) return;
+    const m = motion.current;
+    if (!fill || !m) return;
+    const now = performance.now();
     const d = clock.duration;
-    const t = dragTime.current ?? clock.now();
+    const drag = dragTime.current;
+    const t = drag ?? clock.now(now);
     const p = d > 0 ? Math.max(0, Math.min(1, t / d)) : 0;
     const jumped = clock.jumpSeq !== lastJump.current;
     lastJump.current = clock.jumpSeq;
-    // Repaint only when the fill's edge moves a whole device pixel: a long
-    // film creeps under a pixel a second, and an idle bar costs nothing.
+    const running = drag === null && clock.running && d > 0 && p < 1;
+    const mode = drag !== null ? 'drag' : running ? `run ${clock.rate} ${d}` : 'still';
     // (The width is kept by a ResizeObserver: reading offsetWidth here,
     // after the clock's text changed, forced a layout four times a second.)
     const w = railW.current * (window.devicePixelRatio || 1);
-    if (!jumped && dragTime.current === null && Math.abs(p - lastPct.current) * w < 1) return;
-    const continuous = dragTime.current === null && !jumped && clock.running && p > lastPct.current && (p - lastPct.current) * w < 12;
-    fill.style.transition = continuous ? 'transform 250ms linear' : 'transform 120ms var(--ease-out)';
-    fill.style.transform = `scaleX(${p})`;
-    lastPct.current = p;
-    if (bufRef.current) bufRef.current.style.transform = `scaleX(${d > 0 ? Math.min(1, clock.cacheEnd / d) : 0})`;
+    const buf = d > 0 ? Math.min(1, clock.cacheEnd / d) : 0;
+    if (bufRef.current && Math.abs(buf - lastBuf.current) * w >= 1) {
+      bufRef.current.style.transform = `scaleX(${buf})`;
+      lastBuf.current = buf;
+    }
+    if (!jumped && mode === lastMode.current && Math.abs(m.at(now) - p) * w < 1.5) return;
+    lastMode.current = mode;
+    const cur = drawnScale(fill) ?? m.at(now);
+    // A seek, a drag or a big correction glides over; a small one is taken
+    // up while moving on.
+    const glide = jumped || drag !== null || Math.abs(cur - p) * w > 24;
+    if (!running) {
+      m.run(fill, now, glide ? [[0, cur], [120, p]] : [[0, p]], glide);
+      return;
+    }
+    const v = clock.rate / 1000 / d; // scale per millisecond
+    const lead = glide ? 120 : 400;
+    const end = Math.max(lead + 1, (1 - p) / v);
+    m.run(fill, now, [[0, cur], [lead, p + v * lead], [end, 1]], glide);
   };
   const railW = useRef(1000);
   useEffect(() => {
@@ -242,7 +321,6 @@ export const Scrubber: React.FC<ScrubberProps> = ({ ctl, onPreview }) => {
   };
 
   useLayoutEffect(() => {
-    lastPct.current = -1;
     paint();
   });
 
@@ -273,10 +351,6 @@ export const Scrubber: React.FC<ScrubberProps> = ({ ctl, onPreview }) => {
         }}
         onPointerDown={onDown}
         onPointerUp={onUp}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowRight') ctl.seekBy(5);
-          if (e.key === 'ArrowLeft') ctl.seekBy(-5);
-        }}
       >
         <div ref={railRef} className="scrub-rail">
           <div ref={bufRef} className="scrub-buf" />
