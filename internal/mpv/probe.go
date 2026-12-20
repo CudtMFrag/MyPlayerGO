@@ -5,14 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mediainfo"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 )
 
 // ProbeVideo describes a file's main video stream.
@@ -87,13 +86,14 @@ func (c *Controller) probe(path string, discStreams []DiscStreamMeta) (ProbeResu
 	if c.mpvExe == "" {
 		return out, errors.New(i18n.T("mpv.err.probeNotFound"))
 	}
-	pipe := fmt.Sprintf(`\\.\pipe\myplayergo-probe-%d-%d`, os.Getpid(), time.Now().UnixNano())
+	pipe, cleanup := ipcAddress("probe", time.Now().UnixNano())
+	defer cleanup()
 	cmd := exec.Command(c.mpvExe,
 		"--no-config", "--idle=no", "--pause", "--keep-open=always",
 		"--vo=null", "--ao=null", "--sid=no", "--hwdec=no",
 		"--cache=no", "--demuxer-max-bytes=8MiB", "--msg-level=all=no",
 		"--input-ipc-server="+pipe, "--", path)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00004000}
+	sysproc.Background(cmd, true, sysproc.BelowNormalPriority)
 	if err := cmd.Start(); err != nil {
 		return out, err
 	}
@@ -106,7 +106,7 @@ func (c *Controller) probe(path string, discStreams []DiscStreamMeta) (ProbeResu
 		_, _ = cmd.Process.Wait()
 		close(exited)
 	}()
-	f, err := dialPipe(pipe, 8*time.Second)
+	f, err := dialIPC(pipe, 8*time.Second)
 	if err != nil {
 		return out, errors.New(i18n.T("mpv.err.probeRead"))
 	}

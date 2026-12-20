@@ -12,13 +12,13 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/fonts"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/shaders"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 )
 
 type TrackInfo struct {
@@ -337,6 +337,7 @@ type Controller struct {
 	shOpts       map[string]string
 	pendingStart float64
 	thumbs       *thumbnailer
+	ipcCleanup   func()
 
 	// OnState receives the coalesced live state: within 60 ms of a change
 	// the pages lay out from, and four times a second while only the clock
@@ -395,24 +396,12 @@ func NewController(portableRoot string, st *store.Manager, fi *fonts.Indexer) *C
 }
 
 func (c *Controller) locateMpv() string {
-	candidates := []string{
-		filepath.Join(c.portableRoot, "runtime", "mpv", "mpv.exe"),
-		filepath.Join(c.portableRoot, "mpv.exe"),
-	}
-	for _, p := range candidates {
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-	if p, err := exec.LookPath("mpv.exe"); err == nil {
-		return p
-	}
-	return ""
+	return locateMpv(c.portableRoot)
 }
 
 func (c *Controller) probeVersion() string {
 	cmd := exec.Command(c.mpvExe, "--version")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.Background(cmd, true, 0)
 	out, err := cmd.Output()
 	if err != nil {
 		return "mpv"
@@ -463,6 +452,8 @@ func (c *Controller) Stop() {
 	thumbs := c.thumbs
 	chFile := c.chaptersTempFile
 	c.chaptersTempFile = ""
+	cleanup := c.ipcCleanup
+	c.ipcCleanup = nil
 	c.discStreams = nil
 	c.discLangApplied = false
 	// A handover the menu armed must not open the disc again once closed.
@@ -492,6 +483,9 @@ func (c *Controller) Stop() {
 		case <-time.After(600 * time.Millisecond):
 			_ = cmd.Process.Kill()
 		}
+	}
+	if cleanup != nil {
+		cleanup()
 	}
 }
 
@@ -613,7 +607,7 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 
 	st := c.store.Snapshot()
 	seq := c.sessionSeq.Add(1)
-	pipe := fmt.Sprintf(`\\.\pipe\myplayergo-mpv-%d-%d`, os.Getpid(), seq)
+	pipe, cleanup := ipcAddress("mpv", seq)
 	stageDir, matches := c.fonts.StageForVideo(req.Path)
 
 	loopOpt := loopValue(st.Settings.EndAction)
@@ -622,9 +616,11 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 	}
 	args := []string{
 		"--vo=gpu-next",
-		"--gpu-api=d3d11",
+	}
+	args = append(args, gpuAPIArgs()...)
+	args = append(args,
 		"--target-colorspace-hint=yes",
-		"--hwdec=" + st.Settings.HwdecMode,
+		"--hwdec="+st.Settings.HwdecMode,
 		"--osc=no",
 		"--osd-bar=no",
 		"--osd-level=0",
@@ -634,11 +630,11 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 		"--input-cursor=no",
 		"--cursor-autohide=no",
 		"--keep-open=yes",
-		"--loop-file=" + loopOpt,
+		"--loop-file="+loopOpt,
 		"--idle=yes",
 		"--force-window=yes",
 		"--background-color=#000000",
-		"--input-ipc-server=" + pipe,
+		"--input-ipc-server="+pipe,
 		"--title=MyPlayerGO",
 		fmt.Sprintf("--demuxer-max-bytes=%dMiB", max(64, st.Settings.CacheSizeMb)),
 		"--cache=yes",
@@ -647,7 +643,7 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 		// turntable), not decoded by mpv as a still picture.
 		"--audio-display=no",
 		levelArg(),
-	}
+	)
 	args = append(args, subtitleArgs(st.DefaultSubtitleStyle, st.Settings.FallbackFont)...)
 	args = append(args, hdrArgs(st.DefaultHdrMap, hdrPresetInstalled(c.dataDir(), st.DefaultHdrMap.Preset))...)
 	// The tone lift and the island blur stay loaded for the whole session:
@@ -729,8 +725,9 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 		env = mergeEnv(env, []string{"JAVA_HOME=" + st.Settings.JavaHomePath})
 	}
 	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: wid != 0}
+	sysproc.Background(cmd, wid != 0, 0)
 	if err := cmd.Start(); err != nil {
+		cleanup()
 		return LiveSnapshot{}, err
 	}
 
@@ -738,6 +735,7 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 	c.cmd = cmd
 	c.pid = uint32(cmd.Process.Pid)
 	c.wid = wid
+	c.ipcCleanup = cleanup
 	c.currentReq = req
 	c.analysisMode = "off"
 	c.analysisOv = AnalysisOverlays{}
@@ -811,11 +809,11 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 }
 
 func (c *Controller) connect(pipe string, launched *exec.Cmd) error {
-	cf, err := dialPipe(pipe, 6*time.Second)
+	cf, err := dialIPC(pipe, 6*time.Second)
 	if err != nil {
 		return fmt.Errorf("%s", i18n.T("mpv.err.connect", err))
 	}
-	ef, err := dialPipe(pipe, 2*time.Second)
+	ef, err := dialIPC(pipe, 2*time.Second)
 	if err != nil {
 		_ = cf.Close()
 		return fmt.Errorf("%s", i18n.T("mpv.err.connectEvents", err))
@@ -855,6 +853,8 @@ func (c *Controller) watchExit(launched *exec.Cmd) {
 	c.wid = 0
 	cc, ec := c.cmdc, c.evc
 	c.cmdc, c.evc = nil, nil
+	cleanup := c.ipcCleanup
+	c.ipcCleanup = nil
 	c.snap.Running = false
 	c.dirty = true
 	c.resetDiscMenu()
@@ -862,6 +862,9 @@ func (c *Controller) watchExit(launched *exec.Cmd) {
 	c.mu.Unlock()
 	cc.close()
 	ec.close()
+	if cleanup != nil {
+		cleanup()
+	}
 	c.flushNow()
 	if onExit != nil {
 		onExit(last, dur, req)

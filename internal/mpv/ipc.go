@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
-	"os"
+	"io"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,7 +23,7 @@ import (
 type cmdConn struct {
 	turn chan struct{}
 	fmu  sync.Mutex
-	f    *os.File
+	f    io.ReadWriteCloser
 	r    *bufio.Reader
 	seq  atomic.Int64
 }
@@ -42,27 +42,13 @@ type ipcLine struct {
 
 var errNotConnected = errors.New("mpv IPC not connected")
 
-func dialPipe(path string, timeout time.Duration) (*os.File, error) {
-	deadline := time.Now().Add(timeout)
-	for {
-		f, err := os.OpenFile(path, os.O_RDWR, 0)
-		if err == nil {
-			return f, nil
-		}
-		if time.Now().After(deadline) {
-			return nil, err
-		}
-		time.Sleep(40 * time.Millisecond)
-	}
-}
-
-func newCmdConn(f *os.File) *cmdConn {
+func newCmdConn(f io.ReadWriteCloser) *cmdConn {
 	c := &cmdConn{turn: make(chan struct{}, 1), f: f, r: bufio.NewReaderSize(f, 256*1024)}
 	_, _ = c.call(time.Second, "disable_event", "all")
 	return c
 }
 
-func (c *cmdConn) file() *os.File {
+func (c *cmdConn) file() io.ReadWriteCloser {
 	c.fmu.Lock()
 	defer c.fmu.Unlock()
 	return c.f
@@ -158,10 +144,10 @@ func (c *cmdConn) close() {
 // eventConn reads mpv's events. Its observers are registered before the
 // read loop starts and nothing is written afterwards.
 type eventConn struct {
-	f *os.File
+	f io.ReadWriteCloser
 }
 
-func newEventConn(f *os.File, observe []string) (*eventConn, error) {
+func newEventConn(f io.ReadWriteCloser, observe []string) (*eventConn, error) {
 	for i, name := range observe {
 		payload, _ := json.Marshal(map[string]any{"command": []any{"observe_property", i + 1, name}})
 		if _, err := f.Write(append(payload, '\n')); err != nil {
