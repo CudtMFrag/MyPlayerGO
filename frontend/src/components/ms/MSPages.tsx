@@ -18,7 +18,7 @@ import { SectionHead, Shelf } from '../Shelf';
 import { MSLibraryCard, MSPosterCard, MSThumbCard } from './MSCards';
 import { fmtClock, fmtRuntime, linkRoute, msArt, routeFor, useImmersive, useMSActions, useMSItem, useMSNav, useMSOverridesVersion, type MSRoute } from './msCore';
 import { t, useT, type MessageKey } from '../../i18n';
-import type { ItemDetail, ItemPerson, MSFilter, MSLink, MSHome, MSItem, MSPerson, MSQuery, MSSort, MSStream } from '../../types/app';
+import type { ItemDetail, ItemPerson, MSFilter, MSLink, MSHome, MSItem, MSPerson, MSQuery, MSSort, MSSource, MSStream } from '../../types/app';
 
 /* ---------- Hero ---------- */
 
@@ -259,28 +259,88 @@ const MetaLine: React.FC<{ item: MSItem; d: ItemDetail | null; counts?: string }
 };
 
 /** The playable source's features (4K, Dolby Vision, Atmos, 2.39:1). */
-function useFeatures(d: ItemDetail | null): Feature[] {
+function useFeatures(d: ItemDetail | null, ver = 0): Feature[] {
   return useMemo(() => {
-    const src = d?.sources?.[0];
+    const src = d?.sources?.[Math.min(ver, Math.max(0, (d?.sources?.length ?? 1) - 1))];
     return src ? featuresFromStreams(src.streams, `${src.name} ${src.path ?? ''}`) : [];
-  }, [d]);
+  }, [d, ver]);
 }
 
-const ActionButtons: React.FC<{ item: MSItem; playLabel?: string; progress?: number; resumeAt?: number }> = ({ item, playLabel, progress = 0, resumeAt = 0 }) => {
+/** Which version of a film plays: the one picked on its page (remembered
+ * for that film), else the server's first. */
+function useVersion(serverId: string, id: string, sources: MSSource[]): [number, (i: number) => void] {
+  const key = `mpg.msVersion.${serverId}.${id}`;
+  const [picks, setPicks] = useState<Record<string, string>>({});
+  let pickId = picks[key];
+  if (pickId === undefined) {
+    try {
+      pickId = localStorage.getItem(key) || '';
+    } catch {
+      pickId = '';
+    }
+  }
+  const idx = Math.max(0, sources.findIndex((s) => s.id === pickId));
+  const set = (i: number) => {
+    const s = sources[i];
+    if (!s) return;
+    setPicks((p) => ({ ...p, [key]: s.id }));
+    try {
+      if (i === 0) localStorage.removeItem(key);
+      else localStorage.setItem(key, s.id);
+    } catch {
+      /* private storage */
+    }
+  };
+  return [idx, set];
+}
+
+/** A version's name as the server gives it ("2160p", the file's title). */
+function versionName(s: MSSource, i: number): string {
+  return s.name || t('ms.versionN', { n: i + 1 });
+}
+
+const ActionButtons: React.FC<{ item: MSItem; playLabel?: string; progress?: number; resumeAt?: number; sources?: MSSource[]; ver?: number; onVer?: (i: number) => void }> = ({
+  item,
+  playLabel,
+  progress = 0,
+  resumeAt = 0,
+  sources = [],
+  ver = 0,
+  onVer,
+}) => {
   const tr = useT();
   const actions = useMSActions();
   const menu = useContextMenu();
   const { servers } = useApp();
+  // The picked version plays (another file of the same film); the first is the server's default.
+  const source = sources.length > 1 ? sources[ver] : undefined;
+  const play = (opts?: { fromStart?: boolean; blurayMenu?: boolean }) => void actions.play(item, { ...opts, source });
   return (
     <div className="mt-6 flex items-center gap-2.5">
-      <button type="button" className="resume-pill" onClick={() => void actions.play(item)} data-kubai-trigger>
+      <button type="button" className="resume-pill" onClick={() => play()} data-kubai-trigger>
         {progress > 0 && <span className="resume-fill" style={{ transform: `scaleX(${progress})` }} />}
         <span className="relative flex items-center gap-2">
           <Icon name="play" size={17} still />
           {playLabel ?? (progress > 0 ? tr('detail.resumeAt', { time: fmtClock(resumeAt) }) : tr('common.play'))}
         </span>
       </button>
-      {progress > 0 && <IconButton icon="rewind" label={tr('detail.fromStart')} size="lg" className="detail-glass" onClick={() => void actions.play(item, { fromStart: true })} />}
+      {sources.length > 1 && onVer && (
+        <button
+          type="button"
+          className="version-pill"
+          data-tip={tr('ms.chooseVersion')}
+          onClick={(e) =>
+            menu.openAt(e.currentTarget, () =>
+              sources.map((s, i) => ({ label: versionName(s, i), icon: (i === ver ? 'circle-check' : s.disc ? 'disc' : 'film') as 'film', kbd: fmtBytes(s.size) || undefined, onSelect: () => onVer(i) })),
+            )
+          }
+        >
+          <span className="truncate">{versionName(sources[ver], ver)}</span>
+          <Icon name="chevron-down" size={15} still />
+        </button>
+      )}
+      {sources[ver]?.disc && <IconButton icon="disc" label={tr('detail.openBlurayMenu')} size="lg" className="detail-glass" onClick={() => play({ blurayMenu: true })} />}
+      {progress > 0 && <IconButton icon="rewind" label={tr('detail.fromStart')} size="lg" className="detail-glass" onClick={() => play({ fromStart: true })} />}
       <IconButton icon="circle-check" label={item.played ? tr('ms.markUnplayed') : tr('ms.markPlayed')} size="lg" className="detail-glass" on={item.played} onClick={() => actions.setPlayed(item, !item.played)} />
       <IconButton icon="heart" label={item.favorite ? tr('detail.unfavorite') : tr('detail.favorite')} size="lg" className="detail-glass" on={item.favorite} onClick={() => actions.setFavorite(item, !item.favorite)} />
       {(item.type === 'Movie' || item.type === 'Episode') && <MSTicketButton item={item} />}
@@ -625,9 +685,13 @@ const StreamCard: React.FC<{ s: MSStream }> = ({ s }) => {
   );
 };
 
-export const MediaInfo: React.FC<{ d: Pick<ItemDetail, 'sources'> | null }> = ({ d }) => {
+/** The versions' streams. With pick/onPick the page's version choice is shown
+ * (and changed) here; without, the section keeps its own. */
+export const MediaInfo: React.FC<{ d: Pick<ItemDetail, 'sources'> | null; pick?: number; onPick?: (i: number) => void }> = ({ d, pick: pickProp, onPick }) => {
   const tr = useT();
-  const [pick, setPick] = useState(0);
+  const [ownPick, setOwnPick] = useState(0);
+  const pick = pickProp ?? ownPick;
+  const setPick = onPick ?? setOwnPick;
   const sources = d?.sources ?? [];
   if (!sources.length) return null;
   const src = sources[Math.min(pick, sources.length - 1)];
@@ -784,7 +848,8 @@ export const MSItemPage: React.FC<{ serverId: string; id: string; seed?: MSItem 
   const [fetched] = useMSFetch(() => desktopBridge.msItem(serverId, id), [serverId, id, after], seed ?? null);
   const item = useMSItem(fetched ?? seed ?? null);
   const d = useDetail(serverId, id, after);
-  const features = useFeatures(d);
+  const [ver, setVer] = useVersion(serverId, id, d?.sources ?? []);
+  const features = useFeatures(d, ver);
   const [similar] = useMSFetch(() => (item?.type === 'Episode' ? Promise.resolve([] as MSItem[]) : desktopBridge.msSimilar(serverId, id)), [serverId, id, item?.type], [] as MSItem[]);
   const [siblings] = useMSFetch(
     () => (item?.type === 'Episode' && item.seriesId ? desktopBridge.msEpisodes(serverId, item.seriesId, item.seasonId || '') : Promise.resolve([] as MSItem[])),
@@ -817,7 +882,7 @@ export const MSItemPage: React.FC<{ serverId: string; id: string; seed?: MSItem 
         {isEp && <div className="t-xl mb-2 font-semibold text-white">{item.name}</div>}
         <MetaLine item={item} d={d} />
         <FeatureBadges features={features} className="mt-3.5 text-white" />
-        <ActionButtons item={item} progress={progress} resumeAt={pos} />
+        <ActionButtons item={item} progress={progress} resumeAt={pos} sources={d?.sources} ver={ver} onVer={setVer} />
       </DetailHero>
       <div className="relative z-[1] space-y-11" style={{ padding: `0 ${PAD}px 80px` }}>
         <DetailColumns
@@ -838,7 +903,7 @@ export const MSItemPage: React.FC<{ serverId: string; id: string; seed?: MSItem 
         {isEp && siblings.length > 1 && <MSRow title={item.seasonName || tr('ms.thisSeason')} meta={tr('detail.series.episodesCount', { count: siblings.length })} kind="thumb" items={siblings} episodeTitles bleed={PAD} />}
         <People serverId={serverId} d={d} />
         <LaterFacts item={item} d={d} hasLeft={Boolean(d?.tagline || item.overview || (isEp && item.seriesId))} />
-        <MediaInfo d={d} />
+        <MediaInfo d={d} pick={ver} onPick={setVer} />
         <MSRow title={tr('ms.similar')} kind="poster" items={similar} bleed={PAD} />
       </div>
     </div>

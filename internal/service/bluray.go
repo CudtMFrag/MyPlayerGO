@@ -36,6 +36,37 @@ func (a *AppAPI) resolveDiscPlayable(req mpv.PlayRequest) (mpv.PlayRequest, bool
 		}
 	}
 
+	// ---- 0. A media server's disc image (Jellyfin, Emby and Plex hand out
+	// the original ISO whole, with ranges): menus read the image through the
+	// gateway, direct playback the main title's clips inside it. A disc
+	// folder can't be read that way (no API lists or reads its files): it
+	// plays the server's own stream.
+	if srv, ok := a.serverByID(req.ServerID); ok && vfs.IsMediaServer(srv.Protocol) && req.HasBlurayMenu && vfs.OnHTTPServer(srv, p) {
+		bare := store.StripMediaToken(p)
+		_, closeISO, err := vfs.OpenISODisc(srv, "http", bare)
+		if err != nil {
+			if req.BlurayMenu {
+				return req, true, errors.New(i18n.T("svc.err.msDiscFolder"))
+			}
+			req.HasBlurayMenu = false
+			return req, false, nil
+		}
+		closeISO()
+		if wantMenu && a.mpv.HTTPDiscs() {
+			req.DiscDevice = vfs.HTTPImageURL(a.gateway.BaseURL, srv.ID, bare)
+			req.BlurayMenu = true
+			return req, true, nil
+		}
+		if out, done, err := a.playISODirect(req, srv, "http", bare); done {
+			if wantMenu && req.BlurayMenu {
+				out.DiscNotice = i18n.T("svc.disc.remoteNoMenu")
+			}
+			return out, true, err
+		}
+		req.HasBlurayMenu = false
+		return req, false, nil
+	}
+
 	// ---- 1. ISO image ----
 	if strings.HasSuffix(lower, ".iso") {
 		req.HasBlurayMenu = true

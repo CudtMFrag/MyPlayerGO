@@ -34,7 +34,8 @@ var (
 	isoCache = map[isoKey]*isoEntry{}
 )
 
-// isoSource opens the image itself: an SMB file (share/path) or a local one.
+// isoSource opens the image itself: an SMB file (share/path), a file of the
+// remote file layer, one a server serves over HTTP (its URL), or a local one.
 func isoSource(srv store.MountServer, src, p string) (io.ReaderAt, func(), int64, time.Time, error) {
 	switch src {
 	case "smb":
@@ -49,6 +50,12 @@ func isoSource(srv store.MountServer, src, p string) (io.ReaderAt, func(), int64
 			return nil, nil, 0, time.Time{}, err
 		}
 		return h.Cached(), h.Release, h.Size(), h.ModTime(), nil
+	case "http":
+		ra, size, mod, err := openHTTPImage(srv, p)
+		if err != nil {
+			return nil, nil, 0, time.Time{}, err
+		}
+		return ra, func() {}, size, mod, nil
 	case "local":
 		f, err := os.Open(p)
 		if err != nil {
@@ -96,9 +103,9 @@ func (g *Gateway) handleISO(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var srv store.MountServer
-	if src == "smb" || src == "rfs" {
+	if src == "smb" || src == "rfs" || src == "http" {
 		s, ok := g.findServer(srvID)
-		if !ok {
+		if !ok || (src == "http" && !OnHTTPServer(s, p)) {
 			http.NotFound(w, r)
 			return
 		}

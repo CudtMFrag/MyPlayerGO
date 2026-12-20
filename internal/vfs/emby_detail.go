@@ -64,6 +64,10 @@ type MSSource struct {
 	Size      int64      `json:"size,omitempty"`
 	Bitrate   int64      `json:"bitrate,omitempty"`
 	Streams   []MSStream `json:"streams"`
+	// StreamURL plays this version (signed for this session); Disc: it is a
+	// disc image or folder (an ISO, a BDMV folder).
+	StreamURL string `json:"streamUrl,omitempty"`
+	Disc      bool   `json:"disc,omitempty"`
 }
 
 // ItemDetail is what a media server knows about a film or episode, for its
@@ -140,13 +144,28 @@ type mbSource struct {
 	Container    string     `json:"Container"`
 	Size         int64      `json:"Size"`
 	Bitrate      int64      `json:"Bitrate"`
+	VideoType    string     `json:"VideoType"`
 	MediaStreams []mbStream `json:"MediaStreams"`
+}
+
+// mbStreamURL plays one version (MediaSourceId) of an item.
+func mbStreamURL(srv store.MountServer, s mbSession, itemID, sourceID string) string {
+	u := fmt.Sprintf("%s/Videos/%s/stream?static=true&api_key=%s", mbBase(srv), url.PathEscape(itemID), url.QueryEscape(s.token))
+	if sourceID != "" {
+		u += "&MediaSourceId=" + url.QueryEscape(sourceID)
+	}
+	return u
+}
+
+// mbDiscSource: the version is a disc image or folder.
+func mbDiscSource(videoType, p string) bool {
+	return videoType == "Iso" || videoType == "BluRay" || strings.HasSuffix(strings.ToLower(p), ".iso")
 }
 
 func convertSources(in []mbSource) []MSSource {
 	out := make([]MSSource, 0, len(in))
 	for _, src := range in {
-		ms := MSSource{ID: src.ID, Name: src.Name, Path: src.Path, Container: src.Container, Size: src.Size, Bitrate: src.Bitrate, Streams: []MSStream{}}
+		ms := MSSource{ID: src.ID, Name: src.Name, Path: src.Path, Container: src.Container, Size: src.Size, Bitrate: src.Bitrate, Streams: []MSStream{}, Disc: mbDiscSource(src.VideoType, src.Path)}
 		for _, st := range src.MediaStreams {
 			fr := st.RealFrameRate
 			if fr == 0 {
@@ -247,6 +266,9 @@ func MediaServerDetail(srv store.MountServer, gatewayBase, itemID string) (ItemD
 			Rating: it.CommunityRating, CriticRating: it.CriticRating, OfficialRate: it.OfficialRating, SeriesName: it.SeriesName,
 			Status: it.Status, Played: it.UserData.Played, PositionSec: int(it.UserData.PlaybackPositionTicks / 10_000_000),
 			Sources: convertSources(it.MediaSources),
+		}
+		for i := range d.Sources {
+			d.Sources[i].StreamURL = mbStreamURL(srv, s, it.ID, d.Sources[i].ID)
 		}
 		d.PremiereDate = dateOnly(it.PremiereDate)
 		d.EndDate = dateOnly(it.EndDate)

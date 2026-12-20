@@ -206,6 +206,8 @@ type mbItem struct {
 		Size      int64  `json:"Size"`
 		Container string `json:"Container"`
 		Bitrate   int64  `json:"Bitrate"`
+		Path      string `json:"Path"`
+		VideoType string `json:"VideoType"`
 	} `json:"MediaSources"`
 }
 
@@ -220,7 +222,6 @@ func (it mbItem) playable() bool {
 }
 
 func mbToMedia(srv store.MountServer, gatewayBase string, s mbSession, it mbItem) MediaItem {
-	base := mbBase(srv)
 	var size int64
 	var br float64
 	container := ""
@@ -229,15 +230,24 @@ func mbToMedia(srv store.MountServer, gatewayBase string, s mbSession, it mbItem
 		br = float64(it.MediaSources[0].Bitrate) / 1_000_000.0
 		container = it.MediaSources[0].Container
 	}
-	stream := fmt.Sprintf("%s/Videos/%s/stream?static=true&api_key=%s", base, url.PathEscape(it.ID), url.QueryEscape(s.token))
-	if len(it.MediaSources) > 0 && it.MediaSources[0].ID != "" {
-		stream += "&MediaSourceId=" + url.QueryEscape(it.MediaSources[0].ID)
+	sourceID := ""
+	if len(it.MediaSources) > 0 {
+		sourceID = it.MediaSources[0].ID
 	}
+	stream := mbStreamURL(srv, s, it.ID, sourceID)
 	src := it.Path
 	if src == "" {
 		src = it.Name + "." + container
 	}
 	m := BuildMediaItemFromPath(src, it.Name, size, srv.ID, "", stream, false)
+	// A disc as the version that plays (the first) is one, whatever the
+	// item's own path says (a film with an ISO and an MP4 version).
+	if len(it.MediaSources) > 0 {
+		m.HasBlurayMenu = mbDiscSource(it.MediaSources[0].VideoType, it.MediaSources[0].Path)
+		if !m.HasBlurayMenu && (m.Container == "ISO" || m.Container == "BDMV") && container != "" {
+			m.Container = strings.ToUpper(container)
+		}
+	}
 	m.ID = fmt.Sprintf("%s-%s", srv.ID, it.ID)
 	m.Title = it.Name
 	if it.Type == "Episode" && it.SeriesName != "" {

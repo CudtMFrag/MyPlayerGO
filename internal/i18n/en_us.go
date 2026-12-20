@@ -114,6 +114,7 @@ var enUS = map[string]string{
 	"svc.err.webdavIsoMenu":       "This player's mpv can't open Blu-ray menus of ISO images over WebDAV; update MyPlayerGO, or play the main feature directly",
 	"svc.err.smbMenuAccess":       "Unable to access Blu-ray menu via Windows share: %v",
 	"svc.err.webdavDiscMenu":      "This player's mpv can't open Blu-ray menus of discs over WebDAV; update MyPlayerGO, or play the main feature directly",
+	"svc.err.msDiscFolder":        "Blu-ray folders on a media server can't open their menus (the server doesn't hand out the files inside); play the main feature, or add the share over SMB or similar",
 	"svc.err.remoteIso":           "Can't read this ISO image",
 	"svc.err.discNoTitle":         "No playable titles found on this Blu-ray disc",
 	"svc.err.smbPathParse":        "Unable to parse SMB path: %s",

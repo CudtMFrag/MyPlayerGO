@@ -749,6 +749,7 @@ export const zhCN = {
     streamSub: '字幕',
     versionsCount: '{count} 个版本',
     versionN: '版本 {n}',
+    chooseVersion: '选择版本',
     subtitlesCount: '字幕 {count}',
     unknownLang: '未知语言',
     viewWholeSeries: '查看整部剧集',

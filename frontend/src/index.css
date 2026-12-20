@@ -974,6 +974,24 @@ input::-ms-clear { display: none; }
 .resume-pill:hover { transform: scale(1.03); box-shadow: 0 14px 34px -10px rgba(0, 0, 0, 0.55); }
 .resume-pill:active { transform: scale(0.97); }
 .resume-fill { position: absolute; inset: 0; transform-origin: left center; background: rgba(17, 18, 20, 0.12); }
+.version-pill {
+  display: inline-flex;
+  height: 46px;
+  max-width: 220px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 0 18px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  backdrop-filter: blur(16px);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2);
+  transition: background var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-spring);
+}
+.version-pill:hover { background: rgba(255, 255, 255, 0.24); }
+.version-pill:active { transform: scale(0.97); }
 .media-card:hover .play-orb-btn:hover { transform: scale(1.1); }
 .media-card .play-orb-btn:active { transform: scale(0.92); }
 .folder-tile {

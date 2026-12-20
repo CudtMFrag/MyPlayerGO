@@ -6,7 +6,7 @@ import { t, useT } from '../../i18n';
 import type { MenuEntry } from '../ui/ContextMenu';
 import { useDownloadActions } from '../DownloadControls';
 import { canDownload, msKey, requestFromMS } from '../../lib/downloads';
-import type { MediaItem, MSItem, MSQuery } from '../../types/app';
+import type { MediaItem, MSItem, MSQuery, MSSource } from '../../types/app';
 
 /* ---------- Pages of a media server, stacked ---------- */
 
@@ -238,7 +238,7 @@ export function useMSActions() {
   const downloads = useDownloadActions();
 
   const play = useCallback(
-    async (item: MSItem, opts?: { fromStart?: boolean }) => {
+    async (item: MSItem, opts?: { fromStart?: boolean; source?: MSSource; blurayMenu?: boolean }) => {
       try {
         let target: MSItem | null = item;
         if (item.type === 'Series') {
@@ -251,12 +251,16 @@ export function useMSActions() {
           const eps = await desktopBridge.msEpisodes(item.serverId, item.seriesId || '', item.id);
           target = eps.find((e) => !e.played) ?? eps[0] ?? null;
         }
-        const m = target ? msMedia(target) : null;
-        if (!m) {
+        const base = target ? msMedia(target) : null;
+        if (!base) {
           showToast(t('ms.nothingPlayable'));
           return;
         }
-        playItem(m, { fromStart: opts?.fromStart, serverResume: true });
+        // Another version of the film (its own file): same item, same resume point.
+        const src = opts?.source;
+        const m: MediaItem =
+          src?.streamUrl && target === item ? { ...base, streamUrl: src.streamUrl, hasBlurayMenu: Boolean(src.disc), container: (src.disc ? 'ISO' : (src.container || base.container).toUpperCase()) as MediaItem['container'] } : base;
+        playItem(m, { fromStart: opts?.fromStart, serverResume: true, blurayMenu: opts?.blurayMenu });
       } catch (e) {
         showToast(errorMessage(e));
       }

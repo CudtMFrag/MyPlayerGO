@@ -114,6 +114,7 @@ var zhCN = map[string]string{
 	"svc.err.webdavIsoMenu":       "当前的播放组件打不开 WebDAV 上 ISO 镜像的蓝光菜单，请更新 MyPlayerGO，或改为直接播放正片",
 	"svc.err.smbMenuAccess":       "无法通过 Windows 共享访问蓝光菜单：%v",
 	"svc.err.webdavDiscMenu":      "当前的播放组件打不开 WebDAV 上蓝光原盘的菜单，请更新 MyPlayerGO，或改为直接播放正片",
+	"svc.err.msDiscFolder":        "媒体服务器上的蓝光文件夹打不开菜单（服务器不提供里面的文件），可以直接播放正片，或用 SMB 等方式添加这个共享",
 	"svc.err.remoteIso":           "无法读取这个 ISO 镜像",
 	"svc.err.discNoTitle":         "这个蓝光原盘里没有可播放的标题",
 	"svc.err.smbPathParse":        "无法解析 SMB 路径：%s",
