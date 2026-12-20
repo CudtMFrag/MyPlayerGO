@@ -46,7 +46,7 @@ function actionDefs(): ActionDef[] {
   return [
     sec('appearance', 'appearance', '外观 主题 深色 浅色 强调色 颜色 一致性 theme dark light accent color appearance'),
     sec('general', 'settings', '通用 语言 托盘 启动 多开 缓存 language tray startup general cache'),
-    sec('playback', 'play', '播放 字幕 音频 声道 HDR 色调映射 亮度 跳转 快进 快退 解码 截图 结束 subtitle audio tone mapping seek decode screenshot playback'),
+    sec('playback', 'play', '播放 字幕 音频 声道 HDR 色调映射 亮度 跳转 快进 快退 解码 截图 结束 全屏 隐藏 界面 控制栏 边缘 subtitle audio tone mapping seek decode screenshot playback fullscreen hide controls'),
     sec('shortcuts', 'text-cursor', '快捷键 键盘 按键 shortcuts hotkeys keyboard keys'),
     sec('fonts', 'type', '字体 字幕字体 fonts typeface'),
     sec('library', 'database', '媒体库 刮削 封面 海报 元数据 TMDB 缩略图 library scrape scraping metadata posters covers thumbnails'),

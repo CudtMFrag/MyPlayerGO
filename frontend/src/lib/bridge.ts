@@ -9,6 +9,7 @@ import type {
   ExtensionCatalog,
   ExtensionItem,
   ExtensionProgress,
+  FullscreenHide,
   HdrPreset,
   FolderShortcut,
   FontFolder,
@@ -201,6 +202,8 @@ export interface PlayerPrefs {
   language?: 'zh-CN' | 'en-US';
   /** 关闭模糊: no blur anywhere (solid panels, no blur under the islands). */
   blurOff?: boolean;
+  /** 全屏时隐藏播放器界面 (the settings' fullscreenHideChrome). */
+  hideChrome?: FullscreenHide;
   /** The app's theme resolved to light or dark (the music screen follows it). */
   theme?: 'light' | 'dark';
 }

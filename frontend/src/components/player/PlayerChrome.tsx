@@ -57,6 +57,11 @@ const NetSpeedReadout: React.FC<{ ctl: PlayerController }> = ({ ctl }) => {
   );
 };
 
+/** 仅在边缘显示: the slack around the bars' zones (px), and how long the
+ * bars stay after the pointer leaves them (ms). */
+const EDGE_MARGIN = 24;
+const EDGE_GRACE = 400;
+
 /** The middle of the bottom bar: the chapter, or a moment's feedback. */
 const HintLine: React.FC<{ text: string; icon?: IconName; seq: number; dim?: boolean }> = ({ text, icon, seq, dim }) => (
   <div className="pointer-events-none flex min-w-0 flex-1 items-center justify-center overflow-hidden px-2">
@@ -359,12 +364,25 @@ export const PlayerChrome: React.FC<{
 
 
   /* ---------- Auto-hide (overlay) ---------- */
+  // 全屏时隐藏播放器界面: N seconds after the pointer stops, never, or
+  // 'edge': only while the pointer is near the top or bottom edge.
+  // edgeShown: the pointer at an edge brought the bars up (leaving it hides
+  // them after EDGE_GRACE), not a key or entering full screen (a flash).
+  const edgeShown = useRef(false);
+  const edgeLeaving = useRef(false);
   const poke = useCallback(() => {
+    edgeShown.current = false;
+    edgeLeaving.current = false;
     setVisible(true);
     window.clearTimeout(idleTimer.current);
-    idleTimer.current = window.setTimeout(() => {
-      if (!hoveringChrome.current) setVisible(false);
-    }, 2600);
+    const mode = ctlRef.current.prefs.hideChrome ?? '3';
+    if (mode === 'never') return;
+    idleTimer.current = window.setTimeout(
+      () => {
+        if (!hoveringChrome.current) setVisible(false);
+      },
+      mode === 'edge' ? 3000 : (Number(mode) || 3) * 1000,
+    );
   }, []);
   useEffect(() => {
     if (!overlayLayout) {
@@ -373,12 +391,44 @@ export const PlayerChrome: React.FC<{
     }
     poke();
     return () => window.clearTimeout(idleTimer.current);
-  }, [overlayLayout, poke, fullscreen]);
+  }, [overlayLayout, poke, fullscreen, ctl.prefs.hideChrome]);
+  // The edge zones: the top bar's height and the bottom bar's (layout
+  // boxes, so the hidden bars' slide doesn't move them) plus EDGE_MARGIN.
+  const inEdge = (y: number) => {
+    const top = rootRef.current?.querySelector<HTMLElement>('.fs-title')?.parentElement;
+    const bottom = bottomRef.current;
+    const topEdge = (top ? top.offsetTop + top.offsetHeight : 96) + EDGE_MARGIN;
+    const bottomEdge = (bottom ? bottom.offsetTop : window.innerHeight - 150) - EDGE_MARGIN;
+    return y <= topEdge || y >= bottomEdge;
+  };
+  const leaveEdge = () => {
+    if (!edgeShown.current || edgeLeaving.current) return;
+    edgeLeaving.current = true;
+    window.clearTimeout(idleTimer.current);
+    idleTimer.current = window.setTimeout(() => {
+      edgeLeaving.current = false;
+      if (hoveringChrome.current) return;
+      edgeShown.current = false;
+      setVisible(false);
+    }, EDGE_GRACE);
+  };
   // In a disc's menu the pointer picks the menu's buttons: only near the
   // top or bottom edge does it bring the bars up.
   const pokeFromPointer = (e: React.PointerEvent) => {
+    if (ctlRef.current.prefs.hideChrome === 'edge') {
+      if (!inEdge(e.clientY)) return leaveEdge();
+      edgeShown.current = true;
+      edgeLeaving.current = false;
+      window.clearTimeout(idleTimer.current);
+      setVisible(true);
+      return;
+    }
     if (ctlRef.current.snap.discMenuActive && e.clientY > 96 && e.clientY < window.innerHeight - 150) return;
     poke();
+  };
+  // The pointer left the window (another screen): as leaving an edge.
+  const onRootPointerLeave = () => {
+    if (ctlRef.current.prefs.hideChrome === 'edge') leaveEdge();
   };
   const chromeShown = !overlayLayout || visible || (!s.playing && !s.discMenuActive) || card !== null || s.loading || Boolean(s.error);
   useEffect(() => {
@@ -1139,6 +1189,7 @@ export const PlayerChrome: React.FC<{
           style={{ cursor: chromeShown || s.discMenuActive ? 'default' : 'none', background: surface === 'sim' ? '#000' : 'transparent' }}
           onPointerMove={pokeFromPointer}
           onPointerDown={pokeFromPointer}
+          onPointerLeave={onRootPointerLeave}
         >
           {surface === 'sim' && <div className="absolute inset-0">{video}</div>}
           {s.audio && <MusicStage ctl={ctl} layer="full" />}

@@ -1113,6 +1113,7 @@ var agentSettings = []agentSetting{
 	{Key: "endAction", Type: "string", Enum: []string{"pause", "close", "loop"}},
 	{Key: "scrubPreview", Type: "string", Enum: []string{"auto", "on", "off"}},
 	{Key: "showNetSpeed", Type: "bool"},
+	{Key: "fullscreenHideChrome", Type: "string", Enum: store.FullscreenHideChoices},
 	{Key: "screenshotButton", Type: "bool"},
 	{Key: "screenshotMode", Type: "string", Enum: []string{"clipboard", "saveas", "folder"}},
 	{Key: "screenshotCopy", Type: "bool"},

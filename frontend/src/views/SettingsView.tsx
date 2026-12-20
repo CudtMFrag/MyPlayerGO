@@ -14,7 +14,7 @@ import { SearchExcludeList } from '../components/SearchExcludeList';
 import { Select } from '../components/ui/Select';
 import { AccountSettings } from '../components/AccountSettings';
 import { findSettings, jumpToSetting, settingsQuery, SettingsFindResults, useCjkVersion, useHarvest, type FindEntry, type FindSection } from '../components/SettingsFind';
-import type { BDJStatus, EndAction, EnhanceFeatureKey, EnhanceFeatures, ExtensionCatalog, ExtensionCategory, ExtensionItem, ExtensionProgress, HomeStyle, ThemePreference } from '../types/app';
+import type { BDJStatus, EndAction, EnhanceFeatureKey, EnhanceFeatures, ExtensionCatalog, ExtensionCategory, ExtensionItem, ExtensionProgress, FullscreenHide, HomeStyle, ThemePreference } from '../types/app';
 import { AboutSection } from '../components/AboutSection';
 import { appApi, vLabel } from '../lib/appUpdate';
 import { downloadsApi, useDownloads } from '../lib/downloads';
@@ -216,6 +216,13 @@ function buildSeekOptions(tr: ReturnType<typeof useT>): { value: string; label: 
     ...[1, 2, 3, 5, 10, 15, 20, 30, 45, 60].map((n) => ({ value: String(n), label: tr('settings.playback.seekSeconds', { n }) })),
     { value: '-1', label: tr('settings.playback.seekKeyframe'), hint: tr('settings.playback.seekKeyframeHint') },
   ];
+}
+
+/** 全屏时隐藏播放器界面: what the chosen value does. */
+function hideChromeDesc(tr: ReturnType<typeof useT>, v: FullscreenHide): string {
+  if (v === 'never') return tr('settings.playback.hideChromeNeverDesc');
+  if (v === 'edge') return tr('settings.playback.hideChromeEdgeDesc');
+  return tr('settings.playback.hideChromeSecDesc', { sec: Number(v) });
 }
 
 function buildProviderFallback(tr: ReturnType<typeof useT>): MetaProvider[] {
@@ -1776,6 +1783,27 @@ export const SettingsView: React.FC = () => {
                       { value: 'pause', label: tr('settings.playback.endPause') },
                       { value: 'loop', label: tr('settings.playback.endLoop') },
                       { value: 'close', label: tr('settings.playback.endClose') },
+                    ]}
+                  />
+                }
+              />
+              <SettingRow
+                icon="fullscreen"
+                label={tr('settings.playback.hideChromeLabel')}
+                description={hideChromeDesc(tr, settings.fullscreenHideChrome ?? '3')}
+                control={
+                  <Select<FullscreenHide>
+                    ariaLabel={tr('settings.playback.hideChromeLabel')}
+                    width={200}
+                    value={settings.fullscreenHideChrome ?? '3'}
+                    onChange={(fullscreenHideChrome) => updateSettings({ fullscreenHideChrome })}
+                    options={[
+                      { value: 'never', label: tr('settings.playback.hideChromeNever') },
+                      { value: '1', label: tr('settings.playback.hideChromeSec', { sec: 1 }) },
+                      { value: '2', label: tr('settings.playback.hideChromeSec', { sec: 2 }) },
+                      { value: '3', label: tr('settings.playback.hideChromeSec', { sec: 3 }), hint: tr('settings.playback.hideChromeDefault') },
+                      { value: '5', label: tr('settings.playback.hideChromeSec', { sec: 5 }) },
+                      { value: 'edge', label: tr('settings.playback.hideChromeEdge') },
                     ]}
                   />
                 }

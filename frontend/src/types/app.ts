@@ -774,6 +774,8 @@ export interface SoftwareSettings {
   screenshotCopy: boolean;
   /** What the player does when a file ends. */
   endAction: EndAction;
+  /** When the player's bars hide in full screen (absent: 3 seconds). */
+  fullscreenHideChrome?: FullscreenHide;
   /** Matched films show their scraped title instead of the file name. */
   showScrapedTitle: boolean;
   /** Match files as they are shown; off = only when the user asks. */
@@ -804,6 +806,10 @@ export interface SoftwareSettings {
 }
 
 export type EndAction = 'pause' | 'close' | 'loop';
+
+/** 全屏时隐藏播放器界面: seconds after the pointer stops, never, or only
+ * while the pointer is near the top or bottom edge. */
+export type FullscreenHide = 'never' | '1' | '2' | '3' | '5' | 'edge';
 
 /** welcome: a launch page; library: your own shelves; media: media servers first. */
 export type HomeStyle = 'welcome' | 'library' | 'media';

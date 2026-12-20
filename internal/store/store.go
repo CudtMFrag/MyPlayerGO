@@ -334,6 +334,11 @@ type SoftwareSettings struct {
 	ScreenshotButton bool `json:"screenshotButton"`
 	// HideHdrSplash turns off the HDR format mark shown as an HDR film starts.
 	HideHdrSplash bool `json:"hideHdrSplash"`
+	// FullscreenHideChrome is when the player's bars hide in full screen:
+	// "1", "2", "3" or "5" (seconds after the pointer stops), "never", or
+	// "edge" (shown only while the pointer is near the top or bottom edge).
+	// "" (files of earlier versions) is "3".
+	FullscreenHideChrome string `json:"fullscreenHideChrome"`
 	// TicketPromptOff stops the 观影票根 offered when a film is finished.
 	TicketPromptOff bool `json:"ticketPromptOff,omitempty"`
 	// 跳过片头/片尾 (episodes): SkipAutoIntro / SkipAutoOutro skip on their
@@ -413,6 +418,12 @@ var DownloadLimitChoices = []int{0, 2, 5, 10, 20}
 var UpdateCheckDayChoices = []int{1, 3, 7}
 
 const DefaultUpdateCheckDays = 3
+
+// FullscreenHideChoices are the 全屏时隐藏播放器界面 choices;
+// DefaultFullscreenHideChrome is the default.
+var FullscreenHideChoices = []string{"never", "1", "2", "3", "5", "edge"}
+
+const DefaultFullscreenHideChrome = "3"
 
 // DefaultScrapeProviders is every source, in the default order.
 var DefaultScrapeProviders = []string{"tmdb", "bangumi", "tvmaze", "itunes"}
@@ -594,10 +605,11 @@ func DefaultState() State {
 			ScreenshotCopy:      true,
 			// Set by migrations for older files; a fresh state (and 恢复默认)
 			// needs them too.
-			EndAction:        "pause",
-			ShowScrapedTitle: true,
-			ScrapeAuto:       true,
-			UpdateCheckDays:  DefaultUpdateCheckDays,
+			EndAction:            "pause",
+			ShowScrapedTitle:     true,
+			ScrapeAuto:           true,
+			UpdateCheckDays:      DefaultUpdateCheckDays,
+			FullscreenHideChrome: DefaultFullscreenHideChrome,
 		},
 		SchemaVersion:        currentSchema,
 		DefaultSubtitleStyle: defaultSubtitleStyle(),
@@ -803,6 +815,9 @@ func migrateState(st *State) {
 	}
 	if st.Settings.EndAction == "" {
 		st.Settings.EndAction = "pause"
+	}
+	if !slices.Contains(FullscreenHideChoices, st.Settings.FullscreenHideChrome) {
+		st.Settings.FullscreenHideChrome = DefaultFullscreenHideChrome
 	}
 	if st.DefaultSubtitleStyle.BackgroundOpacity <= 0 {
 		st.DefaultSubtitleStyle.BackgroundOpacity = 60

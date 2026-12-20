@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -1260,6 +1261,8 @@ type PlayerPrefsState struct {
 	HdrSplash        bool   `json:"hdrSplash"`
 	Language         string `json:"language"`
 	BlurOff          bool   `json:"blurOff"`
+	// HideChrome is when the bars hide in full screen (FullscreenHideChrome).
+	HideChrome string `json:"hideChrome"`
 	// Theme is the app's theme resolved to "light" or "dark" (系统 read from
 	// Windows): the music screen follows it.
 	Theme string `json:"theme"`
@@ -1282,7 +1285,15 @@ var PlayerPrefsEvent = mygo.NewEvent[PlayerPrefsState]("myplayergo:player-prefs"
 // PlayerPrefs returns the player pages' settings.
 func (a *AppAPI) PlayerPrefs() PlayerPrefsState {
 	s := a.store.Snapshot().Settings
-	return PlayerPrefsState{ShowNetSpeed: s.ShowNetSpeed, ScreenshotButton: s.ScreenshotButton, SeekForwardSec: seekStep(s.SeekForwardSec), SeekBackSec: seekStep(s.SeekBackSec), KeyframeSeek: false, HdrSplash: !s.HideHdrSplash, Language: i18n.Normalize(s.Language), BlurOff: s.BlurOff, Theme: resolvedTheme(s.Theme)}
+	return PlayerPrefsState{ShowNetSpeed: s.ShowNetSpeed, ScreenshotButton: s.ScreenshotButton, SeekForwardSec: seekStep(s.SeekForwardSec), SeekBackSec: seekStep(s.SeekBackSec), KeyframeSeek: false, HdrSplash: !s.HideHdrSplash, Language: i18n.Normalize(s.Language), BlurOff: s.BlurOff, HideChrome: hideChrome(s.FullscreenHideChrome), Theme: resolvedTheme(s.Theme)}
+}
+
+// hideChrome is a known 全屏时隐藏播放器界面 choice, or the default.
+func hideChrome(v string) string {
+	if slices.Contains(store.FullscreenHideChoices, v) {
+		return v
+	}
+	return store.DefaultFullscreenHideChrome
 }
 
 // seekStep is a jump length (1..60 s), or -1: to the next keyframe.

@@ -55,7 +55,7 @@ var settingScopes = map[string]Scope{
 	"seekForwardSec": ScopeAccount, "seekBackSec": ScopeAccount, "seekShortSec": ScopeAccount, "seekLongSec": ScopeAccount, "keyframeSeek": ScopeAccount,
 	"skipAutoIntro": ScopeAccount, "skipAutoOutro": ScopeAccount, "skipNext": ScopeAccount,
 	"scrubPreview": ScopeAccount, "frameThumbs": ScopeAccount, "showNetSpeed": ScopeAccount, "hideHdrSplash": ScopeAccount, "ticketPromptOff": ScopeAccount,
-	"screenshotButton": ScopeAccount, "screenshotMode": ScopeAccount, "screenshotCopy": ScopeAccount,
+	"screenshotButton": ScopeAccount, "fullscreenHideChrome": ScopeAccount, "screenshotMode": ScopeAccount, "screenshotCopy": ScopeAccount,
 	"blurayMenuEnabled": ScopeAccount, "discMenuKeep": ScopeAccount,
 	// Scraping and search preferences (their caches are this PC's).
 	"scrapeEnabled": ScopeAccount, "scrapeAuto": ScopeAccount, "scrapeProviders": ScopeAccount, "scrapeLanguage": ScopeAccount, "scrapeRegion": ScopeAccount,
