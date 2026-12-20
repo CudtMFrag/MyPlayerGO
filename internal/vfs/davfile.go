@@ -109,6 +109,12 @@ func DavList(srv store.MountServer, sub string) ([]string, error) {
 	if !strings.HasSuffix(target, "/") {
 		target += "/"
 	}
+	return davListAt(srv, target)
+}
+
+// davListAt names the files directly inside the folder at URL target
+// (ending in "/"); a folder that does not exist lists nothing.
+func davListAt(srv store.MountServer, target string) ([]string, error) {
 	req, err := http.NewRequest("PROPFIND", target, strings.NewReader(propfindBody))
 	if err != nil {
 		return nil, userErr(i18n.T("vfs.err.badAddress"), err)

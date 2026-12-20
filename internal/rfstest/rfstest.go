@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"path"
 	"sort"
 	"strconv"
@@ -238,23 +239,38 @@ func StartNFS(t testing.TB, export string, files Files) *NFS {
 	}
 	s := &NFS{}
 	s.Host, s.Port = hostPort(t, ln)
-	h := nfshelper.NewCachingHandler(exportOnly{nfshelper.NewNullAuthHandler(mem), export}, 4096)
+	h := nfshelper.NewCachingHandler(exportOnly{nfshelper.NewNullAuthHandler(changeable{mem}), export}, 4096)
 	go func() { _ = nfs.Serve(trackedListener{ln, &s.conns}, h) }()
 	t.Cleanup(func() { _ = ln.Close(); s.Drop() })
 	return s
 }
 
+// changeable lets NFS clients set attributes on the in-memory files: they
+// are accepted and ignored (the file system keeps no owner or mode), so a
+// client that sets a mode when it creates a file can write.
+type changeable struct{ billy.Filesystem }
+
+func (changeable) Chmod(string, os.FileMode) error            { return nil }
+func (changeable) Lchown(string, int, int) error              { return nil }
+func (changeable) Chown(string, int, int) error               { return nil }
+func (changeable) Chtimes(string, time.Time, time.Time) error { return nil }
+
 /* ---------- FTP ---------- */
 
-// FTP is a minimal FTP server (MLSD, SIZE, MDTM, REST, RETR, EPSV/PASV).
+// FTP is a minimal FTP server (MLSD, SIZE, MDTM, REST, RETR, STOR, DELE,
+// RNFR/RNTO, MKD, EPSV/PASV) on an in-memory file system. Like some
+// servers, it refuses to rename onto an existing file.
 type FTP struct {
 	conns
 	Host string
 	Port int
 
 	user, pass string
-	files      Files
 	mod        time.Time
+
+	fmu   sync.RWMutex
+	files Files           // the server's own copy
+	dirs  map[string]bool // every folder, "/" included
 
 	mu    sync.Mutex
 	retrs []int64 // the offset of every RETR
@@ -267,7 +283,10 @@ func StartFTP(t testing.TB, user, pass string, files Files) *FTP {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &FTP{user: user, pass: pass, files: files, mod: time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)}
+	s := &FTP{user: user, pass: pass, files: Files{}, dirs: map[string]bool{"/": true}, mod: time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)}
+	for k, v := range files {
+		s.putFile(path.Clean("/"+k), v)
+	}
 	s.Host, s.Port = hostPort(t, ln)
 	go func() {
 		for {
@@ -290,17 +309,85 @@ func (s *FTP) Retrs() []int64 {
 	return append([]int64(nil), s.retrs...)
 }
 
+// File is the content of p, false when there is no such file.
+func (s *FTP) File(p string) ([]byte, bool) {
+	s.fmu.RLock()
+	defer s.fmu.RUnlock()
+	b, ok := s.files[path.Clean("/"+p)]
+	return b, ok
+}
+
+// Names lists every file path on the server, sorted.
+func (s *FTP) Names() []string {
+	s.fmu.RLock()
+	defer s.fmu.RUnlock()
+	return sortedKeys(s.files)
+}
+
 func (s *FTP) isDir(p string) bool {
-	p = path.Clean("/" + p)
-	if p == "/" {
-		return true
+	s.fmu.RLock()
+	defer s.fmu.RUnlock()
+	return s.dirs[path.Clean("/"+p)]
+}
+
+// putFile stores a file and its folders; fmu held or not yet shared.
+func (s *FTP) putFile(p string, b []byte) {
+	s.files[p] = b
+	for d := path.Dir(p); !s.dirs[d]; d = path.Dir(d) {
+		s.dirs[d] = true
 	}
-	for k := range s.files {
-		if strings.HasPrefix(k, p+"/") {
-			return true
+}
+
+// children are the names directly inside folder p, folders flagged.
+func (s *FTP) children(p string) (names []string, dirs map[string]bool) {
+	s.fmu.RLock()
+	defer s.fmu.RUnlock()
+	prefix := strings.TrimSuffix(p, "/") + "/"
+	dirs = map[string]bool{}
+	for d := range s.dirs {
+		if rest, ok := strings.CutPrefix(d, prefix); ok && rest != "" && !strings.Contains(rest, "/") {
+			names = append(names, rest)
+			dirs[rest] = true
 		}
 	}
-	return false
+	for f := range s.files {
+		if rest, ok := strings.CutPrefix(f, prefix); ok && !strings.Contains(rest, "/") {
+			names = append(names, rest)
+		}
+	}
+	sort.Strings(names)
+	return names, dirs
+}
+
+// rename moves a file or a folder (with its contents); false when from is
+// missing or to exists.
+func (s *FTP) rename(from, to string) bool {
+	s.fmu.Lock()
+	defer s.fmu.Unlock()
+	if _, ok := s.files[to]; ok || s.dirs[to] || !s.dirs[path.Dir(to)] {
+		return false
+	}
+	if b, ok := s.files[from]; ok {
+		delete(s.files, from)
+		s.files[to] = b
+		return true
+	}
+	if !s.dirs[from] || from == "/" {
+		return false
+	}
+	for d := range s.dirs {
+		if d == from || strings.HasPrefix(d, from+"/") {
+			delete(s.dirs, d)
+			s.dirs[to+strings.TrimPrefix(d, from)] = true
+		}
+	}
+	for f, b := range s.files {
+		if strings.HasPrefix(f, from+"/") {
+			delete(s.files, f)
+			s.files[to+strings.TrimPrefix(f, from)] = b
+		}
+	}
+	return true
 }
 
 func (s *FTP) serve(c net.Conn) {
@@ -313,6 +400,7 @@ func (s *FTP) serve(c net.Conn) {
 		rest   int64
 		user   string
 		logged bool
+		rnfr   string
 	)
 	accept := func() net.Conn {
 		if data == nil {
@@ -388,34 +476,26 @@ func (s *FTP) serve(c net.Conn) {
 				reply("425 no data connection")
 				continue
 			}
-			seen := map[string]bool{}
-			for _, k := range sortedKeys(s.files) {
-				rel, ok := strings.CutPrefix(k, strings.TrimSuffix(p, "/")+"/")
-				if !ok {
-					continue
-				}
-				name, _, isDir := strings.Cut(rel, "/")
-				if seen[name] {
-					continue
-				}
-				seen[name] = true
-				stamp := s.mod.Format("20060102150405")
-				if isDir {
+			names, dirs := s.children(p)
+			stamp := s.mod.Format("20060102150405")
+			for _, name := range names {
+				if dirs[name] {
 					fmt.Fprintf(dc, "type=dir;modify=%s; %s\r\n", stamp, name)
 				} else {
-					fmt.Fprintf(dc, "type=file;size=%d;modify=%s; %s\r\n", len(s.files[k]), stamp, name)
+					b, _ := s.File(path.Join(p, name))
+					fmt.Fprintf(dc, "type=file;size=%d;modify=%s; %s\r\n", len(b), stamp, name)
 				}
 			}
 			_ = dc.Close()
 			reply("226 done")
 		case "SIZE":
-			if b, ok := s.files[path.Clean("/"+arg)]; ok {
+			if b, ok := s.File(arg); ok {
 				reply("213 %d", len(b))
 			} else {
 				reply("550 not a file")
 			}
 		case "MDTM":
-			if _, ok := s.files[path.Clean("/"+arg)]; ok {
+			if _, ok := s.File(arg); ok {
 				reply("213 %s", s.mod.Format("20060102150405"))
 			} else {
 				reply("550 not a file")
@@ -424,7 +504,7 @@ func (s *FTP) serve(c net.Conn) {
 			rest, _ = strconv.ParseInt(arg, 10, 64)
 			reply("350 restarting at %d", rest)
 		case "RETR":
-			b, ok := s.files[path.Clean("/"+arg)]
+			b, ok := s.File(arg)
 			if !ok {
 				reply("550 no such file")
 				rest = 0
@@ -447,6 +527,69 @@ func (s *FTP) serve(c net.Conn) {
 				reply("426 transfer aborted")
 			} else {
 				reply("226 done")
+			}
+		case "STOR":
+			p := path.Clean("/" + arg)
+			if !s.isDir(path.Dir(p)) || s.isDir(p) {
+				reply("553 can't store here")
+				continue
+			}
+			reply("150 receiving")
+			dc := accept()
+			if dc == nil {
+				reply("425 no data connection")
+				continue
+			}
+			b, err := io.ReadAll(dc)
+			_ = dc.Close()
+			if err != nil {
+				reply("426 transfer aborted")
+				continue
+			}
+			s.fmu.Lock()
+			s.putFile(p, b)
+			s.fmu.Unlock()
+			reply("226 stored")
+		case "DELE":
+			p := path.Clean("/" + arg)
+			s.fmu.Lock()
+			_, ok := s.files[p]
+			delete(s.files, p)
+			s.fmu.Unlock()
+			if ok {
+				reply("250 deleted")
+			} else {
+				reply("550 no such file")
+			}
+		case "MKD":
+			p := path.Clean("/" + arg)
+			s.fmu.Lock()
+			_, isFile := s.files[p]
+			ok := !s.dirs[p] && !isFile && s.dirs[path.Dir(p)]
+			if ok {
+				s.dirs[p] = true
+			}
+			s.fmu.Unlock()
+			if ok {
+				reply(`257 "%s" created`, p)
+			} else {
+				reply("550 can't create folder")
+			}
+		case "RNFR":
+			p := path.Clean("/" + arg)
+			if _, ok := s.File(p); ok || s.isDir(p) {
+				rnfr = p
+				reply("350 ready for RNTO")
+			} else {
+				reply("550 no such file")
+			}
+		case "RNTO":
+			from := rnfr
+			rnfr = ""
+			if from != "" && s.rename(from, path.Clean("/"+arg)) {
+				reply("250 renamed")
+			} else {
+				reply("550 can't rename")
 			}
 		case "QUIT":
 			reply("221 bye")

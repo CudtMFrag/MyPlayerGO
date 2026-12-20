@@ -35,6 +35,7 @@ type Client struct {
 	cred  cred
 	root  []byte
 	rtmax uint32
+	wtmax uint32
 
 	mu    sync.Mutex
 	cache map[string][]byte // path -> file handle
@@ -45,6 +46,7 @@ const (
 	errPerm     = 1
 	errNoEnt    = 2
 	errAcces    = 13
+	errExist    = 17
 	errNotDir   = 20
 	errStale    = 70
 	errBadFH    = 10001
@@ -62,7 +64,8 @@ type Error struct {
 
 func (e *Error) Error() string {
 	name := map[uint32]string{1: "not owner", 2: "no such file or directory", 5: "I/O error", 13: "permission denied",
-		20: "not a directory", 21: "is a directory", 22: "invalid argument", 63: "name too long", 70: "stale file handle",
+		17: "file exists", 20: "not a directory", 21: "is a directory", 22: "invalid argument", 28: "no space left on device",
+		30: "read-only file system", 63: "name too long", 70: "stale file handle",
 		10001: "bad handle", 10004: "not supported", 10006: "server fault", 10008: "try again later"}[e.Status]
 	if name == "" {
 		name = "status " + strconv.Itoa(int(e.Status))
@@ -76,6 +79,8 @@ func (e *Error) Is(target error) bool {
 		return e.Status == errNoEnt
 	case fs.ErrPermission:
 		return e.Status == errPerm || e.Status == errAcces
+	case fs.ErrExist:
+		return e.Status == errExist
 	}
 	return false
 }
@@ -110,9 +115,14 @@ func Dial(ctx context.Context, cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	cl := &Client{cfg: cfg, c: c, cred: cr, root: root, rtmax: 64 << 10, cache: map[string][]byte{}}
-	if rt, err := cl.fsinfo(ctx); err == nil && rt >= 4096 {
-		cl.rtmax = min(rt, 1<<20)
+	cl := &Client{cfg: cfg, c: c, cred: cr, root: root, rtmax: 64 << 10, wtmax: 32 << 10, cache: map[string][]byte{}}
+	if rt, wt, err := cl.fsinfo(ctx); err == nil {
+		if rt >= 4096 {
+			cl.rtmax = min(rt, 1<<20)
+		}
+		if wt >= 4096 {
+			cl.wtmax = min(wt, 1<<20)
+		}
 	}
 	return cl, nil
 }
@@ -189,19 +199,23 @@ func postOpAttr(r *xdrR) (Attr, bool) {
 	return readFattr(r), true
 }
 
-func (c *Client) fsinfo(ctx context.Context) (uint32, error) {
+// fsinfo returns the largest READ and WRITE the server takes.
+func (c *Client) fsinfo(ctx context.Context) (rtmax, wtmax uint32, err error) {
 	var w xdrW
 	w.opaque(c.root)
 	r, err := c.call(ctx, 19, w.b)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if st := r.u32(); st != 0 {
-		return 0, &Error{Op: "fsinfo", Status: st}
+		return 0, 0, &Error{Op: "fsinfo", Status: st}
 	}
 	postOpAttr(r)
-	rtmax := r.u32()
-	return rtmax, r.err
+	rtmax = r.u32()
+	r.u32() // rtpref
+	r.u32() // rtmult
+	wtmax = r.u32()
+	return rtmax, wtmax, r.err
 }
 
 func (c *Client) getattr(ctx context.Context, fh []byte) (Attr, error) {
