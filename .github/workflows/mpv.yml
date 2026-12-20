@@ -39,12 +39,22 @@ jobs:
         run: cd /build/mpv-winbuild-cmake/build64 && sudo -u builder ninja gcc
 
       - name: mpv
-        run: cd /build/mpv-winbuild-cmake/build64 && sudo -u builder ninja mpv
+        run: |
+          df -h / /build || true
+          cd /build/mpv-winbuild-cmake/build64 && sudo -u builder ninja mpv
+          df -h / /build || true
 
-      - name: Check the patch is in
-        run: grep -q "Opening Blu-ray folder over HTTP." /build/mpv-winbuild-cmake/build64/mpv-package/mpv.exe
+      # The package lands in build64/mpv-x86_64-<date>-git-<hash>/.
+      - name: Package
+        run: |
+          d=$(ls -d /build/mpv-winbuild-cmake/build64/mpv-x86_64-*/ | head -1)
+          test -n "$d"
+          grep -q "Opening Blu-ray folder over HTTP." "$d/mpv.exe"
+          mkdir -p /build/out
+          cp -r "$d". /build/out/
+          ls -la /build/out
 
       - uses: actions/upload-artifact@v4
         with:
           name: mpv-x86_64
-          path: /build/mpv-winbuild-cmake/build64/mpv-package/
+          path: /build/out/
