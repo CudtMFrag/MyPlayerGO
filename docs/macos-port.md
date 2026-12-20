@@ -184,3 +184,46 @@ Recommended macOS build pipeline (GitHub Actions on `macos-15` / Apple Silicon r
 2. **macOS `libmpv` controller & `VideoHost` (Phase 2b)**: implement `internal/mpv` in-process `libmpv` backend for darwin, macOS `VideoHost` (`NSView` under `WKWebView` + `performWindowDragWithEvent:`), remove the separate overlay window on darwin, wire CoreAudio + VideoToolbox defaults, and gate `d3d11vpp` features.
 3. **Desktop polish & cross-platform fixes (Phase 3)**: fix local-path checks (`serverId`-based) in frontend + `framethumbs.go`, `open -R` Reveal in Finder, system theme/proxy/free-space/fonts/download-dir, `Cmd` shortcuts + `mygo.App.SetMenu` + `OnOpenFile`, macOS traffic-light titlebar layout, and macOS `mediainfo`/BD-J JRE detection.
 4. **Packaging, signing, notarization & updater (Phase 4)**: CI workflow for macOS `libmpv` + `.app`/`.dmg` bundle, `Info.plist` file associations, inside-out Developer ID signing with JIT entitlements + notarization, macOS BD-J extension zip, and macOS auto-updater.
+
+---
+
+## 4. Phase 2 Status (In-Process `libmpv` Playback & `.app` Bundle)
+
+### 4.1 What Was Built
+
+- **Patched `libmpv` build (`build/mpv/macos/`)**:
+  - `build/mpv/macos/build-libmpv.sh` and `build/mpv/macos/README.md` build `libmpv.2.dylib` and the `mpv` CLI helper from pinned `mpv-player/mpv` master (`ec87451370`, `v0.42.0-296-gec8745137`) against Homebrew dependencies (`ffmpeg` 9.1, `libplacebo` 7.387.0, `molten-vk` 1.4.2, `vulkan-loader` 1.4.370.0, `libass` 0.17.5, `luajit`, `libbluray` 1.5.0, `uchardet`, `little-cms2`).
+  - Patches applied:
+    1. `build/mpv/patches/0001-stream_bluray-open-discs-served-over-HTTP.patch` (HTTP Blu-ray support; marker `"Opening Blu-ray folder over HTTP."` verified in `libmpv.2.dylib` and `mpv`).
+    2. `build/mpv/macos/patches/0002-mac-vulkan-wid-embedding.patch` (vendored upstream PR `mpv-player/mpv#19011`, adding `--wid=<NSView*>` embedding to `macvk`).
+    3. `build/mpv/macos/patches/0003-mac-displaylink-fallback.patch` (falls back from `CVDisplayLinkCreateWithActiveCGDisplays` to `CVDisplayLinkCreateWithCGDisplay` when the former fails — observed returning `-6661` on macOS 27.2 — and guards `MacCommon.swapBuffer()` against waiting forever when `link == nil`).
+- **macOS `VideoHost` (`internal/winx/winx_darwin.go`, `videohost_other.go`)**:
+  - Pure-Go (`CGO_ENABLED=0`) Objective-C calls via `github.com/ebitengine/purego` and `purego/objc`.
+  - Creates a retained, layer-backed `NSView` inserted into `NSWindow.contentView` below `mygo`'s `WKWebView`, clears `drawsBackground` and `underPageBackgroundColor` on the `WKWebView`, lays out the video view in AppKit points (handling flipped/unflipped coordinates and `backingScaleFactor`), updates off-main-thread calls asynchronously on the main thread without blocking, and implements `StartWindowDrag` via `performWindowDragWithEvent:`.
+- **In-process `libmpv` controller (`internal/mpv/libmpv_darwin.go`, `backend.go`, `controller.go`)**:
+  - Loads `libmpv.2.dylib` via `purego.Dlopen`, configures `VK_DRIVER_FILES`/`VK_ICD_FILENAMES` for bundled `MoltenVK_icd.json`, sets `LC_NUMERIC=C`, maps default Windows `hwdecMode` (`d3d11va` -> `videotoolbox`, `d3d11va-copy`/`auto-copy` -> `videotoolbox-copy`, `software` -> `no`), and stores generated runtime shaders under `DataDir` instead of writing inside the `.app` bundle.
+  - Passes `--vo=gpu-next --gpu-api=vulkan --gpu-context=macvk --wid=<NSView*> --input-ipc-server=<unix-sock>` via `mpv_set_option_string`, connects the existing dual-connection JSON IPC (`cmdConn` + `eventConn`), issues `loadfile`, and runs a dedicated `mpv_wait_event` goroutine that owns `mpv_terminate_destroy` strictly off the AppKit main thread.
+  - `HTTPDiscs()` scans `libmpv.2.dylib` on macOS; the bundled `mpv` CLI helper in `Contents/MacOS/mpv` continues to power `Probe`, `thumbnailer`, and `frameThumbs`.
+- **Unified single-window player UI (`internal/service/player*.go`, `cmd/myplayergo/main.go`, `frontend/index.html`, `frontend/src/App.tsx`, `PlayerApp.tsx`, `PlayerChrome.tsx`)**:
+  - Skips creating the separate transparent `/?mode=overlay` child window on macOS (`/?mode=player&unified=1`), keeps the video container and document surface transparent so the `MetalLayer` shows through, renders cards/tooltips/scrub previews/stats/HUD directly inside the player page in both windowed and fullscreen modes, pads the windowed top bar for macOS left traffic lights (`--mygo-titlebar-inset-left`), and keeps `mpvCtrl.Stop()` off the AppKit main thread on window/app quit.
+- **Self-contained macOS `.app` bundle (`scripts/build-macos-app.sh`)**:
+  - Builds the frontend and `CGO_ENABLED=0 GOOS=darwin GOARCH=arm64` binary with `buildinfo.Version` from `VERSION`, generates `MyPlayerGO.icns` from `assets/brand/logo-dark.png`, writes `Info.plist` (`io.github.whitebr1ck.myplayergo`), copies and relocates all 43 non-system dylibs (`libmpv.2.dylib`, `libMoltenVK.dylib`, `libvulkan.1.dylib`, FFmpeg, `libplacebo`, `libass`, `libbluray`, etc.) into `Contents/Frameworks/` with `@loader_path` / `@executable_path/../Frameworks` install names and zero remaining Homebrew paths, writes `Contents/Resources/vulkan/icd.d/MoltenVK_icd.json`, and ad-hoc code signs inside-out (~96 MB total).
+
+### 4.2 Verified Working
+
+- **SDR H.264 1080p** and **HDR10 HEVC Main10 (PQ, BT.2020, mastering display + MaxCLL/MaxFALL)** local playback inside the player window via `AppAPI.PlayMedia`:
+  - `current-vo=gpu-next`, `gpu-api=vulkan`, `current-gpu-context=macvk`, `hwdec-current=videotoolbox` (zero-copy `nv12` / `p010`), `display-fps=120` Hz, `frame-drop-count=0` over 20 s steady playback on Apple Silicon.
+  - HDR10 output negotiates `video-target-params` `primaries=bt.2020`, `gamma=pq`, `sig-peak=4.926`, `max-luma=1000`, and activates `MetalLayer` `Colorspace: ITUR_2100_PQ`, `HDR: active`, `CAEDRMetadata` (`0.0001..1000 nits`).
+- Transparent `WKWebView` controls above the video view in windowed and fullscreen modes; no separate overlay window on macOS.
+- Window resize / maximize / unmaximize and native macOS fullscreen transitions keep `osd-dimensions` synchronized to the reported insets (and zero insets in fullscreen) without crash or deadlock.
+- Closing the player window terminates `libmpv` and destroys the `NSView` cleanly; reopening another file starts a fresh session.
+- `ProbeMedia` and `PlayerThumbnail` (scrub preview frames) work using the bundled `mpv` CLI helper.
+- Both macOS (`CGO_ENABLED=0`) and Windows (`GOOS=windows GOARCH=amd64 CGO_ENABLED=0`) builds, `go vet`, and `go test ./internal/...` pass.
+
+### 4.3 Known Gaps & Next Steps (Phase 3 & Phase 4)
+
+- **Settings UI & platform gating**: Settings still displays Windows `hwdecMode` labels (`d3d11va` is mapped to `videotoolbox` in `internal/mpv` on darwin, but the Settings dropdown and Windows-only `d3d11vpp` enhancement toggles have not yet been adapted for macOS).
+- **Library window & OS integration (Phase 3)**: local-path checks (`/` vs drive letters) in frontend/framethumbs, library window traffic-light inset, macOS `Cmd` shortcut labels and native application menu (`SetMenu` / `OnOpenFile`), system dark/light theme detection (`theme_other.go`), Reveal in Finder (`open -R`), system proxy, disk free space (`Statfs`), macOS CJK subtitle font discovery, `~/Movies/MyPlayerGO` default download folder, monochrome tray template icon, and bundled `mediainfo`.
+- **Blu-ray / BD-J on macOS**: Homebrew currently provides `libbluray` 1.5.0 rather than pinned 1.5.1, `bdj.go` still checks for Windows `jvm.dll`, and in-process HotSpot `libjvm.dylib` signal chaining under `CGO_ENABLED=0` has not yet been tested.
+- **Distribution (Phase 4)**: `Info.plist` file associations (`CFBundleDocumentTypes` / `UTImportedTypeDeclarations`), Developer ID code signing + Hardened Runtime + Apple notarization, `.dmg` packaging, CI workflow, and macOS auto-updater.
+- **Manual visual check pending**: visual inspection on an XDR display for EDR highlight brightness, HUD readability/fade over HDR video, and real Dolby Vision / Anime4K / HDR-analysis compute-shader playback.
