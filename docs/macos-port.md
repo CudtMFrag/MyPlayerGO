@@ -291,10 +291,8 @@ Current local builds use **ad-hoc signing** (`codesign --force --sign -`), which
 
 ### 5.3 Remaining Distribution Items
 
-- `Info.plist` file associations (`CFBundleDocumentTypes` / `UTImportedTypeDeclarations`) for opening media files directly from Finder by default.
-- Monochrome template menu-bar tray icon (`internal/service/tray.go`).
-- GitHub Actions CI workflow for macOS `libmpv` + `.app` zip + notarization.
-- Publishing the `darwin-arm64` BD-J extension archive (`bdj-menu-1.0-darwin-arm64.zip`) into the `extensions` GitHub release catalogue after review.
+- Completed in Round 4: `Info.plist` file associations (`CFBundleDocumentTypes` / `UTImportedTypeDeclarations`), monochrome template menu-bar tray icon (`internal/service/assets/tray_darwin.png`), macOS UI defaults/copy, smooth native fullscreen transitions, windowed island blur, end-to-end HDMV/BD-J Blu-ray menus (local + WebDAV + media-server ISO), verified HDR/DV processing, and clean-exit helper teardown.
+- Remaining for public release: Developer ID signing + Apple notarization (Section 5.2), macOS release asset workflow, and publishing `bdj-menu-1.0-darwin-arm64.zip` into the `extensions` GitHub release catalogue after review.
 
 ---
 
