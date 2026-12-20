@@ -177,7 +177,7 @@ func (a *AppAPI) ensurePlayerWindow(title string) (*mygo.Window, *winx.VideoHost
 
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:           windowTitle(title),
-		URL:             "/?mode=player",
+		URL:             playerPageURL,
 		Width:           1280,
 		Height:          780,
 		MinWidth:        760,
@@ -201,18 +201,21 @@ func (a *AppAPI) ensurePlayerWindow(title string) (*mygo.Window, *winx.VideoHost
 		return nil, nil, herr
 	}
 
-	overlay := mygo.NewWindow(mygo.WindowOptions{
-		Title:           "MyPlayerGO",
-		URL:             "/?mode=overlay",
-		Parent:          w,
-		Frameless:       true,
-		Transparent:     true,
-		SkipTaskbar:     true,
-		DisableResize:   true,
-		DisableShadow:   true,
-		Hidden:          true,
-		BackgroundColor: "#00000000",
-	})
+	var overlay *mygo.Window
+	if playerNeedsOverlay {
+		overlay = mygo.NewWindow(mygo.WindowOptions{
+			Title:           "MyPlayerGO",
+			URL:             "/?mode=overlay",
+			Parent:          w,
+			Frameless:       true,
+			Transparent:     true,
+			SkipTaskbar:     true,
+			DisableResize:   true,
+			DisableShadow:   true,
+			Hidden:          true,
+			BackgroundColor: "#00000000",
+		})
+	}
 
 	ps.mu.Lock()
 	ps.win = w
@@ -222,8 +225,9 @@ func (a *AppAPI) ensurePlayerWindow(title string) (*mygo.Window, *winx.VideoHost
 	ps.showVideo = false
 	ps.lastFS, ps.lastMax, ps.curtainOn = false, false, false
 	ps.popup, ps.popupWant, ps.hot = "", "", nil
-	host.SetInsets(ps.insets)
+	in := ps.insets
 	ps.mu.Unlock()
+	host.SetInsets(in)
 	a.setupThumbBar(w)
 
 	w.OnResize(func() {
@@ -270,7 +274,9 @@ func (a *AppAPI) ensurePlayerWindow(title string) (*mygo.Window, *winx.VideoHost
 		}
 	}
 	w.OnFileDrop(dropHandler)
-	overlay.OnFileDrop(dropHandler)
+	if overlay != nil {
+		overlay.OnFileDrop(dropHandler)
+	}
 	return w, host, nil
 }
 
@@ -478,7 +484,7 @@ func (a *AppAPI) onPlayerClosed(w *mygo.Window) {
 			mygo.RunOnMain(mygo.App.Quit)
 		}
 	}
-	if a.store.ReadOnly {
+	if a.store.ReadOnly && playerNeedsOverlay {
 		work()
 		return
 	}
@@ -555,7 +561,7 @@ func (a *AppAPI) emitMpvState(s mpv.LiveSnapshot, fast bool) {
 	ps.mu.Lock()
 	w, overlay, fs, popup := ps.win, ps.overlay, ps.fullscreen, ps.popup
 	ps.mu.Unlock()
-	if w != nil && !w.IsDestroyed() && !(fast && fs) {
+	if w != nil && !w.IsDestroyed() && !(fast && fs && overlay != nil) {
 		_ = MpvStateEvent.Emit(w, s)
 	}
 	overlayShown := fs || (popup != "" && popup != "off")

@@ -6,10 +6,12 @@ const MainApp = lazy(() => import('./MainApp'));
 const PlayerApp = lazy(() => import('./components/player/PlayerApp').then((m) => ({ default: m.PlayerApp })));
 
 export const App: React.FC = () => {
-  const mode = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mode') : null;
+  const qs = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const mode = qs?.get('mode') ?? null;
+  const unified = qs?.get('unified') === '1';
   return (
     <Suspense fallback={null}>
-      {mode === 'player' || mode === 'overlay' ? <PlayerApp overlay={mode === 'overlay'} /> : <MainApp />}
+      {mode === 'player' || mode === 'overlay' ? <PlayerApp overlay={mode === 'overlay'} unified={unified} /> : <MainApp />}
     </Suspense>
   );
 };

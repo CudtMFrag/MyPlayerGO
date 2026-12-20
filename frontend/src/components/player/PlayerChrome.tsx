@@ -25,7 +25,7 @@ import { t, useT } from '../../i18n';
 import { FLOAT_SEL, islandAlpha, islandPump, pushIsland, touchesFloat } from './islandBlur';
 import { useBlurOff } from '../../lib/blurPref';
 
-export type ChromeSurface = 'window' | 'overlay' | 'sim';
+export type ChromeSurface = 'window' | 'overlay' | 'sim' | 'unified';
 
 /** The windowed player's top bar; the caption buttons sit in it. */
 const TOP_H = 50;
@@ -81,13 +81,14 @@ export const PlayerChrome: React.FC<{
   const tr = useT();
   const s = ctl.snap;
   const fullscreen = ctl.win.fullscreen;
-  // Overlay layout: the desktop overlay window, or the simulator in full screen.
-  const overlayLayout = surface === 'overlay' || (surface === 'sim' && fullscreen);
+  // Overlay layout: the desktop overlay window, or unified/simulator in full screen.
+  const overlayLayout = surface === 'overlay' || ((surface === 'sim' || surface === 'unified') && fullscreen);
+  const desktopWin = surface === 'window' || surface === 'unified';
   // The desktop window's bars float things over the native picture through
   // the popup layer (another window); everywhere else they draw in place.
   const remote = surface === 'window';
   // 画质增强: the player window hands the kept setup to each new mpv.
-  useEnhanceSync(surface === 'window' ? ctl : { kind: 'sim', snap: ctl.snap });
+  useEnhanceSync(desktopWin ? ctl : { kind: 'sim', snap: ctl.snap });
   // The extension list (HDR 分析 and 画面增强 depend on theirs), kept live.
   useExtensions();
   const enhanceLit = enhanceActive(useEnhance());
@@ -390,8 +391,9 @@ export const PlayerChrome: React.FC<{
   const rootRef = useRef<HTMLDivElement | null>(null);
   const blur = useRef({ level: 0, timer: 0, rects: [] as number[], title: [] as number[], key: '' });
   const blurOff = useBlurOff();
+  const islandBlurOn = (surface === 'overlay' || (surface === 'unified' && fullscreen)) && ctl.kind === 'mpv';
   useEffect(() => {
-    if (surface !== 'overlay' || ctl.kind !== 'mpv') return;
+    if (!islandBlurOn) return;
     const b = blur.current;
     // Something over the picture keeps the blur on: the bars, a prompt, the
     // statistics panel (it stays when the bars hide).
@@ -476,34 +478,35 @@ export const PlayerChrome: React.FC<{
       ro.disconnect();
       mo.disconnect();
     };
-  }, [surface, ctl.kind, chromeShown, s.chapters.length, ctl.netSpeedPinned, s.logoUrl, s.title, card, statsOn, cueOn, skipOn, blurOff]);
+  }, [islandBlurOn, chromeShown, s.chapters.length, ctl.netSpeedPinned, s.logoUrl, s.title, card, statsOn, cueOn, skipOn, blurOff]);
   useEffect(() => {
-    if (surface !== 'overlay' || ctl.kind !== 'mpv') return;
+    if (!islandBlurOn) return;
     const b = blur.current;
     return () => {
       b.level = 0;
       void desktopBridge.mpvSetIslandBlur({ mode: 'off' }).catch(() => {});
     };
-  }, [surface, ctl.kind]);
+  }, [islandBlurOn]);
   /* ---------- Insets for the native picture (window) ---------- */
   const lastInsets = useRef('');
   const reportInsets = useCallback(() => {
-    if (surface !== 'window' || !onInsets) return;
+    if (!desktopWin || overlayLayout || !onInsets) return;
     const bottom = bottomRef.current?.offsetHeight ?? 0;
     const key = `${TOP_H},${bottom}`;
     if (key === lastInsets.current) return;
     lastInsets.current = key;
     onInsets(TOP_H, 0, bottom, 0);
-  }, [surface, onInsets]);
+  }, [desktopWin, overlayLayout, onInsets]);
   useLayoutEffect(() => {
-    reportInsets();
+    if (overlayLayout) lastInsets.current = '';
+    else reportInsets();
   });
   useEffect(() => {
-    if (surface !== 'window') return;
+    if (!desktopWin || overlayLayout) return;
     const ro = new ResizeObserver(() => reportInsets());
     if (bottomRef.current) ro.observe(bottomRef.current);
     return () => ro.disconnect();
-  }, [surface, reportInsets]);
+  }, [desktopWin, overlayLayout, reportInsets]);
 
   /* ---------- Actions with feedback ---------- */
   const actions = useMemo(
@@ -728,7 +731,7 @@ export const PlayerChrome: React.FC<{
     if (remote && cueHitAt(ctlRef.current.snap.path, e.clientX - origin().x, e.clientY - origin().y, false)) return;
     // The popup layer's 跳过 pill, likewise.
     if (remote && pillHitAt(ctlRef.current, e.clientX - origin().x, e.clientY - origin().y, false)) return;
-    if (surface !== 'window' || fullscreen || e.button !== 0 || card) return;
+    if (!desktopWin || fullscreen || e.button !== 0 || card) return;
     const x0 = e.clientX;
     const y0 = e.clientY;
     const onMove = (ev: PointerEvent) => {
@@ -851,12 +854,16 @@ export const PlayerChrome: React.FC<{
   ) : (
     <div
       className="app-drag player-bar player-bar-top relative z-20 flex shrink-0 items-center gap-3 pl-4"
-      style={{ height: TOP_H, paddingRight: surface === 'window' ? 'calc(var(--mygo-titlebar-inset-right, 138px) + 12px)' : 12 }}
+      style={{
+        height: TOP_H,
+        paddingLeft: surface === 'unified' ? 'calc(var(--mygo-titlebar-inset-left, 0px) + 16px)' : undefined,
+        paddingRight: surface === 'window' ? 'calc(var(--mygo-titlebar-inset-right, 138px) + 12px)' : surface === 'unified' ? 'calc(var(--mygo-titlebar-inset-right, 0px) + 12px)' : 12,
+      }}
       data-tip-mode={tipMode}
       {...hover}
     >
       <div className="min-w-0 flex-1">{titleBlock}</div>
-      {surface === 'window' && !s.discMenuActive && (
+      {desktopWin && !s.discMenuActive && (
         <button
           type="button"
           onClick={() => ctl.windowAction('background')}
@@ -1060,7 +1067,7 @@ export const PlayerChrome: React.FC<{
   // A card sits above the bottom bar, its arrow over its button: windowed
   // the popup layer ends where the bar begins, so full screen does the same
   // (it used to rise from the button itself, over the progress bar).
-  const barTop = overlayLayout && card ? bottomRef.current?.getBoundingClientRect().top : undefined;
+  const barTop = (overlayLayout || surface === 'unified') && card ? bottomRef.current?.getBoundingClientRect().top : undefined;
   const barTopKey = barTop === undefined ? -1 : Math.round(barTop);
   const cardAnchor: TipRect | null = useMemo(() => (card ? (barTopKey >= 0 ? { ...card.anchor, top: Math.min(card.anchor.top, barTopKey) } : card.anchor) : null), [card, barTopKey]);
   const localFloats = !remote ? (
@@ -1108,11 +1115,11 @@ export const PlayerChrome: React.FC<{
       {/* Full screen, this window lies under the overlay's controls: when the
           picture is hidden (a file reloading) its own bars would show through
           as a second layer, so it shows only black then. */}
-      <div className="player-root relative flex h-full w-full flex-col overflow-hidden" data-theme="dark" style={{ background: fullscreen && surface === 'window' ? '#000' : '#0b0b0d' }}>
+      <div className="player-root relative flex h-full w-full flex-col overflow-hidden" data-theme="dark" style={{ background: surface === 'unified' ? 'transparent' : fullscreen && surface === 'window' ? '#000' : '#0b0b0d' }}>
         {fullscreen && surface === 'window' && <div className="absolute inset-0 z-[999]" style={{ background: '#000' }} />}
         {s.audio && !(fullscreen && surface === 'window') && <MusicStage ctl={ctl} layer="backdrop" />}
         {topBar}
-        <div className="relative min-h-0 flex-1 overflow-hidden" style={{ background: s.audio ? 'transparent' : '#000' }}>
+        <div className="relative min-h-0 flex-1 overflow-hidden" style={{ background: s.audio || surface === 'unified' ? 'transparent' : '#000' }}>
           {video}
           {s.audio && !(fullscreen && surface === 'window') && <MusicStage ctl={ctl} layer="deck" />}
           {stateCard}

@@ -9,16 +9,19 @@
       // before the styles and the app load, the light theme's page would
       // flash white over the black window.
       (function () {
-        var m = new URLSearchParams(location.search).get('mode');
+        var qs = new URLSearchParams(location.search);
+        var m = qs.get('mode');
+        var u = qs.get('unified') === '1';
         var d = document.documentElement;
-        if (m === 'player') {
+        if (m === 'player' && !u) {
           d.setAttribute('data-theme', 'dark');
           d.style.background = '#0b0b0d';
           d.style.colorScheme = 'dark';
-        } else if (m === 'overlay') {
+        } else if (m === 'overlay' || (m === 'player' && u)) {
           d.setAttribute('data-theme', 'dark');
           d.setAttribute('data-surface', 'transparent');
           d.style.background = 'transparent';
+          d.style.colorScheme = 'dark';
         } else {
           // The library window: Go passes the saved theme (resolved), so the
           // first paint is already in it, on the window's own colour.

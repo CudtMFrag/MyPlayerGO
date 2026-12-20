@@ -134,6 +134,17 @@ func main() {
 		mygo.Theme.SetSource(mygo.ThemeSystem)
 	}
 
+	stopAndQuit := func() {
+		if !mpvCtrl.IsRunning() {
+			mygo.App.Quit()
+			return
+		}
+		go func() {
+			mpvCtrl.Stop()
+			mygo.RunOnMain(mygo.App.Quit)
+		}()
+	}
+
 	openMainWindow := func() *mygo.Window {
 		// The saved theme from the first frame: the window's colour, and the
 		// page's (index.html reads ?theme), so it never flashes the other one.
@@ -189,8 +200,7 @@ func main() {
 		win.OnClosed(func() {
 			// Keep a film that is playing; the app ends with the player.
 			if !service.HandOffToPlayer(api) {
-				mpvCtrl.Stop()
-				mygo.App.Quit()
+				stopAndQuit()
 			}
 		})
 		return win
@@ -209,10 +219,7 @@ func main() {
 			go func() { _, _ = api.PlayMedia(instanceReq) }()
 			return
 		}
-		service.EnsureTray(api, func() {
-			mpvCtrl.Stop()
-			mygo.App.Quit()
-		})
+		service.EnsureTray(api, stopAndQuit)
 		api.StartAccountSync()
 		if standaloneMode {
 			// Opened from a file: only the player, no library window.
