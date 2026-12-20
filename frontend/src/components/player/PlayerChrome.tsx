@@ -385,37 +385,58 @@ export const PlayerChrome: React.FC<{
     if (!chromeShown) setCard(null);
   }, [chromeShown]);
 
-  /* ---------- Blur under the islands (full screen) ---------- */
-  // The picture is another window, out of reach of any page blur: mpv blurs
-  // the spots under the islands itself (a shader), told where they are, and
-  // a soft region behind the title. Its strength fades with the bars.
+  /* ---------- Blur under the islands (full screen + unified windowed) ---------- */
+  // The picture is a native surface, out of reach of any page blur: mpv blurs
+  // the spots under floating cards/islands itself (a shader), told where they
+  // are in video-surface coordinates (whole window in full screen, inset
+  // video box between the top and bottom bars when windowed on macOS).
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const videoBoxRef = useRef<HTMLDivElement | null>(null);
   const blur = useRef({ level: 0, timer: 0, rects: [] as number[], title: [] as number[], key: '' });
   const blurOff = useBlurOff();
-  const islandBlurOn = (surface === 'overlay' || (surface === 'unified' && fullscreen)) && ctl.kind === 'mpv' && !transitioning;
+  const islandBlurOn = (surface === 'overlay' || surface === 'unified') && ctl.kind === 'mpv' && !transitioning;
   useEffect(() => {
     if (!islandBlurOn) return;
     const b = blur.current;
-    // Something over the picture keeps the blur on: the bars, a prompt, the
-    // statistics panel (it stays when the bars hide).
-    const target = chromeShown || cueOn || skipOn || statsOn ? 1 : 0;
+    // Full screen blurs bars, title, and floats (fading with the bars);
+    // unified windowed mode blurs only floating cards/overlays over the video.
+    const windowedUnified = !overlayLayout;
+    const target = windowedUnified ? 1 : chromeShown || cueOn || skipOn || statsOn ? 1 : 0;
     const measure = () => {
       const root = rootRef.current;
       if (!root) return;
-      const W = window.innerWidth;
-      const H = window.innerHeight;
-      const rects: number[] = [];
-      if (blurOff) {
+      if (blurOff || (windowedUnified && s.audio)) {
         b.rects = [];
         b.title = [];
         return;
       }
+      let ox = 0;
+      let oy = 0;
+      let W = window.innerWidth;
+      let H = window.innerHeight;
+      if (windowedUnified) {
+        const vr = videoBoxRef.current?.getBoundingClientRect();
+        if (!vr || vr.width < 2 || vr.height < 2) {
+          b.rects = [];
+          b.title = [];
+          return;
+        }
+        ox = vr.left;
+        oy = vr.top;
+        W = vr.width;
+        H = vr.height;
+      }
+      if (W < 2 || H < 2) return;
+      const rects: number[] = [];
       // What floats (a card, the statistics panel, the 生成观影票根 and
       // 跳过片头 prompts) first, each as strong as it is shown (a card
-      // fading in takes its blur with it); then the bars' islands, which
-      // fade with the level. Floats first: the islands alone can fill the
-      // shader's slots, and a card left out had no blur at all.
-      root.querySelectorAll<HTMLElement>(FLOAT_SEL).forEach((el) => pushIsland(rects, el, W, H, islandAlpha(el)));
+      // fading in takes its blur with it); then full-screen bar islands.
+      root.querySelectorAll<HTMLElement>(FLOAT_SEL).forEach((el) => pushIsland(rects, el, W, H, islandAlpha(el), ox, oy));
+      if (windowedUnified) {
+        b.rects = rects;
+        b.title = [];
+        return;
+      }
       // The islands fade with their bars. When everything goes the level
       // fades it all (the islands stay full until then); when something
       // floating stays (statistics, a prompt) the islands fade by
@@ -423,46 +444,54 @@ export const PlayerChrome: React.FC<{
       const fading = target === 0;
       root.querySelectorAll<HTMLElement>('.pod.glass').forEach((el) => {
         const bar = el.closest<HTMLElement>('.chrome-fade');
-        pushIsland(rects, el, W, H, fading || !bar ? 1 : islandAlpha(bar));
+        pushIsland(rects, el, W, H, fading || !bar ? 1 : islandAlpha(bar), ox, oy);
       });
       b.rects = rects;
       const t = root.querySelector<HTMLElement>('.fs-title')?.getBoundingClientRect();
       b.title = (chromeShown || fading) && t && t.width > 2 ? [t.left / W, t.top / H, t.width / W, t.height / H, 0.07] : [];
     };
     const push = (level: number) => {
-      const key = `${level}|${b.rects.map((v) => v.toFixed(4)).join(',')}|${b.title.join(',')}`;
+      const hasAny = b.rects.length > 0 || b.title.length > 0;
+      const hide = level <= 0 || !hasAny;
+      const key = hide ? 'hide' : `${level}|${b.rects.map((v) => v.toFixed(4)).join(',')}|${b.title.join(',')}`;
       if (key === b.key) return;
       b.key = key;
-      b.level = level;
-      void desktopBridge.mpvSetIslandBlur(level <= 0 || (!b.rects.length && !b.title.length) ? { mode: 'hide' } : { mode: 'show', rects: b.rects, title: b.title, level }).catch(() => {});
+      b.level = windowedUnified ? (hide ? 0 : 1) : level;
+      void desktopBridge.mpvSetIslandBlur(hide ? { mode: 'hide' } : { mode: 'show', rects: b.rects, title: b.title, level }).catch(() => {});
     };
     b.key = '';
     measure();
-    // Fade to the target along the bars' own ease-out curve (they fade
-    // fast at first). The blur is drawn by mpv a frame or two after it is
-    // asked, so going out it runs ahead (220 ms against the bars' 300):
-    // it used to trail them linearly and left a blurred patch behind.
-    const from = b.level;
-    const dur = target < from ? 220 : 300;
-    const t0 = performance.now();
     window.clearInterval(b.timer);
-    if (from === target) push(target);
-    else
-      b.timer = window.setInterval(() => {
-        const t = Math.min(1, (performance.now() - t0) / dur);
-        const e = 1 - Math.pow(1 - t, 3);
-        push(t >= 1 ? target : Math.round((from + (target - from) * e) * 100) / 100);
-        if (t >= 1) window.clearInterval(b.timer);
-      }, 30);
+    if (windowedUnified) {
+      push(1);
+    } else {
+      // Fade to the target along the bars' own ease-out curve (they fade
+      // fast at first). The blur is drawn by mpv a frame or two after it is
+      // asked, so going out it runs ahead (220 ms against the bars' 300):
+      // it used to trail them linearly and left a blurred patch behind.
+      const from = b.level;
+      const dur = target < from ? 220 : 300;
+      const t0 = performance.now();
+      if (from === target) push(target);
+      else
+        b.timer = window.setInterval(() => {
+          const t = Math.min(1, (performance.now() - t0) / dur);
+          const e = 1 - Math.pow(1 - t, 3);
+          push(t >= 1 ? target : Math.round((from + (target - from) * e) * 100) / 100);
+          if (t >= 1) window.clearInterval(b.timer);
+        }, 30);
+    }
     // While something floating pops in or out (it mounts after this effect
     // ran), follow it frame by frame: where it is and how far it has faded.
     const pump = islandPump((final) => {
       if (final) b.key = '';
       measure();
-      if (b.level > 0) push(b.level);
+      if (windowedUnified) push(1);
+      else if (b.level > 0) push(b.level);
     });
     const ro = new ResizeObserver(() => pump.kick(80));
     if (rootRef.current) ro.observe(rootRef.current);
+    if (videoBoxRef.current) ro.observe(videoBoxRef.current);
     if (bottomRef.current) ro.observe(bottomRef.current);
     const watchFloats = () => rootRef.current?.querySelectorAll<HTMLElement>(FLOAT_SEL).forEach((el) => ro.observe(el));
     watchFloats();
@@ -472,14 +501,17 @@ export const PlayerChrome: React.FC<{
       pump.kick();
     });
     if (rootRef.current) mo.observe(rootRef.current, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state', 'style'] });
+    const onWinResize = () => pump.kick(80);
+    window.addEventListener('resize', onWinResize);
     pump.kick(300);
     return () => {
       window.clearInterval(b.timer);
       pump.stop();
       ro.disconnect();
       mo.disconnect();
+      window.removeEventListener('resize', onWinResize);
     };
-  }, [islandBlurOn, chromeShown, s.chapters.length, ctl.netSpeedPinned, s.logoUrl, s.title, card, statsOn, cueOn, skipOn, blurOff]);
+  }, [islandBlurOn, overlayLayout, chromeShown, s.audio, s.chapters.length, ctl.netSpeedPinned, s.logoUrl, s.title, card, statsOn, cueOn, skipOn, blurOff]);
   useEffect(() => {
     if (!islandBlurOn) return;
     const b = blur.current;
@@ -492,12 +524,26 @@ export const PlayerChrome: React.FC<{
   const lastInsets = useRef('');
   const reportInsets = useCallback(() => {
     if (!desktopWin || overlayLayout || transitioning || !onInsets) return;
+    if (surface === 'unified' && videoBoxRef.current) {
+      const vr = videoBoxRef.current.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const snap = (v: number) => Math.max(0, Math.round(v * dpr) / dpr);
+      const top = snap(vr.top);
+      const left = snap(vr.left);
+      const right = snap(window.innerWidth - vr.right);
+      const bottom = snap(window.innerHeight - vr.bottom);
+      const key = `${top},${right},${bottom},${left}`;
+      if (key === lastInsets.current) return;
+      lastInsets.current = key;
+      onInsets(top, right, bottom, left);
+      return;
+    }
     const bottom = bottomRef.current?.offsetHeight ?? 0;
     const key = `${TOP_H},${bottom}`;
     if (key === lastInsets.current) return;
     lastInsets.current = key;
     onInsets(TOP_H, 0, bottom, 0);
-  }, [desktopWin, overlayLayout, transitioning, onInsets]);
+  }, [desktopWin, surface, overlayLayout, transitioning, onInsets]);
   useLayoutEffect(() => {
     if (overlayLayout) lastInsets.current = '';
     else reportInsets();
@@ -1119,11 +1165,11 @@ export const PlayerChrome: React.FC<{
       {/* Full screen, this window lies under the overlay's controls: when the
           picture is hidden (a file reloading) its own bars would show through
           as a second layer, so it shows only black then. */}
-      <div className="player-root relative flex h-full w-full flex-col overflow-hidden" data-theme="dark" style={{ background: surface === 'unified' ? 'transparent' : fullscreen && surface === 'window' ? '#000' : '#0b0b0d' }}>
+      <div ref={rootRef} className="player-root relative flex h-full w-full flex-col overflow-hidden" data-theme="dark" data-audio={s.audio || undefined} style={{ background: surface === 'unified' ? 'transparent' : fullscreen && surface === 'window' ? '#000' : '#0b0b0d' }}>
         {fullscreen && surface === 'window' && <div className="absolute inset-0 z-[999]" style={{ background: '#000' }} />}
         {s.audio && !(fullscreen && surface === 'window') && <MusicStage ctl={ctl} layer="backdrop" />}
         {topBar}
-        <div className="relative min-h-0 flex-1 overflow-hidden" style={{ background: s.audio || surface === 'unified' ? 'transparent' : '#000' }}>
+        <div ref={videoBoxRef} className="relative min-h-0 flex-1 overflow-hidden" style={{ background: s.audio || surface === 'unified' ? 'transparent' : '#000' }}>
           {video}
           {s.audio && !(fullscreen && surface === 'window') && <MusicStage ctl={ctl} layer="deck" />}
           {stateCard}

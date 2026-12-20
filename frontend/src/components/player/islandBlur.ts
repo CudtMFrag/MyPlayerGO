@@ -19,13 +19,13 @@ export function islandAlpha(el: HTMLElement): number {
   return Number.isFinite(o) ? Math.max(0, Math.min(1, o)) : 1;
 }
 
-/** Adds an element's rectangle (fractions of the window, its corner radius, its strength). */
-export function pushIsland(out: number[], el: HTMLElement, W: number, H: number, alpha: number): void {
+/** Adds an element's rectangle (fractions of the video surface, its corner radius, its strength). */
+export function pushIsland(out: number[], el: HTMLElement, W: number, H: number, alpha: number, originX = 0, originY = 0): void {
   if (out.length >= ISLAND_MAX * ISLAND_STRIDE || alpha <= 0.01) return;
   const r = el.getBoundingClientRect();
   if (r.width < 2 || r.height < 2) return;
   const rad = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.height / 2);
-  out.push(r.left / W, r.top / H, r.width / W, r.height / H, rad / H, alpha);
+  out.push((r.left - originX) / W, (r.top - originY) / H, r.width / W, r.height / H, rad / H, alpha);
 }
 
 /** Whether DOM changes touched a floating element (one appeared, went, or changed state). */
