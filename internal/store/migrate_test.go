@@ -152,13 +152,10 @@ func TestMigrate15NothingBuiltIn(t *testing.T) {
 	}
 	migrateState(&st)
 	ids := extByID(t, st.Extensions)
-	for _, id := range []string{"ext-hdr-falsecolor", "ext-oled-preset", EnhanceExtensionID} {
+	for _, id := range []string{"ext-hdr-falsecolor", EnhanceExtensionID} {
 		if e := ids[id]; e.Kind != "download" || e.Installed || e.Size == "内置" || e.Size == "" {
 			t.Errorf("%s: %+v", id, e)
 		}
-	}
-	if o := ids["ext-oled-preset"]; o.Version != "1.0" || o.Author == "CineLab" {
-		t.Errorf("oled: %+v", o)
 	}
 	// The switches stay; 蓝光菜单 and unknown entries are left alone.
 	if e := ids[EnhanceExtensionID]; e.Enabled || e.Enhance == nil || !e.Enhance.Anime4K {
@@ -222,5 +219,26 @@ func TestMigrate14Extensions(t *testing.T) {
 	migrateState(&st2)
 	if st2.Extensions[0].Name != "我的蓝光" {
 		t.Fatalf("renamed: %+v", st2.Extensions[0])
+	}
+}
+
+// The OLED 暗室 preset is withdrawn: its entry goes, and the HDR settings
+// it set lose its 1000-nit peak (a plain peak would treat SDR as HDR). A
+// peak the user set without a preset stays.
+func TestRetiredOLEDPresetDropped(t *testing.T) {
+	st := DefaultState()
+	st.Extensions = append(st.Extensions, ExtensionItem{ID: "ext-oled-preset", Installed: true, Enabled: true})
+	st.DefaultHdrMap.Preset, st.DefaultHdrMap.TargetPeak, st.DefaultHdrMap.Algorithm = RetiredHdrPresetID, 1000, "bt.2390"
+	normalizeState(&st)
+	if _, ok := extByID(t, st.Extensions)["ext-oled-preset"]; ok {
+		t.Error("the retired entry stayed")
+	}
+	if h := st.DefaultHdrMap; h.Preset != "" || h.TargetPeak != 0 {
+		t.Errorf("hdr: %+v", h)
+	}
+	st.DefaultHdrMap.TargetPeak = 600
+	normalizeState(&st)
+	if st.DefaultHdrMap.TargetPeak != 600 {
+		t.Error("a peak set by hand was dropped")
 	}
 }

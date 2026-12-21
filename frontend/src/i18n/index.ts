@@ -151,7 +151,6 @@ export function extLabel(id: string, fallback: string, locale: Locale = currentL
   const map: Record<string, MessageKey> = {
     'ext-bdj-menu': 'settings.lab.ext.bdjName',
     'ext-hdr-falsecolor': 'settings.lab.ext.hdrAnalysisName',
-    'ext-oled-preset': 'settings.lab.ext.oledPresetName',
     'ext-enhance': 'settings.lab.ext.enhanceName',
     'ext-anime4k': 'settings.lab.ext.anime4kName',
     'ext-sdr2hdr': 'settings.lab.ext.sdr2hdrName',
@@ -170,7 +169,6 @@ export function extDescLabel(id: string, locale: Locale = currentLocale): string
   const map: Record<string, MessageKey> = {
     'ext-bdj-menu': 'settings.lab.ext.bdjDesc',
     'ext-hdr-falsecolor': 'settings.lab.ext.hdrAnalysisDesc',
-    'ext-oled-preset': 'settings.lab.ext.oledPresetDesc',
     'ext-enhance': isMacOS() ? 'settings.lab.ext.enhanceDescMac' : 'settings.lab.ext.enhanceDesc',
     'ext-fsrcnnx': 'settings.lab.ext.fsrcnnxDesc',
     'ext-projector-preset': 'settings.lab.ext.projectorPresetDesc',

@@ -2,12 +2,12 @@
 // extensions.json, the assets of the "extensions" release
 // (scripts/build-extensions.ps1 runs it; see scripts/README.md).
 //
-//	go run ./build/tools/extpack -out dist/extensions -bdj <runtime folder> [-anime4k <folder>|download] [-presets build/extensions] [-only ext-bdj-menu] [-v ext-bdj-menu=1.5.2] [-min-app 0.0.1]
+//	go run ./build/tools/extpack -out dist/extensions -bdj <runtime folder> [-anime4k <folder>|download] [-only ext-bdj-menu] [-v ext-bdj-menu=1.5.2] [-min-app 0.0.1]
 //
 // A zip holds what goes into <data>\extensions\<dir>: the BD-J runtime
 // folder as it is (libbluray's jars and jre\); 画面增强's Anime4K shaders
 // with LICENSE.txt; HDR 分析's shader, generated from internal/shaders,
-// with its ABI stamp; the OLED 暗室 preset's preset.json from -presets.
+// with its ABI stamp.
 // Packages left out with -only keep their entry from the manifest already
 // in -out (as does the ext-anime4k entry builds up to 0.0.2 download).
 package main
@@ -45,7 +45,6 @@ func main() {
 	out := flag.String("out", filepath.Join("dist", "extensions"), "output folder")
 	bdj := flag.String("bdj", "", "the BD-J runtime folder (libbluray-j2se-*.jar and jre\\)")
 	a4k := flag.String("anime4k", "download", "a folder with Anime4K's shaders, or \"download\" (the official release, checked)")
-	presets := flag.String("presets", filepath.Join("build", "extensions"), "the folder of the HDR mapping presets (<dir>/preset.json)")
 	only := flag.String("only", "", "comma-separated package ids to build (default: all)")
 	minApp := flag.String("min-app", "", "oldest app version the built packages need")
 	platform := flag.String("platform", "", "target platform (<os>-<arch>) for platform-specific packages (e.g. darwin-arm64; empty keeps legacy Windows entry)")
@@ -53,13 +52,13 @@ func main() {
 	flag.Var(&versions, "v", "id=version, to publish a package version other than the app's (repeatable)")
 	flag.Parse()
 
-	if err := run(*out, *bdj, *a4k, *presets, *only, *minApp, strings.TrimSpace(*platform), versions); err != nil {
+	if err := run(*out, *bdj, *a4k, *only, *minApp, strings.TrimSpace(*platform), versions); err != nil {
 		fmt.Fprintln(os.Stderr, "extpack:", err)
 		os.Exit(1)
 	}
 }
 
-func run(out, bdj, a4k, presets, only, minApp, platform string, versions []string) error {
+func run(out, bdj, a4k, only, minApp, platform string, versions []string) error {
 	ver := map[string]string{}
 	for _, v := range versions {
 		id, n, ok := strings.Cut(v, "=")
@@ -104,7 +103,7 @@ func run(out, bdj, a4k, presets, only, minApp, platform string, versions []strin
 				plat = extcat.CurrentPlatform()
 			}
 		}
-		files, err := sources(p, bdj, a4k, presets, plat)
+		files, err := sources(p, bdj, a4k, plat)
 		if err != nil {
 			return fmt.Errorf("%s: %w", p.ID, err)
 		}
@@ -151,7 +150,7 @@ type file struct {
 	data []byte
 }
 
-func sources(p extcat.Package, bdj, a4k, presets, platform string) ([]file, error) {
+func sources(p extcat.Package, bdj, a4k, platform string) ([]file, error) {
 	switch p.ID {
 	case "ext-bdj-menu":
 		if bdj == "" {
@@ -183,12 +182,6 @@ func sources(p extcat.Package, bdj, a4k, presets, platform string) ([]file, erro
 			{name: shaders.HDRAnalysisStamp, data: append(stamp, '\n')},
 			{name: "LICENSE.txt", data: []byte(hdrAnalysisLicense)},
 		}, nil
-	case "ext-oled-preset":
-		dir := filepath.Join(presets, p.Dir)
-		if !mpv.HdrPresetValid(dir) {
-			return nil, fmt.Errorf("%s has no valid %s", dir, mpv.HdrPresetFile)
-		}
-		return []file{{name: mpv.HdrPresetFile, path: filepath.Join(dir, mpv.HdrPresetFile)}}, nil
 	}
 	return nil, errors.New("no source for this package")
 }

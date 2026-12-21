@@ -187,18 +187,6 @@ export const INITIAL_EXTENSIONS: ExtensionItem[] = [
     kind: 'download',
   },
   {
-    id: 'ext-oled-preset',
-    name: 'OLED 暗室 HDR 映射预设',
-    category: 'quality',
-    version: '1.0.0',
-    size: '1 KB',
-    author: 'MyPlayerGO',
-    installed: false,
-    enabled: true,
-    tag: 'BT.2390',
-    kind: 'download',
-  },
-  {
     id: 'ext-enhance',
     name: '画面增强',
     category: 'quality',

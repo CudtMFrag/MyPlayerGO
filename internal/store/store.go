@@ -541,18 +541,6 @@ func DefaultState() State {
 				Tag:       "GLSL Hook",
 				Kind:      "download",
 			},
-			{
-				ID:        "ext-oled-preset",
-				Name:      "OLED 暗室 HDR 映射预设",
-				Category:  "quality",
-				Version:   "1.0",
-				Size:      "1 KB",
-				Author:    "MyPlayerGO",
-				Installed: false,
-				Enabled:   true,
-				Tag:       "BT.2390",
-				Kind:      "download",
-			},
 			EnhanceExtension(),
 		},
 		Profiles: []LocalProfile{
@@ -1101,6 +1089,30 @@ func normalizeState(st *State) {
 		st.Pins = []SidebarPin{}
 	}
 	migrateState(st)
+	dropRetiredExtensions(st)
+}
+
+// RetiredHdrPresetID is the OLED 暗室 mapping preset, published up to
+// 0.0.15 and withdrawn: its extension entry goes, and the HDR settings it
+// set fall back to the looks (its 1000-nit peak must not stay behind as a
+// plain setting, which would treat an SDR display as HDR).
+const RetiredHdrPresetID = "oled-dark-room"
+
+// retiredExtensions are extension ids no longer published.
+var retiredExtensions = map[string]bool{"ext-oled-preset": true}
+
+func dropRetiredExtensions(st *State) {
+	kept := st.Extensions[:0]
+	for _, e := range st.Extensions {
+		if !retiredExtensions[e.ID] {
+			kept = append(kept, e)
+		}
+	}
+	st.Extensions = kept
+	if st.DefaultHdrMap.Preset == RetiredHdrPresetID {
+		st.DefaultHdrMap.Preset = ""
+		st.DefaultHdrMap.TargetPeak = 0
+	}
 }
 
 func (m *Manager) saveLocked() error {

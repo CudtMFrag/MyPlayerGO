@@ -172,7 +172,6 @@ interface AppContextValue {
   hdrMap: HdrToneMappingSettings;
   updateHdrMap: (patch: Partial<HdrToneMappingSettings>) => void;
   saveHdrMapAsDefault: () => void;
-  applyHdrPreset: (preset: 'oled' | 'projector' | 'reference') => void;
 
   player: PlayerSession | null;
   activeMedia: MediaItem | null;
@@ -1226,16 +1225,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isDesktop) void desktopBridge.saveHdrDefaults(hdrMap).catch(() => {});
     showToast(t('toast.hdrDefaultSaved'));
   };
-  const applyHdrPreset = (preset: 'oled' | 'projector' | 'reference') => {
-    const patch: Partial<HdrToneMappingSettings> =
-      preset === 'oled'
-        ? { algorithm: 'bt.2446a', targetPeak: 800, computePeak: true, gamutMode: 'perceptual', contrastRecovery: 0.3 }
-        : preset === 'projector'
-          ? { algorithm: 'spline', targetPeak: 140, computePeak: true, gamutMode: 'perceptual', contrastRecovery: 0.45 }
-          : { algorithm: 'st2094-40', targetPeak: 1000, computePeak: true, gamutMode: 'relative', contrastRecovery: 0.2 };
-    updateHdrMap(patch);
-    showToast(preset === 'oled' ? t('toast.hdrPresetOled') : preset === 'projector' ? t('toast.hdrPresetProjector') : t('toast.hdrPresetReference'));
-  };
 
   /* ---------- Playback ---------- */
 
@@ -1516,7 +1505,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     hdrMap,
     updateHdrMap,
     saveHdrMapAsDefault,
-    applyHdrPreset,
     player,
     activeMedia,
     openLocalFilePicker,

@@ -49,7 +49,7 @@ MyPlayerGO 通过 GitHub Releases 分发和自动更新。每个版本只上传�
 
 ## 构建
 
-需要 Inno Setup 7（`.tools\InnoSetup\ISCC.exe`，或安装到默认位置），以及仓库 `runtime\mediainfo` 里的 MediaInfo（不在 git 里）。mpv 用 `dist\MyPlayerGO-Portable\runtime\mpv` 里的；本机没有时，脚本按 `build\mpv\runtime.json` 从 `mpv-runtime` Release 下载并校验（缓存在 `dist\mpv-runtime`），见下面的「mpv」。扩展（蓝光菜单、画面增强、HDR 分析、OLED 暗室预设）都不打进安装包，见下面的「扩展插件」。
+需要 Inno Setup 7（`.tools\InnoSetup\ISCC.exe`，或安装到默认位置），以及仓库 `runtime\mediainfo` 里的 MediaInfo（不在 git 里）。mpv 用 `dist\MyPlayerGO-Portable\runtime\mpv` 里的；本机没有时，脚本按 `build\mpv\runtime.json` 从 `mpv-runtime` Release 下载并校验（缓存在 `dist\mpv-runtime`），见下面的「mpv」。扩展（蓝光菜单、画面增强、HDR 分析 暗室预设）都不打进安装包，见下面的「扩展插件」。
 
 ```powershell
 # 1. 修改版本号
@@ -126,7 +126,6 @@ A first-launch guide.
 | 蓝光菜单 | `ext-bdj-menu` | `bdj-menu-<版本>.zip` | libbluray 的 jar 和 Temurin 17 JRE（约 45 MB） | `bdj` | 交互 |
 | 画面增强 | `ext-enhance` | `enhance-<版本>.zip` | Anime4K 着色器和 LICENSE.txt；装上后 Anime4K、SDR 转 HDR、HDR 转 SDR 调整、RTX 才可用 | `anime4k` | 画质 |
 | HDR 分析 | `ext-hdr-falsecolor` | `hdr-analysis-<版本>.zip` | 由 `internal/shaders` 生成的 `hdr-analysis.glsl`、ABI 标记 `hdr-analysis.json` 和 LICENSE.txt | `hdr-analysis` | 专业 |
-| OLED 暗室 HDR 映射预设 | `ext-oled-preset` | `oled-preset-<版本>.zip` | `preset.json`（源文件在 `build/extensions/oled-preset/`） | `oled-preset` | 画质 |
 
 扩展的版本号是两位：`1.0`、`1.1`、`2.0`，从 `1.0` 开始，界面上显示为 `v1.0`。用旧的三位编号装过的扩展算作 `1.0`。
 
@@ -146,7 +145,7 @@ HDR 分析的着色器和应用代码互相依赖：`internal/shaders/hdr_analys
 ./scripts/build-extensions.ps1
 ```
 
-生成 `dist\extensions\extensions.json` 和各个 zip。蓝光菜单默认取自 `dist\MyPlayerGO-Portable\data\extensions\bdj`，没有时取旧的 `runtime\bdj`（也可以 `-BdjSource <文件夹>`，文件夹里要有 `libbluray-j2se-*.jar` 和 `jre\`）；画面增强的 Anime4K 着色器取自便携版已下载的副本，没有时从官方 Release 下载并校验；HDR 分析的着色器由 extpack 当场生成；OLED 预设取自 `build/extensions/oled-preset/preset.json`（`-PresetSource` 可换目录）。在便携版里卸载蓝光菜单会删掉这些文件，所以先构建一次，把 zip 留好。
+生成 `dist\extensions\extensions.json` 和各个 zip。蓝光菜单默认取自 `dist\MyPlayerGO-Portable\data\extensions\bdj`，没有时取旧的 `runtime\bdj`（也可以 `-BdjSource <文件夹>`，文件夹里要有 `libbluray-j2se-*.jar` 和 `jre\`）；画面增强的 Anime4K 着色器取自便携版已下载的副本，没有时从官方 Release 下载并校验；HDR 分析的着色器由 extpack 当场生成。在便携版里卸载蓝光菜单会删掉这些文件，所以先构建一次，把 zip 留好。
 
 - `-Only ext-bdj-menu`：只重新打包某个扩展，其他条目保留清单里原来的内容
 - `-SetVersion ext-bdj-menu=1.1`：以新版本号发布（换了 JRE 或 jar 时），不需要发布新版应用
@@ -157,7 +156,7 @@ HDR 分析的着色器和应用代码互相依赖：`internal/shaders/hdr_analys
 第一次（创建 Release，pre-release，不会成为 latest）：
 
 ```powershell
-gh release create extensions --repo WhiteBr1ck/MyPlayerGO --target main --prerelease --title "MyPlayerGO 扩展" --notes "MyPlayerGO 的扩展插件，由应用内的 设置 › 扩展插件 下载。" dist/extensions/extensions.json dist/extensions/bdj-menu-1.0.zip dist/extensions/enhance-1.0.zip dist/extensions/hdr-analysis-1.0.zip dist/extensions/oled-preset-1.0.zip
+gh release create extensions --repo WhiteBr1ck/MyPlayerGO --target main --prerelease --title "MyPlayerGO 扩展" --notes "MyPlayerGO 的扩展插件，由应用内的 设置 › 扩展插件 下载。" dist/extensions/extensions.json dist/extensions/bdj-menu-1.0.zip dist/extensions/enhance-1.0.zip dist/extensions/hdr-analysis-1.0.zip
 ```
 
 之后更新某个扩展：先上传新的 zip（文件名带新版本号），最后覆盖清单：

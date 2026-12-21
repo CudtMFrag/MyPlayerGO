@@ -71,8 +71,7 @@ func CurrentPlatform() string { return runtime.GOOS + "-" + runtime.GOARCH }
 var Packages = []Package{
 	{ID: "ext-bdj-menu", Dir: "bdj", Version: "1.0", Category: CatInteract, PlatformSpecific: true},
 	{ID: "ext-enhance", Dir: "anime4k", Version: "1.0", Category: CatQuality},
-	{ID: "ext-hdr-falsecolor", Dir: "hdr-analysis", Version: "1.0", Category: CatPro, Asset: "hdr-analysis"},
-	{ID: "ext-oled-preset", Dir: "oled-preset", Version: "1.0", Category: CatQuality},
+	{ID: "ext-hdr-falsecolor", Dir: "hdr-analysis", Version: "1.1", Category: CatPro, Asset: "hdr-analysis"},
 }
 
 // PackageByID finds a package.

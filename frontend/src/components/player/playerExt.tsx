@@ -14,7 +14,6 @@ import type { EnhanceCaps, ExtensionItem, ExtensionProgress, HdrPreset } from '.
 
 export const ENHANCE_ID = 'ext-enhance';
 export const HDR_ID = 'ext-hdr-falsecolor';
-export const OLED_ID = 'ext-oled-preset';
 
 /** obj without key. */
 function without<T>(obj: Record<string, T>, key: string): Record<string, T> {
@@ -160,10 +159,11 @@ export const ExtDownload: React.FC<{ id: string; text: string; update?: boolean 
 
 /* ---------- HDR mapping presets ---------- */
 
-/** The installed mapping presets (read again when the preset extension comes or goes). */
+/** The installed mapping presets (read again when an extension comes or
+ * goes; none is published at the moment). */
 export function useHdrPresets(): HdrPreset[] {
   const { list: l } = useExtensions();
-  const key = extState(l, OLED_ID);
+  const key = (l ?? []).map((e) => `${e.id}:${extState(l, e.id)}`).join('|');
   const [presets, setPresets] = useState<HdrPreset[]>([]);
   useEffect(() => {
     if (!isMyGoDesktop()) return;

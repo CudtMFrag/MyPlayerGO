@@ -38,20 +38,29 @@ func TestAnalysisShaderNeedsItsExtension(t *testing.T) {
 
 func TestHdrPresetCurve(t *testing.T) {
 	root := t.TempDir()
-	h := store.HdrToneMappingSettings{Algorithm: "bt.2446a", ContrastRecovery: 0.3, TargetPeak: 800, ToneMode: "detail", Preset: "oled-dark-room"}
+	old := HdrPresetDirs
+	HdrPresetDirs = []string{"test-preset"} // none is published now
+	t.Cleanup(func() { HdrPresetDirs = old })
+	h := store.HdrToneMappingSettings{Algorithm: "bt.2446a", ContrastRecovery: 0.3, TargetPeak: 800, ToneMode: "detail", Preset: "test-dark-room"}
 	if hdrPresetInstalled(root, h.Preset) {
 		t.Fatal("not installed")
 	}
-	// Not installed: the look's curve, and its peak as a plain setting.
+	// Not installed: the look's curve, and the preset's peak is not
+	// taken as a plain setting (it would treat an SDR display as HDR).
 	if c, k, r := presetCurve(h, false); c != "bt.2390" || k != 1.6 || r != 0.3 {
 		t.Fatalf("look: %s %v %v", c, k, r)
 	}
-	if !strings.Contains(strings.Join(hdrArgs(h, false), " "), "--target-peak=800") {
+	if strings.Contains(strings.Join(hdrArgs(h, false), " "), "--target-peak") {
+		t.Fatal("a missing preset's peak applied")
+	}
+	plain := h
+	plain.Preset = ""
+	if !strings.Contains(strings.Join(hdrArgs(plain, false), " "), "--target-peak=800") {
 		t.Fatal("plain settings keep their peak")
 	}
-	dir := HdrPresetDir(root, "oled-preset")
+	dir := HdrPresetDir(root, "test-preset")
 	_ = os.MkdirAll(dir, 0o755)
-	_ = os.WriteFile(filepath.Join(dir, HdrPresetFile), []byte(`{"id":"oled-dark-room","name":"OLED 暗室","hdr":{"algorithm":"bt.2446a","targetPeak":800,"contrastRecovery":0.3}}`), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, HdrPresetFile), []byte(`{"id":"test-dark-room","name":"测试","hdr":{"algorithm":"bt.2446a","targetPeak":800,"contrastRecovery":0.3}}`), 0o644)
 	if !hdrPresetInstalled(root, h.Preset) || len(HdrPresets(root)) != 1 {
 		t.Fatal("installed")
 	}

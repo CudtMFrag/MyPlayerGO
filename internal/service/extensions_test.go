@@ -671,37 +671,6 @@ func TestHDRAnalysisExtensionABI(t *testing.T) {
 	}
 }
 
-func TestOLEDPresetExtension(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "build", "extensions", "oled-preset", mpv.HdrPresetFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	z, sum := zipOf(t, map[string]string{mpv.HdrPresetFile: string(raw)})
-	srv := catalogServer(t, map[string][]byte{"oled-preset-1.0.zip": z}, []extcat.Entry{{ID: extOLED, Version: "1.0", Size: int64(len(z)), SHA256: sum, URL: "oled-preset-1.0.zip"}}, nil)
-	useCatalog(t, srv.URL+"/rel/extensions.json")
-	oldClient := extClient
-	extClient = srv.Client
-	t.Cleanup(func() { extClient = oldClient })
-	a := newTestAPI(t)
-	a.syncExtensions()
-	if len(a.HdrPresets()) != 0 {
-		t.Fatal("no preset before the download")
-	}
-	if _, err := a.ExtensionInstall(extOLED); err != nil {
-		t.Fatal(err)
-	}
-	ps := a.HdrPresets()
-	if len(ps) != 1 || ps[0].Hdr.Preset != ps[0].ID || ps[0].Hdr.TargetPeak < 600 || ps[0].Hdr.Algorithm == "" || !find(a.store.Snapshot().Extensions, extOLED).Installed {
-		t.Fatalf("presets: %+v", ps)
-	}
-	if _, err := a.ExtensionUninstall(extOLED); err != nil {
-		t.Fatal(err)
-	}
-	if len(a.HdrPresets()) != 0 {
-		t.Fatal("preset left after uninstall")
-	}
-}
-
 func TestExtractAllRejectsUnsafePaths(t *testing.T) {
 	for _, name := range []string{"../evil.txt", "a/../../evil.txt", "C:/evil.txt", "a\\..\\..\\evil.txt"} {
 		z, _ := zipOf(t, map[string]string{name: "x"})

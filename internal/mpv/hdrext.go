@@ -13,7 +13,8 @@ import (
 /*
  * The HDR extensions: HDR 分析 (the analysis shader, built by
  * build/tools/extpack from internal/shaders and stamped with its ABI) and
- * the HDR mapping presets (OLED 暗室: a JSON of tone mapping settings).
+ * the HDR mapping presets (a JSON of tone mapping settings; none is
+ * published now: OLED 暗室 was retired after 0.0.15).
  * Both are unpacked into <data>\extensions\<dir> by the extension
  * download; nothing here is written by the app itself.
  */
@@ -84,8 +85,9 @@ type HdrPreset struct {
 // HdrPresetFile is the preset inside its extension's folder.
 const HdrPresetFile = "preset.json"
 
-// HdrPresetDirs are the preset extensions' folders under <data>\extensions.
-var HdrPresetDirs = []string{"oled-preset"}
+// HdrPresetDirs are the preset extensions' folders under <data>\extensions
+// (none at the moment).
+var HdrPresetDirs = []string{}
 
 // HdrPresetDir is a preset extension's folder.
 func HdrPresetDir(dataDir, dir string) string {

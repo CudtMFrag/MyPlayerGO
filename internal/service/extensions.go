@@ -35,7 +35,7 @@ import (
  * Extensions (Settings › 扩展插件). None ship with the app: 蓝光菜单 (the
  * BD-J runtime), 画面增强 (Anime4K's shaders; installing it turns the
  * whole feature on), HDR 分析 (its shader, stamped with the ABI this build
- * expects) and the OLED 暗室 mapping preset are fetched on request from
+ * expects) are fetched on request from
  * the extension catalogue (package extcat: one "extensions" release of the
  * app's repository with a zip per package and extensions.json), checked
  * against the manifest's SHA-256 and unpacked into <data>\extensions\<dir>,
@@ -60,9 +60,11 @@ const (
 	extAnime4K = "ext-anime4k"
 	// extBDJ is 蓝光菜单 (libbluray's BD-J jars and a Java runtime).
 	extBDJ = "ext-bdj-menu"
-	// extHDR is HDR 分析 (its shader); extOLED the OLED 暗室 preset.
-	extHDR  = "ext-hdr-falsecolor"
-	extOLED = "ext-oled-preset"
+	// extHDR is HDR 分析 (its shader).
+	extHDR = "ext-hdr-falsecolor"
+	// extOLEDRetired was the OLED 暗室 mapping preset (up to 0.0.15): its
+	// folder is removed at launch.
+	extOLEDRetired = "oled-preset"
 )
 
 // extID is the extension a request names (the old Anime4K id included).
@@ -121,19 +123,12 @@ var extSources = map[string]extSource{
 	},
 	extHDR: {
 		ID:        extHDR,
-		Version:   "1.0",
+		Version:   "1.1",
 		Dir:       mpv.HDRAnalysisDir,
 		Installed: func(root string) bool { return mpv.HDRAnalysisValid(mpv.HDRAnalysisDir(root)) },
 		Valid:     mpv.HDRAnalysisValid,
 		Outdated:  func(root string) bool { return mpv.HDRAnalysisState(mpv.HDRAnalysisDir(root)) == "outdated" },
 		ABI:       shaders.HDRAnalysisABI,
-	},
-	extOLED: {
-		ID:        extOLED,
-		Version:   "1.0",
-		Dir:       func(root string) string { return mpv.HdrPresetDir(root, "oled-preset") },
-		Installed: func(root string) bool { return mpv.HdrPresetValid(mpv.HdrPresetDir(root, "oled-preset")) },
-		Valid:     mpv.HdrPresetValid,
 	},
 	extBDJ: {
 		ID:        extBDJ,

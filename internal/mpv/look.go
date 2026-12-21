@@ -737,8 +737,9 @@ func hdrArgs(h store.HdrToneMappingSettings, presetOn bool) []string {
 		args = append(args, "--hdr-compute-peak=no")
 	}
 	// The display's peak is left to mpv ("auto"): a fixed value above 203
-	// nits makes it treat an SDR display as HDR and dims SDR films.
-	if h.TargetPeak > 0 && !presetOn {
+	// nits makes it treat an SDR display as HDR and dims SDR films. A
+	// preset's peak is never a plain setting, installed or not.
+	if h.TargetPeak > 0 && h.Preset == "" {
 		args = append(args, fmt.Sprintf("--target-peak=%d", h.TargetPeak))
 	}
 	return args
@@ -772,7 +773,7 @@ func (c *Controller) ApplyHdrMap(hdr store.HdrToneMappingSettings) error {
 	}
 	_ = c.send("set_property", "gamut-mapping-mode", gamut)
 	// A preset's peak is applyTone's (HDR displays only).
-	if hdr.TargetPeak > 0 && !hdrPresetInstalled(c.dataDir(), hdr.Preset) {
+	if hdr.TargetPeak > 0 && hdr.Preset == "" {
 		_ = c.send("set_property", "target-peak", hdr.TargetPeak)
 	} else {
 		_ = c.send("set_property", "target-peak", "auto")
@@ -800,7 +801,7 @@ const (
 //     light above it is cut, and what is left is mapped onto the display
 //     with the look's curve.
 //   - 明亮 / 动态: the shader's lift on top (HDR films only).
-//   - a mapping preset (OLED 暗室) while installed: its own curve and
+//   - a mapping preset while installed: its own curve and
 //     contrast recovery over the film's whole range, and on an HDR display
 //     its display peak.
 func (c *Controller) applyTone() {
@@ -831,7 +832,7 @@ func (c *Controller) applyTone() {
 	switch {
 	case presetOn && targetHDR && h.TargetPeak > 0:
 		peakOpt = h.TargetPeak
-	case !presetOn && h.TargetPeak > 0:
+	case h.Preset == "" && h.TargetPeak > 0:
 		peakOpt = h.TargetPeak
 	}
 	gain, dyn := 1.0, 0.0
