@@ -46,23 +46,17 @@ func (a *AppAPI) resolvePlayable(req mpv.PlayRequest) (mpv.PlayRequest, error) {
 	}
 	switch srv.Protocol {
 	case "SMB":
-		lower := strings.ToLower(p)
-		if !strings.HasPrefix(lower, "smb://") {
+		if !strings.HasPrefix(strings.ToLower(p), "smb://") {
 			return req, nil
 		}
-		rest := p[len("smb://"):]
-		_, sharePath, found := strings.Cut(rest, "/")
-		if !found || sharePath == "" {
+		u, ok := a.fileGatewayURL(srv, p)
+		if !ok {
 			return req, errors.New(i18n.T("svc.err.smbParse", p))
 		}
-		req.Path = fmt.Sprintf("%s/stream/smb/%s?path=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(sharePath))
-	case "WebDAV":
-		if vfs.OnHTTPServer(srv, p) {
-			req.Path = fmt.Sprintf("%s/stream/webdav/%s?target=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(p))
-		}
-	case "NFS", "SFTP", "FTP":
-		if cp, ok := vfs.RemoteConnPath(srv, p); ok {
-			req.Path = vfs.RemoteStreamURL(a.gateway.BaseURL, srv, cp)
+		req.Path = u
+	case "WebDAV", "NFS", "SFTP", "FTP":
+		if u, ok := a.fileGatewayURL(srv, p); ok {
+			req.Path = u
 		}
 	case "Jellyfin", "Emby", "Plex":
 		// A stream address is signed with the current session: the history
@@ -90,6 +84,32 @@ func (a *AppAPI) resolvePlayable(req mpv.PlayRequest) (mpv.PlayRequest, error) {
 		req.DisplayPath = bare
 	}
 	return req, nil
+}
+
+// fileGatewayURL is the address of this run's gateway that serves addr, a
+// file of srv (SMB, WebDAV, NFS, SFTP, FTP), to mpv.
+func (a *AppAPI) fileGatewayURL(srv store.MountServer, addr string) (string, bool) {
+	switch srv.Protocol {
+	case "SMB":
+		if !strings.HasPrefix(strings.ToLower(addr), "smb://") {
+			return "", false
+		}
+		_, sharePath, found := strings.Cut(addr[len("smb://"):], "/")
+		if !found || sharePath == "" {
+			return "", false
+		}
+		return fmt.Sprintf("%s/stream/smb/%s?path=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(sharePath)), true
+	case "WebDAV":
+		if !vfs.OnHTTPServer(srv, addr) {
+			return "", false
+		}
+		return fmt.Sprintf("%s/stream/webdav/%s?target=%s", a.gateway.BaseURL, url.PathEscape(srv.ID), url.QueryEscape(addr)), true
+	case "NFS", "SFTP", "FTP":
+		if cp, ok := vfs.RemoteConnPath(srv, addr); ok {
+			return vfs.RemoteStreamURL(a.gateway.BaseURL, srv, cp), true
+		}
+	}
+	return "", false
 }
 
 // isRemoteFSPath reports whether p is an address of serverID's NFS, SFTP

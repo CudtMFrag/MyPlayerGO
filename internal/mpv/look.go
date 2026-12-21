@@ -486,7 +486,11 @@ func (c *Controller) convertTextSub(t TrackInfo, style store.SubtitleStyleSettin
 	}()
 	sum := sha1.Sum([]byte(t.ExternalFile))
 	// The file keeps its own name (mpv lists external tracks by it).
-	base := strings.TrimSuffix(filepath.Base(strings.ReplaceAll(t.ExternalFile, "\\", "/")), filepath.Ext(t.ExternalFile))
+	name := externalTitle("", t.ExternalFile, true) // a gateway address: the file's own name
+	if name == "" {
+		name = filepath.Base(strings.ReplaceAll(t.ExternalFile, "\\", "/"))
+	}
+	base := strings.TrimSuffix(name, filepath.Ext(name))
 	if i := strings.IndexAny(base, "?#"); i >= 0 {
 		base = base[:i]
 	}

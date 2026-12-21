@@ -894,6 +894,7 @@ func (a *AppAPI) PlayMedia(req mpv.PlayRequest) (mpv.LiveSnapshot, error) {
 		return mpv.LiveSnapshot{}, err
 	}
 	req = resolved
+	req.SubFiles = a.sideSubtitles(req)
 	if vfs.IsAudioFile(req.DisplayPath) && (req.Title == "" || req.Title == fileOf(req.DisplayPath)) {
 		req.Title = vfs.AudioTitle(fileOf(req.DisplayPath))
 	} else if req.Title == "" || req.Title == filepath.Base(req.DisplayPath) {

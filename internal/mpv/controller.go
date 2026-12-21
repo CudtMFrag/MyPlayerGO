@@ -221,6 +221,19 @@ type PlayRequest struct {
 	ChannelID string `json:"channelId,omitempty"`
 	UserAgent string `json:"userAgent,omitempty"`
 	Referrer  string `json:"referrer,omitempty"`
+	// SubFiles are subtitles to load with this file (gateway addresses of
+	// the ones next to a remote video, which mpv can't look for itself).
+	SubFiles []string `json:"-"`
+}
+
+// subFileOpts are SubFiles as per-file options of loadfile (each value
+// length-quoted: an address may hold commas).
+func subFileOpts(files []string) []string {
+	out := make([]string, 0, len(files))
+	for _, f := range files {
+		out = append(out, fmt.Sprintf("sub-files-append=%%%d%%%s", len(f), f))
+	}
+	return out
 }
 
 // liveFileOpts are a live channel's per-file options (key=value, each
@@ -737,6 +750,7 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 		fileOpts = liveFileOpts(req)
 	} else {
 		target = req.Path
+		fileOpts = subFileOpts(req.SubFiles)
 	}
 
 	var cmd *exec.Cmd
@@ -775,6 +789,13 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 			args = append(args, target, "--}")
 		} else if target == "bd://" {
 			args = append(args, target)
+		} else if len(req.SubFiles) > 0 {
+			// A per-file group: the subtitles belong to this file only.
+			args = append(args, "--{")
+			for _, f := range req.SubFiles {
+				args = append(args, "--sub-file="+f)
+			}
+			args = append(args, target, "--}")
 		} else {
 			args = append(args, "--", target)
 		}
@@ -1022,6 +1043,9 @@ func (c *Controller) loadInto(req PlayRequest) error {
 	c.mu.Unlock()
 	if oldCh != "" && oldCh != req.ChaptersFile {
 		_ = os.Remove(oldCh)
+	}
+	if target != "bd://" && !req.Live {
+		opts = append(opts, subFileOpts(req.SubFiles)...)
 	}
 	if _, err := cc.call(3*time.Second, "loadfile", target, "replace", -1, strings.Join(opts, ",")); err != nil {
 		return err
@@ -1340,7 +1364,7 @@ func (c *Controller) onProperty(name string, raw json.RawMessage) {
 					}
 				}
 				out = append(out, TrackInfo{
-					ID: t.ID, Type: t.Type, Title: t.Title, Lang: lang, Codec: t.Codec,
+					ID: t.ID, Type: t.Type, Title: externalTitle(t.Title, t.ExternalFile, t.External), Lang: lang, Codec: t.Codec,
 					CodecDesc: t.CodecDesc, Profile: t.CodecProfile, Selected: t.Selected,
 					External: t.External, Default: t.Default, Forced: t.Forced, Image: t.Image,
 					Channels: t.DemuxChannels, ChannelCount: t.ChannelCount, SampleRate: t.SampleRate,
