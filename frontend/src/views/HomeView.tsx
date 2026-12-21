@@ -19,6 +19,7 @@ import { prettyTitle } from '../lib/servers';
 import { metaToDetail, useMetaList, withMeta } from '../lib/meta';
 import { openLocalDetail } from '../lib/detail';
 import { profileNameLabel, t, useT, type MessageKey } from '../i18n';
+import { nameLibraries } from '../lib/libraryNames';
 import type { HistoryEntry, HomeStyle, ItemDetail, MainNavId, MediaItem, MetaView, MSHome, MSItem } from '../types/app';
 
 const THEMES: MediaItem['posterTheme'][] = [
@@ -109,7 +110,7 @@ interface Library {
 }
 
 function useLibraries(): Library[] {
-  const { media, servers } = useApp();
+  const { media, servers, shortcuts } = useApp();
   return useMemo(() => {
     const seen = new Map<string, Library>();
     for (const m of media) {
@@ -119,14 +120,20 @@ function useLibraries(): Library[] {
       const key = `${m.serverId}|${m.libraryPath ?? m.shortcutId ?? ''}`;
       let l = seen.get(key);
       if (!l) {
-        l = { key, name: m.library || srv?.name || t('common.library'), serverId: m.serverId, shortcutId: m.shortcutId, path: m.libraryPath ?? '/', items: [] };
+        // A folder shortcut's items without a library of their own are its library.
+        const sc = m.shortcutId ? shortcuts.find((x) => x.id === m.shortcutId) : undefined;
+        l = { key, name: m.library || sc?.name || srv?.name || t('common.library'), serverId: m.serverId, shortcutId: m.shortcutId, path: m.libraryPath ?? sc?.path ?? '/', items: [] };
         seen.set(key, l);
       }
       l.items.push(m);
     }
     for (const l of seen.values()) l.items.sort((a, b) => (b.modTime ?? 0) - (a.modTime ?? 0));
-    return [...seen.values()];
-  }, [media, servers]);
+    return nameLibraries(
+      [...seen.values()],
+      (id) => servers.find((x) => x.id === id)?.name ?? '',
+      (name, where) => t('home.libraryWhere', { name, where }),
+    );
+  }, [media, servers, shortcuts]);
 }
 
 /** Unfinished films from this PC's history (not media-server items, whose
@@ -324,9 +331,10 @@ const LibraryRows: React.FC<{ libraries: Library[]; library?: string; onOpen: (m
   const recent = useMemo(() => [...all].sort((a, b) => (b.modTime ?? 0) - (a.modTime ?? 0)).slice(0, 30), [all]);
   const favs = useMemo(() => media.filter((m) => favoriteIds.has(m.id)).slice(0, 30), [media, favoriteIds]);
   const picks = useMemo(() => dailyPicks(all, 18), [all]);
-  const row = (title: string, items: MediaItem[], meta?: React.ReactNode, onMore?: () => void) =>
+  // key: a library's own key, not its name (two libraries may share one).
+  const row = (key: string, title: string, items: MediaItem[], meta?: React.ReactNode, onMore?: () => void) =>
     items.length ? (
-      <section key={title}>
+      <section key={key}>
         <SectionHead title={title} meta={meta} onMore={onMore} />
         <Shelf>
           {items.map((item, i) => (
@@ -339,10 +347,10 @@ const LibraryRows: React.FC<{ libraries: Library[]; library?: string; onOpen: (m
     ) : null;
   return (
     <>
-      {showRecent && !library && libraries.length > 1 && row(tr('home.recentlyAdded'), recent)}
-      {!library && row(tr('nav.favorites'), favs, favs.length, () => setNav('favorites'))}
-      {shown.map((l) => row(l.name, l.items.slice(0, 30), tr('home.itemCount', { count: l.items.length }), () => setNav(browseTarget(l))))}
-      {!library && all.length > 12 && row(tr('home.discover'), picks)}
+      {showRecent && !library && libraries.length > 1 && row('recent', tr('home.recentlyAdded'), recent)}
+      {!library && row('favorites', tr('nav.favorites'), favs, favs.length, () => setNav('favorites'))}
+      {shown.map((l) => row(`lib:${l.key}`, l.name, l.items.slice(0, 30), tr('home.itemCount', { count: l.items.length }), () => setNav(browseTarget(l))))}
+      {!library && all.length > 12 && row('discover', tr('home.discover'), picks)}
     </>
   );
 };

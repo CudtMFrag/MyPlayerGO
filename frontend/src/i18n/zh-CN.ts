@@ -268,6 +268,7 @@ export const zhCN = {
     recentlyAdded: '最近添加',
     discover: '随便看看',
     itemCount: '{count} 部',
+    libraryWhere: '{name}（{where}）',
     emptyLibraryTip: '打开 NAS 或本地的影片文件夹，点「加入首页」，片库就会按文件夹整理在这里。',
     pickFolders: '去挑选',
     heroSlide: '第 {index} 部',

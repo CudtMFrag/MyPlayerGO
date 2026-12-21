@@ -269,6 +269,7 @@ export const enUS = {
     recentlyAdded: 'Recently Added',
     discover: 'Discover',
     itemCount: '{count, plural, one {# title} other {# titles}}',
+    libraryWhere: '{name} ({where})',
     emptyLibraryTip: 'Open a video folder on your NAS or PC and click "Add to Home" to organize your library here.',
     pickFolders: 'Browse',
     heroSlide: 'Item {index}',
