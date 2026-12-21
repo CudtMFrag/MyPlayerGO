@@ -269,14 +269,14 @@ func (u *updater) restore() {
 		case u.ready != nil && strings.EqualFold(p, u.ready.File):
 		case strings.HasPrefix(name, "MyPlayerGO-update") && (strings.HasSuffix(name, ".exe") || runtime.GOOS == "darwin"):
 			_ = os.Remove(p)
-		case strings.HasPrefix(name, "MyPlayerGO-Setup-"):
+		case strings.HasPrefix(name, "MyPlayerGO-Setup-"): // named so up to 0.0.16
 			v := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(name, "MyPlayerGO-Setup-"), ".part"), ".exe")
 			if !update.Newer(v, cur) {
 				_ = os.Remove(p)
 			}
-		case runtime.GOOS == "darwin" && strings.HasPrefix(name, "MyPlayerGO-") && strings.Contains(name, "-macos-"):
+		case strings.HasPrefix(name, "MyPlayerGO-") && (strings.Contains(name, "-windows-") || strings.Contains(name, "-macos-")):
 			v := strings.TrimPrefix(name, "MyPlayerGO-")
-			if i := strings.Index(v, "-macos-"); i > 0 {
+			if i := strings.IndexAny(v, "-"); i > 0 {
 				v = v[:i]
 			}
 			if !update.Newer(v, cur) {

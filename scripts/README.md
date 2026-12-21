@@ -35,9 +35,10 @@ go build -ldflags -H=windowsgui -o dist\MyPlayerGO-Portable\MyPlayerGO.exe ./cmd
 
 # 发布新版本
 
-MyPlayerGO 通过 GitHub Releases 分发和自动更新。每个版本只上传一个文件：
+MyPlayerGO 通过 GitHub Releases 分发和自动更新。v0.0.17 是第一个公开版本（之前的 Release 已删除）。每个版本上传两个文件，都是安装包，同时也是自动更新下载的文件：
 
-- `MyPlayerGO-Setup-<版本>.exe`：安装包，同时也是自动更新下载的文件
+- `MyPlayerGO-<版本>-windows-x64-setup.exe`：Windows
+- `MyPlayerGO-<版本>-macos-arm64.dmg`：macOS（不再上传 .zip）
 
 校验值不用另外上传：GitHub 会为每个附件生成 SHA-256（API 里的 `digest`），客户端读的就是它。附件没有 `digest` 时，客户端才会去找 `<安装包名>.sha256` 或 `SHA256SUMS.txt`。
 
@@ -59,7 +60,7 @@ Set-Content -NoNewline VERSION 0.2.0
 ./scripts/build-installer.ps1
 ```
 
-生成 `dist\MyPlayerGO-Setup-0.2.0.exe`，并打印它的 SHA-256（发布后可以和 GitHub 上显示的对照）。
+生成 `dist\MyPlayerGO-0.2.0-windows-x64-setup.exe`，并打印它的 SHA-256（发布后可以和 GitHub 上显示的对照）。
 
 `secrets\tmdb.key` 存在时会内置 TMDB Key（不会打印，也不会进入 git）。
 
@@ -69,7 +70,7 @@ Set-Content -NoNewline VERSION 0.2.0
 
 ```powershell
 $v = (Get-Content -Raw VERSION).Trim()
-gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "v$v" --notes-file notes.md "dist/MyPlayerGO-Setup-$v.exe"
+gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "v$v" --notes-file notes.md "dist/MyPlayerGO-$v-windows-x64-setup.exe"
 ```
 
 - 标签必须是 `v` 加上 `VERSION` 里的版本号，附件名里的版本号必须与标签一致，否则客户端不会把它当作这个版本的安装包。
@@ -79,12 +80,10 @@ gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "v$v"
 
 ### 更新说明
 
-简洁、中英双语。先写一两句概括，再按「新功能 / 改进 / 修复」（英文 Features / Improvements / Bug Fixes）分组，每条以加粗的模块名开头，一句话说清楚。两种语言各写一份，用注释标记，应用只显示界面语言那一份（GitHub 上两份都显示，注释不可见）：
+简洁、中英双语。不写开头的概括句（除非特别要求），直接按「新功能 / 改进 / 修复」（英文 Features / Improvements / Bug Fixes）分组，每条以加粗的模块名开头，一句话说清楚。两种语言各写一份，用注释标记，应用只显示界面语言那一份（GitHub 上两份都显示，注释不可见）：
 
 ```markdown
 <!-- lang:zh -->
-首次启动有了引导。
-
 ## 新功能
 - **引导** 首次启动时一步步设置外观、账户和媒体服务器
 
@@ -94,8 +93,6 @@ gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "v$v"
 ---
 
 <!-- lang:en -->
-A first-launch guide.
-
 ## Features
 - **onboarding** A short guide sets up appearance, accounts and media servers on first launch
 
@@ -156,7 +153,7 @@ HDR 分析的着色器和应用代码互相依赖：`internal/shaders/hdr_analys
 第一次（创建 Release，pre-release，不会成为 latest）：
 
 ```powershell
-gh release create extensions --repo WhiteBr1ck/MyPlayerGO --target main --prerelease --title "MyPlayerGO 扩展" --notes "MyPlayerGO 的扩展插件，由应用内的 设置 › 扩展插件 下载。" dist/extensions/extensions.json dist/extensions/bdj-menu-1.0.zip dist/extensions/enhance-1.0.zip dist/extensions/hdr-analysis-1.0.zip
+gh release create extensions --repo WhiteBr1ck/MyPlayerGO --target main --prerelease --title "MyPlayerGO 扩展" --notes "" dist/extensions/extensions.json dist/extensions/bdj-menu-1.0.zip dist/extensions/enhance-1.0.zip dist/extensions/hdr-analysis-1.0.zip
 ```
 
 之后更新某个扩展：先上传新的 zip（文件名带新版本号），最后覆盖清单：
@@ -169,6 +166,7 @@ gh release upload extensions --repo WhiteBr1ck/MyPlayerGO --clobber dist/extensi
 - 顺序很重要：清单最后上传，客户端看到新清单时 zip 已经在了。
 - 旧版本的 zip 可以过几天再删（`gh release delete-asset extensions bdj-menu-1.0.zip --repo WhiteBr1ck/MyPlayerGO`）。
 - 不要把这个 Release 改成正式版或设为 latest。
+- 这个 Release 和 `mpv-runtime` 的说明留空：用户用不到它们，只放文件。
 
 ### 测试扩展下载
 
@@ -199,7 +197,7 @@ $env:MPG_EXTENSIONS_FEED = 'http://127.0.0.1:8765/extensions.json'
 | `MPG_EXTENSIONS_FEED` | 替换扩展清单 `extensions.json` 的地址 |
 
 ```powershell
-dist\MyPlayerGO-Setup-0.0.1.exe /VERYSILENT /NOICONS /TASKS="" /DIR="D:\test\MyPlayerGO"
+dist\MyPlayerGO-0.0.1-windows-x64-setup.exe /VERYSILENT /NOICONS /TASKS="" /DIR="D:\test\MyPlayerGO"
 ```
 
 构建一个更高版本的安装包（`build-installer.ps1 -Version 0.0.2`），用一个本地 HTTP 服务返回 GitHub 格式的 JSON 并提供下载，再用上面的环境变量启动测试副本。卸载：`D:\test\MyPlayerGO\unins000.exe /VERYSILENT`（静默卸载不会删除数据）。

@@ -26,7 +26,7 @@ func TestManualCheckOnlyReports(t *testing.T) {
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	assetName := "MyPlayerGO-Setup-9.0.0.exe"
+	assetName := "MyPlayerGO-9.0.0-windows-x64-setup.exe"
 	if runtime.GOOS == "darwin" {
 		assetName = "MyPlayerGO-9.0.0-macos-" + runtime.GOARCH + ".dmg"
 	}

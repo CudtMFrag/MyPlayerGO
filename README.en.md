@@ -202,7 +202,7 @@ The API listens on localhost only, never exposes server passwords or secrets by 
 
 ### Windows
 
-Download `MyPlayerGO-Setup-<version>.exe` from [Releases](https://github.com/WhiteBr1ck/MyPlayerGO/releases) and finish the three-step installer (Options, Installing, Done). It installs per-user by default with no admin prompt, offers optional video/audio file associations, and launches a short first-run setup guide for appearance, account, and media servers.
+Download `MyPlayerGO-<version>-windows-x64-setup.exe` from [Releases](https://github.com/WhiteBr1ck/MyPlayerGO/releases) and finish the three-step installer (Options, Installing, Done). It installs per-user by default with no admin prompt, offers optional video/audio file associations, and launches a short first-run setup guide for appearance, account, and media servers.
 
 ### macOS (Apple Silicon)
 

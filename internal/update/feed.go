@@ -2,7 +2,8 @@
 // downloads the installer of one and hands it over to a helper process that
 // installs it silently and starts the app again.
 //
-// A release carries MyPlayerGO-Setup-<version>.exe and its SHA-256: GitHub's
+// A release carries MyPlayerGO-<version>-windows-x64-setup.exe (and
+// MyPlayerGO-<version>-macos-arm64.dmg) with its SHA-256: GitHub's
 // own asset digest, or a <installer>.sha256 / SHA256SUMS.txt asset
 // (scripts/README.md).
 package update
@@ -82,8 +83,8 @@ type ghRelease struct {
 }
 
 var (
-	setupName  = regexp.MustCompile(`(?i)^MyPlayerGO-Setup-v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)\.exe$`)
-	macDmgName = regexp.MustCompile(`(?i)^MyPlayerGO-v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)-macos-(arm64|amd64|universal)\.dmg$`)
+	winSetupName = regexp.MustCompile(`(?i)^MyPlayerGO-v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)-windows-(x64|arm64)-setup\.exe$`)
+	macDmgName   = regexp.MustCompile(`(?i)^MyPlayerGO-v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)-macos-(arm64|amd64|universal)\.dmg$`)
 )
 
 // matchAsset reports whether name is an installable update asset for
@@ -92,8 +93,12 @@ var (
 func matchAsset(name, version, goos, goarch string) int {
 	switch goos {
 	case "windows":
-		m := setupName.FindStringSubmatch(name)
-		if m != nil && strings.EqualFold(m[1], version) {
+		m := winSetupName.FindStringSubmatch(name)
+		if m == nil || !strings.EqualFold(m[1], version) {
+			return 0
+		}
+		// Windows names its 64-bit x86 "x64".
+		if want := map[string]string{"amd64": "x64", "arm64": "arm64"}[goarch]; strings.EqualFold(m[2], want) {
 			return 2
 		}
 	case "darwin":

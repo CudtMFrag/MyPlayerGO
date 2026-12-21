@@ -9,7 +9,7 @@ param(
     [switch]$SkipFrontend,
     [switch]$SkipTests
 )
-# Builds dist\MyPlayerGO-Setup-<version>.exe: the installer is also the
+# Builds dist\MyPlayerGO-<version>-windows-x64-setup.exe: the installer is also the
 # update payload (the app downloads it from the GitHub release, checks it
 # against the SHA-256 GitHub records for the asset, and runs it silently).
 # See scripts\README.md.
@@ -120,7 +120,7 @@ Write-Host '[5/5] Installer'
 $Out = Join-Path $Root 'dist'
 & $Compiler /Q "/DAppVersion=$Version" "/DNumericVersion=$Numeric" "/DPackageDir=$Stage" "/DOutputDir=$Out" (Join-Path $Root 'build\windows\installer.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
-$Setup = Join-Path $Out "MyPlayerGO-Setup-$Version.exe"
+$Setup = Join-Path $Out "MyPlayerGO-$Version-windows-x64-setup.exe"
 $Hash = (Get-FileHash -LiteralPath $Setup -Algorithm SHA256).Hash.ToLowerInvariant()
 Remove-Item -LiteralPath "$Setup.sha256" -ErrorAction SilentlyContinue
 $Size = [math]::Round((Get-Item $Setup).Length / 1MB, 1)

@@ -202,7 +202,7 @@
 
 ### Windows 安装
 
-从 [Releases](https://github.com/WhiteBr1ck/MyPlayerGO/releases) 下载 `MyPlayerGO-Setup-<版本>.exe` 运行，三步即可完成安装（选项、安装、完成），默认安装到当前用户目录，无需管理员权限。安装时可选关联视频与音频文件，首次启动会有引导帮你配好外观、账户与媒体服务器。
+从 [Releases](https://github.com/WhiteBr1ck/MyPlayerGO/releases) 下载 `MyPlayerGO-<版本>-windows-x64-setup.exe` 运行，三步即可完成安装（选项、安装、完成），默认安装到当前用户目录，无需管理员权限。安装时可选关联视频与音频文件，首次启动会有引导帮你配好外观、账户与媒体服务器。
 
 ### macOS 安装（Apple Silicon）
 

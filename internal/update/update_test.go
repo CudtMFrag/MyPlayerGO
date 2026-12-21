@@ -42,8 +42,8 @@ func TestNewer(t *testing.T) {
 func TestParseChecksums(t *testing.T) {
 	sum := strings.Repeat("ab", 32)
 	other := strings.Repeat("cd", 32)
-	in := other + "  other.exe\n" + strings.ToUpper(sum) + " *MyPlayerGO-Setup-0.2.0.exe\n"
-	if got := parseChecksums(strings.NewReader(in), "MyPlayerGO-Setup-0.2.0.exe"); got != sum {
+	in := other + "  other.exe\n" + strings.ToUpper(sum) + " *MyPlayerGO-0.2.0-windows-x64-setup.exe\n"
+	if got := parseChecksums(strings.NewReader(in), "MyPlayerGO-0.2.0-windows-x64-setup.exe"); got != sum {
 		t.Fatalf("got %q", got)
 	}
 	if got := parseChecksums(strings.NewReader(sum+"\n"), "x.exe"); got != sum {
@@ -64,21 +64,21 @@ func TestLatest(t *testing.T) {
 	mux.HandleFunc("/limited", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) })
 	mux.HandleFunc("/digest", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"tag_name":"v0.2.0","body":"notes","html_url":"https://example.invalid/r","assets":[
-			{"name":"MyPlayerGO-Setup-0.1.9.exe","browser_download_url":"%[1]s/old","size":1},
-			{"name":"MyPlayerGO-Setup-0.2.0.exe","browser_download_url":"%[1]s/setup","size":%[2]d,"digest":"sha256:%[3]s"},
+			{"name":"MyPlayerGO-0.1.9-windows-x64-setup.exe","browser_download_url":"%[1]s/old","size":1},
+			{"name":"MyPlayerGO-0.2.0-windows-x64-setup.exe","browser_download_url":"%[1]s/setup","size":%[2]d,"digest":"sha256:%[3]s"},
 			{"name":"MyPlayerGO-0.2.0-macos-arm64.zip","browser_download_url":"%[1]s/mac-zip-ignored","size":%[2]d,"digest":"sha256:%[3]s"},
 			{"name":"MyPlayerGO-0.2.0-macos-arm64.dmg","browser_download_url":"%[1]s/mac-arm64","size":%[2]d,"digest":"sha256:%[3]s"},
 			{"name":"MyPlayerGO-0.2.0-macos-universal.dmg","browser_download_url":"%[1]s/mac-uni","size":%[2]d,"digest":"sha256:%[3]s"}]}`, srv.URL, len(payload), sha(payload))
 	})
 	mux.HandleFunc("/sumfile", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"tag_name":"0.3.0","assets":[
-			{"name":"MyPlayerGO-Setup-0.3.0.exe","browser_download_url":"%[1]s/setup","size":%[2]d},
-			{"name":"MyPlayerGO-Setup-0.3.0.exe.sha256","browser_download_url":"%[1]s/sum","size":100},
+			{"name":"MyPlayerGO-0.3.0-windows-x64-setup.exe","browser_download_url":"%[1]s/setup","size":%[2]d},
+			{"name":"MyPlayerGO-0.3.0-windows-x64-setup.exe.sha256","browser_download_url":"%[1]s/sum","size":100},
 			{"name":"MyPlayerGO-0.3.0-macos-arm64.dmg","browser_download_url":"%[1]s/mac-arm64","size":%[2]d},
 			{"name":"MyPlayerGO-0.3.0-macos-arm64.dmg.sha256","browser_download_url":"%[1]s/macsum","size":100}]}`, srv.URL, len(payload))
 	})
 	mux.HandleFunc("/sum", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "%s  MyPlayerGO-Setup-0.3.0.exe\n", sha(payload))
+		fmt.Fprintf(w, "%s  MyPlayerGO-0.3.0-windows-x64-setup.exe\n", sha(payload))
 	})
 	mux.HandleFunc("/macsum", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "%s  MyPlayerGO-0.3.0-macos-arm64.dmg\n", sha(payload))
@@ -174,5 +174,27 @@ func TestDownloadResumesAndVerifies(t *testing.T) {
 	}
 	if _, err := os.Stat(dst2); !os.IsNotExist(err) {
 		t.Fatal("bad file kept")
+	}
+}
+
+// Windows installers are named by architecture, Windows' way (x64); the
+// names releases used up to 0.0.16 and Macs' archives are not taken.
+func TestMatchWindowsAsset(t *testing.T) {
+	cases := []struct {
+		name, arch string
+		want       int
+	}{
+		{"MyPlayerGO-0.0.17-windows-x64-setup.exe", "amd64", 2},
+		{"MyPlayerGO-0.0.17-windows-X64-Setup.exe", "amd64", 2},
+		{"MyPlayerGO-0.0.17-windows-arm64-setup.exe", "amd64", 0},
+		{"MyPlayerGO-0.0.17-windows-arm64-setup.exe", "arm64", 2},
+		{"MyPlayerGO-0.0.18-windows-x64-setup.exe", "amd64", 0},
+		{"MyPlayerGO-Setup-0.0.17.exe", "amd64", 0},
+		{"MyPlayerGO-0.0.17-macos-arm64.dmg", "amd64", 0},
+	}
+	for _, c := range cases {
+		if got := matchAsset(c.name, "0.0.17", "windows", c.arch); got != c.want {
+			t.Errorf("%s on %s: %d, want %d", c.name, c.arch, got, c.want)
+		}
 	}
 }
