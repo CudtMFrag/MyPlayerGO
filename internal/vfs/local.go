@@ -380,7 +380,7 @@ func ListLocalFolder(name, root, p string) (Listing, error) {
 }
 
 var (
-	releaseTagRe = regexp.MustCompile(`(?i)[\s.\-_\[(](2160p|1080p|720p|4k|uhd|bluray|blu-ray|remux|web-?dl|webrip|hdtv|hdr10?|dv|dovi|x26[45]|h\.?26[45]|hevc|avc|truehd|atmos|dts|ddp?5\.1|aac|10bit)\b.*$`)
+	releaseTagRe = regexp.MustCompile(`(?i)[\s.\-_\[(](2160p|1080p|720p|4k|uhd|bluray|blu-ray|bdrip|dvdrip|remux|web-?dl|webrip|hdtv|hdr10?|dv|dovi|x26[45]|h\.?26[45]|hevc|avc|truehd|atmos|dts|ddp?5\.1|aac|10bit)\b.*$`)
 	yearTailRe   = regexp.MustCompile(`^(.*\S)[\s.(\[]+((?:19|20)\d{2})(?:[\s.)\]].*)?$`)
 )
 
@@ -395,6 +395,8 @@ func PrettyTitle(name string) string {
 		t = strings.NewReplacer(".", " ", "_", " ").Replace(t)
 	}
 	t = releaseTagRe.ReplaceAllString(t, "")
+	// What the cut leaves of a tag's bracket: "Show - 01 [".
+	t = strings.TrimRight(t, " .-_[(")
 	if m := yearTailRe.FindStringSubmatch(t); len(m) == 3 && len(strings.TrimSpace(m[1])) > 1 {
 		t = strings.TrimSpace(m[1]) + " (" + m[2] + ")"
 	}
