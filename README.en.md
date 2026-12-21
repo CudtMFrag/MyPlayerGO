@@ -308,3 +308,4 @@ All settings are organized into 10 live-updating categories with cross-category 
 - **License**: [GPL-3.0-or-later](LICENSE)
 - **Third-Party Notices**: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 - **Feedback & Issues**: [GitHub Issues](https://github.com/WhiteBr1ck/MyPlayerGO/issues) (please include OS version, app version, and reproduction steps)
+- **Community**: [LINUX DO](https://linux.do/)
