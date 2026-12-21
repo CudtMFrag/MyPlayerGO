@@ -331,6 +331,15 @@ export const AboutSection: React.FC = () => {
           }
         />
         <SettingRow
+          icon="circle-alert"
+          label={tr('settings.about.feedbackLabel')}
+          control={
+            <Button size="sm" variant="ghost" glyph="arrow-up-right" onClick={open((info?.repoUrl || REPO_URL) + '/issues')}>
+              GitHub Issues
+            </Button>
+          }
+        />
+        <SettingRow
           icon="clipboard"
           label={tr('settings.about.licenseLabel')}
           control={
@@ -340,11 +349,29 @@ export const AboutSection: React.FC = () => {
           }
         />
         <SettingRow
+          icon="layers"
+          label={tr('settings.about.thirdPartyLabel')}
+          control={
+            <Button size="sm" variant="ghost" glyph="arrow-up-right" onClick={open((info?.repoUrl || REPO_URL) + '/blob/main/THIRD_PARTY_NOTICES.md')}>
+              {tr('settings.about.view')}
+            </Button>
+          }
+        />
+        <SettingRow
           icon="disc"
           label={tr('settings.general.engineLabel')}
           control={
             <span className="t-sm t-num" style={{ color: 'var(--ink-2)', userSelect: 'text' }}>
               {mpvVersionLabel(info?.mpvVersion || '')}
+            </span>
+          }
+        />
+        <SettingRow
+          icon="eye-off"
+          label={tr('settings.about.privacyLabel')}
+          control={
+            <span className="t-xs block max-w-[440px] text-right" style={{ color: 'var(--ink-3)' }}>
+              {tr('settings.about.privacyDesc')}
             </span>
           }
         />
