@@ -292,71 +292,14 @@ All settings are organized into 10 live-updating categories with cross-category 
 
 ## Changelog
 
-### v0.0.15
+### v0.0.17
 
 **Features**
-- **Player** Added "Hide Player Controls in Full Screen" setting (Never, 1 / 2 / 3 / 5 s, or only at the top/bottom edge)
-- **Subtitles** Videos on SMB, WebDAV, NFS, SFTP, and FTP shares automatically load matching sidecar subtitles and show their file names in the subtitle menu
-- **HDR Analysis** Peak and minimum markers now display nit values inline (`1001 nits`, `0.05 nits`); renamed false-color overlays to Luminance False Color and Gamut False Color
+- **Sidebar** Pinned servers and folders can be dragged into another order, or moved with Move to Top / Move Up / Move Down in their menus; the order syncs with the account and leaves the Media Servers page as it is
 
 **Improvements & Fixes**
-- **Sync & Scraping** Redesigned the sync folder picker; romaji anime titles now match TMDB directly; faster fragmented MP4 seeking and mid-stream recovery on WebDAV
-- **macOS** Switched to `.dmg` installer with built-in TMDB key, smoother video-area dragging, faster cold start, and fixed card/ticket shadow flicker
-- **Playback** Fixed WebDAV Blu-ray ISO direct play ending early, `[Group]` file names restarting mpv on episode switch, and paused-at-end state carrying into the next file
-
-### v0.0.14
-
-- **Multi-Device Sync** Cloud sync can now live in any SMB, WebDAV, SFTP, NFS, or FTP folder of your account; local-file history from another OS is preserved without cluttering the current device
-- **Progress Bar** Smooth compositor-driven scrubbing with lower CPU/power use and no jump-back on slow network sources; fixed Dolby Vision Profile 5 scrub thumbnails on macOS
-
-### v0.0.13
-
-- **macOS** First native Apple Silicon release with VideoToolbox hardware decoding, native HDR / dual-layer Dolby Vision output on XDR displays, Blu-ray menu extension, menu bar, Finder Open With, and in-app updates
-- **Media Servers** Added multi-version selection (remembered per film) and on-demand Blu-ray ISO menu or direct playback for Jellyfin, Emby, and Plex
-
-### v0.0.12
-
-- **Blu-ray Menus** Upgraded to a custom-built mpv runtime so BDMV folders and ISO images on SMB, WebDAV, NFS, SFTP, and FTP open full interactive HDMV / BD-J menus with cleaner main-feature handoff and tighter credential isolation
-
-### v0.0.11
-
-- **Network Protocols** Added Plex account sign-in and full library browsing, SFTP (password/key auth and host key pinning), FTP / FTPS, and a built-in NFSv3 client requiring no Windows NFS feature or admin rights
-
-<details>
-<summary>Earlier versions (v0.0.1 - v0.0.10)</summary>
-
-### v0.0.10
-- **Updates** Release to verify the updated in-app update flow; identical in features to `v0.0.9`
-
-### v0.0.9
-- **Extensions** Installed extensions update automatically in the background (waiting until playback ends if active); configurable in Settings
-- **Updates** Clearer inline status button on the Check for Updates row without shifting row height while downloading
-
-### v0.0.8
-- **UI & Stability** Restored frosted-glass back button on detail pages, fixed sidebar scrollbar jitter, title logos and token isolation on history replay, plus download, concurrent SMB, account-switch, and mpv exit fixes
-
-### v0.0.7
-- **Folders** Eliminated skeleton flashes on fast folders; previously opened folders render immediately on return and refresh silently in the background
-
-### v0.0.6
-- **Startup & Tray** Enforced single-instance startup with Explorer double-click handoff to the running window; fixed tray menu positioning alongside top status bars
-
-### v0.0.5
-- **Offline Downloads** Added resumable downloads for movies, matching subtitles, full seasons, unwatched episodes, and entire folders from SMB, WebDAV, Jellyfin, and Emby, with speed limits, pause-while-playing, and delete-after-watching
-
-### v0.0.4
-- **Updates** Manual update checks now preview the version and bilingual release notes before downloading; unified `v0.0.x` version display
-
-### v0.0.3
-- **Onboarding & Extensions** Added first-run setup guide and direct cloud account sign-in; split HDR Analysis, Picture Enhancement, and OLED Dark-Room Preset into on-demand downloads
-
-### v0.0.2
-- **Updates** Verified in-app auto-update path from `v0.0.1` to `v0.0.2`
-
-### v0.0.1
-- **Initial Release** Built on mpv with HDR tone mapping, subtitle styling, intro/credits skip, multi-protocol poster library, IPTV, WebDAV cloud sync, and in-app updates
-
-</details>
+- **Sidebar** Network folders and local folders can be mixed in Folder Favorites
+- **Home** Libraries of the same name say which server or folder they are on; fixed two same-named libraries showing only once or twice over
 
 ---
 
