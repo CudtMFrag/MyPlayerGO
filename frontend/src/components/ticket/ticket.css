@@ -1,9 +1,12 @@
 /* 观影票根: the stage that offers a pass, the pass itself, the 票夹. */
 
-.tk-pass { position: relative; }
+/* Fade the pass as one layer rather than the canvas inside it: in WebKit a
+   child canvas transitioning opacity is promoted out of .tk-pass's
+   filter: drop-shadow(), hiding the shadow for the full 240 ms and snapping
+   it on in a single frame once the transition ends. */
+.tk-pass { position: relative; transition: opacity 240ms var(--ease-out); }
+.tk-pass:not([data-ready]) { opacity: 0; }
 .tk-pass canvas { display: block; }
-.tk-pass:not([data-ready]) canvas { opacity: 0; }
-.tk-pass canvas { transition: opacity 240ms var(--ease-out); }
 
 /* ---------- The stage ---------- */
 
@@ -39,8 +42,17 @@
 @keyframes tk-panel-in { from { opacity: 0; transform: translateX(18px); } }
 
 /* Tearing off the stub: it gives a little at the perforation, then peels
-   away from the left and drops; the pass answers with a small jolt. */
+   away from the left and drops; the pass answers with a small jolt. Move the
+   drop-shadow onto each animating canvas while tearing so WebKit does not
+   strip the parent's filter while its children animate transforms. */
+.tk-stage .tk-pass-slot .tk-pass[data-tear="tearing"] { filter: none; }
+.tk-stage .tk-pass-slot .tk-pass[data-tear="tearing"] .tk-body,
+.tk-stage .tk-pass-slot .tk-pass[data-tear="tearing"] .tk-stub {
+  filter: drop-shadow(0 26px 34px rgba(0, 0, 0, 0.3)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.16));
+}
 .tk-pass[data-tear="tearing"] .tk-stub {
+  position: relative;
+  z-index: 1;
   transform-origin: 100% 0;
   animation: tk-tear 940ms both;
 }
@@ -176,7 +188,15 @@
 [data-theme="dark"] .tk-card[data-front] .tk-reveal,
 [data-theme="dark"] .tk-card[data-open] .tk-reveal { box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.2), 0 -3px 10px rgba(0, 0, 0, 0.26), 0 16px 40px rgba(0, 0, 0, 0.52); }
 [data-theme="dark"] .tk-card:not([data-front]):not([data-open]) .tk-reveal { box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.2), 0 -3px 10px rgba(0, 0, 0, 0.26); }
-.tk-reveal .tk-pass { animation: tk-strip-in 420ms var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 40ms); }
+/* Entrance moves the whole card (paper, box-shadow and top edge highlight)
+   together once its canvas is ready, instead of showing empty shadowed boxes
+   ahead of the rising strips. */
+.tk-card-hit:not([data-ready]) { opacity: 0; }
+.tk-card-hit[data-ready] {
+  animation: tk-strip-in 420ms var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+.tk-reveal .tk-pass { transition: none; }
 
 /* The lit top edge that keeps two passes of one colour apart. */
 .tk-card-hit::after {
@@ -232,7 +252,7 @@
    off on many PCs): passes move at once, a hovered one only deepens its
    shadow, the open one's button fades in. */
 [data-motion="reduced"] .tk-card { transition: none; }
-[data-motion="reduced"] .tk-reveal .tk-pass { animation: tk-fade-in 200ms linear backwards; }
+[data-motion="reduced"] .tk-card-hit[data-ready] { animation: tk-fade-in 200ms linear backwards; }
 [data-motion="reduced"] .tk-card-actions { animation: tk-fade-in 160ms linear backwards; }
 @keyframes tk-fade-out { to { opacity: 0; } }
 

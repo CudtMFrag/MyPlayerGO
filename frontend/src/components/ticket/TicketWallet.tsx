@@ -103,7 +103,7 @@ const Card: React.FC<CardProps> = ({ tk, view, full, y, index, front, open, onTo
   const clip = whole ? undefined : front ? FRONT : PEEK + UNDER;
   return (
     <div className="tk-card" data-front={front ? 'true' : undefined} data-open={open ? 'true' : undefined} data-whole={whole ? 'true' : undefined} style={{ '--y': `${y}px`, '--i': index, zIndex: index + 1 } as React.CSSProperties}>
-      <button type="button" className="tk-card-hit" aria-expanded={open} aria-label={tr(open ? 'ticket.wallet.collapse' : 'ticket.wallet.open', { title: tk.title })} onClick={() => onToggle(tk.id)}>
+      <button type="button" className="tk-card-hit" data-ready={images.ready ? 'true' : undefined} aria-expanded={open} aria-label={tr(open ? 'ticket.wallet.collapse' : 'ticket.wallet.open', { title: tk.title })} onClick={() => onToggle(tk.id)}>
         <div ref={reveal} className="tk-reveal">
           <div ref={revealIn}>
             <TicketPass view={view} images={images} clip={clip} stub={whole} />
