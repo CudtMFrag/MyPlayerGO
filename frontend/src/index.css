@@ -411,8 +411,12 @@ input::-ms-clear { display: none; }
 .side-scroll::-webkit-scrollbar-thumb { border-width: 2px; }
 /* Rearranging the sidebar's pinned items (sidebarReorder.ts): the sliding
    highlights stand still underneath, so they hide; the dragged item lifts
-   with its own surface. */
-[data-reordering] > .glide { opacity: 0 !important; transition: none !important; }
+   with its own surface. visibility (not opacity) keeps the active pill from
+   re-running its opacity transition — blinking off — when the drag commits;
+   pointer-events: none stops hover pills and tooltips from measuring scaled
+   or shifted items mid-drag. */
+[data-reordering] > .glide { visibility: hidden !important; transition: none !important; }
+[data-reordering] [data-glide] { pointer-events: none; }
 [data-reorder-key][data-dragging] > button,
 [data-reorder-key][data-dragging] > div > button {
   background: var(--bg-raised);

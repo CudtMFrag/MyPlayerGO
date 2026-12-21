@@ -46,6 +46,8 @@ interface Drag {
   scroller: HTMLElement | null;
   startScroll: number;
   raf: number;
+  timer?: number;
+  blockHover?: (ev: PointerEvent) => void;
 }
 
 const reduced = () => document.documentElement.dataset.motion === 'reduced';
@@ -89,6 +91,10 @@ export function useSidebarReorder(rootRef: React.RefObject<HTMLElement | null>, 
     const me = d.els[d.from];
     me.style.zIndex = '20';
     me.dataset.dragging = 'true';
+    const blockHover = (ev: PointerEvent) => ev.stopPropagation();
+    d.blockHover = blockHover;
+    root.addEventListener('pointerover', blockHover, true);
+    root.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }));
     root.dataset.reordering = 'true';
     document.body.style.cursor = 'grabbing';
     return true;
@@ -141,6 +147,7 @@ export function useSidebarReorder(rootRef: React.RefObject<HTMLElement | null>, 
   };
 
   const clearStyles = (d: Drag) => {
+    d.active = false;
     d.els.forEach((el) => {
       el.style.transition = 'none';
       el.style.transform = '';
@@ -150,7 +157,19 @@ export function useSidebarReorder(rootRef: React.RefObject<HTMLElement | null>, 
       delete el.dataset.dragging;
     });
     const root = rootRef.current;
-    if (root) delete root.dataset.reordering;
+    if (root) {
+      // Flush the cleared transforms under transition: none, then drop the
+      // inline transition so no styles are left behind on the wrappers.
+      void root.offsetHeight;
+      if (d.blockHover) {
+        root.removeEventListener('pointerover', d.blockHover, true);
+        d.blockHover = undefined;
+      }
+      delete root.dataset.reordering;
+    }
+    d.els.forEach((el) => {
+      el.style.transition = '';
+    });
     document.body.style.cursor = '';
   };
 
@@ -171,7 +190,8 @@ export function useSidebarReorder(rootRef: React.RefObject<HTMLElement | null>, 
     }
     me.style.transition = ms ? `transform ${ms}ms ${moved ? 'var(--ease-out)' : SPRING}` : 'none';
     me.style.transform = target ? `translate3d(0, ${target}px, 0)` : '';
-    window.setTimeout(() => {
+    d.timer = window.setTimeout(() => {
+      d.timer = undefined;
       const keys = d.keys.slice();
       if (moved) {
         const [k] = keys.splice(d.from, 1);
@@ -185,7 +205,7 @@ export function useSidebarReorder(rootRef: React.RefObject<HTMLElement | null>, 
   };
 
   const start = (e: React.PointerEvent<HTMLElement>, group: string, key: string) => {
-    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || drag.current) return;
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || drag.current || rootRef.current?.dataset.reordering) return;
     const d: Drag = {
       group, key, pointerId: e.pointerId, startY: e.clientY, lastY: e.clientY, active: false,
       els: [], keys: [], tops: [], heights: [], from: -1, over: -1, step: 0, outside: false, scroller: null, startScroll: 0, raf: 0,
@@ -233,8 +253,13 @@ export function useSidebarReorder(rootRef: React.RefObject<HTMLElement | null>, 
     };
     cleanupRef.current = () => {
       stop();
-      if (drag.current === d && d.active) clearStyles(d);
-      drag.current = null;
+      cancelAnimationFrame(d.raf);
+      if (d.timer !== undefined) {
+        window.clearTimeout(d.timer);
+        d.timer = undefined;
+      }
+      if (d.active) clearStyles(d);
+      if (drag.current === d) drag.current = null;
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
