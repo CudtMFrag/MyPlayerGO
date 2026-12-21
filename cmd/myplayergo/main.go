@@ -115,6 +115,8 @@ func main() {
 	service.StartDebugBridge(api)
 	// AI 接入: the local agent API (when turned on); never in an extra player.
 	if !instanceMode {
+		// Server statuses from an earlier run say nothing about now.
+		api.ResetServerStatus()
 		service.StartAgentAPI(api)
 		service.StartUpdater(api)
 		service.StartDownloads(api)
@@ -250,6 +252,7 @@ func main() {
 		}
 
 		openMainWindow()
+		api.StartServerChecks()
 
 		if directFile != "" {
 			go func() {

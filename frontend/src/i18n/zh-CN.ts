@@ -331,7 +331,7 @@ export const zhCN = {
     statusOffline: '离线',
     statusOfflineErr: '离线：{err}',
     statusChecking: '正在检测',
-    statusIdle: '未连接',
+    statusIdle: '未检查',
     countMovies: '部电影',
     countSeries: '部剧集',
     countEpisodes: '集',

@@ -370,13 +370,16 @@ func (a *AppAPI) ListLocalDirectory(shortcutID, path string) (vfs.Listing, error
 	return vfs.Listing{}, errors.New(i18n.T("svc.err.folderNotFound"))
 }
 
-// markServer records a server's last status after talking to it.
+// markServer records a server's last status after talking to it, and
+// tells the pages when it changed.
 func (a *AppAPI) markServer(id string, err error, latency int, items int) {
+	changed := false
 	_ = a.store.Update(func(st *store.State) {
 		for i := range st.Servers {
 			if st.Servers[i].ID != id {
 				continue
 			}
+			before := st.Servers[i]
 			if err != nil {
 				st.Servers[i].Status = "error"
 				st.Servers[i].LastError = vfs.Humanize(err, 0).Message
@@ -394,14 +397,29 @@ func (a *AppAPI) markServer(id string, err error, latency int, items int) {
 			if items >= 0 {
 				st.Servers[i].ItemCount = items
 			}
+			after := st.Servers[i]
+			changed = before.Status != after.Status || before.LastError != after.LastError || before.NeedsLogin != after.NeedsLogin ||
+				before.ItemCount != after.ItemCount
 		}
 	})
+	if changed {
+		a.emitServerStatus()
+	}
 }
 
 // BrowseServer scans a server for the library wall.
 func (a *AppAPI) BrowseServer(serverID, _ string) ([]vfs.MediaItem, error) {
 	srv, ok := a.serverByID(serverID)
 	if !ok {
+		return []vfs.MediaItem{}, nil
+	}
+	if len(vfs.LibraryRoots(srv)) == 0 {
+		// Nothing of it is in the library: a scan would ask the server
+		// nothing (and once called that "online"). A refresh still checks
+		// it: its root is listed, which records the status.
+		if _, err := a.ListDirectory(serverID, "/"); err != nil {
+			return []vfs.MediaItem{}, err
+		}
 		return []vfs.MediaItem{}, nil
 	}
 	items, err := vfs.Scan(srv, a.gateway.BaseURL, 400)
@@ -415,7 +433,14 @@ func (a *AppAPI) BrowseServer(serverID, _ string) ([]vfs.MediaItem, error) {
 	return items, nil
 }
 
+// listSingleServer scans srv's library folders for the library wall. A
+// server with none in the library is not asked, and its status is left to
+// the launch check and the browser (a scan that asked nothing marked
+// unreachable servers online).
 func (a *AppAPI) listSingleServer(srv store.MountServer) ([]vfs.MediaItem, error) {
+	if len(vfs.LibraryRoots(srv)) == 0 {
+		return []vfs.MediaItem{}, nil
+	}
 	items, err := vfs.Scan(srv, a.gateway.BaseURL, 400)
 	a.markServer(srv.ID, err, -1, len(items))
 	return items, err

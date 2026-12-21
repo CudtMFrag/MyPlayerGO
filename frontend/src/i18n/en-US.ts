@@ -332,7 +332,7 @@ export const enUS = {
     statusOffline: 'Offline',
     statusOfflineErr: 'Offline: {err}',
     statusChecking: 'Checking',
-    statusIdle: 'Disconnected',
+    statusIdle: 'Not checked',
     countMovies: '{count, plural, one {movie} other {movies}}',
     countSeries: '{count, plural, one {show} other {shows}}',
     countEpisodes: '{count, plural, one {ep} other {eps}}',

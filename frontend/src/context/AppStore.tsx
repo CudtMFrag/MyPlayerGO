@@ -410,6 +410,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const offHist = onDesktopEvent<HistoryEntry[]>('myplayergo:history-updated', (list) => {
       if (Array.isArray(list)) setHistory(list);
     });
+    // Servers' statuses as this run learns them (the launch check, a
+    // listing that worked or failed): only those fields, so a server being
+    // edited keeps the rest.
+    type ServerStatus = Pick<MountServer, 'id' | 'status' | 'lastError' | 'latencyMs' | 'needsLogin' | 'itemCount'>;
+    const offStatus = onDesktopEvent<ServerStatus[]>('myplayergo:server-status', (list) => {
+      if (!Array.isArray(list)) return;
+      const byId = new Map(list.map((s) => [s.id, s]));
+      setServers((prev) => {
+        let changed = false;
+        const next = prev.map((s) => {
+          const u = byId.get(s.id);
+          if (!u || (s.status === u.status && (s.lastError ?? '') === (u.lastError ?? '') && s.latencyMs === u.latencyMs && Boolean(s.needsLogin) === Boolean(u.needsLogin) && s.itemCount === u.itemCount)) return s;
+          changed = true;
+          return { ...s, status: u.status, lastError: u.lastError, latencyMs: u.latencyMs, needsLogin: u.needsLogin, itemCount: u.itemCount };
+        });
+        return changed ? next : prev;
+      });
+    });
     // Settings changed in another player process (saved by the main process):
     // this window follows them (without saving them back).
     const offSettings = onDesktopEvent<{ settings?: SoftwareSettings; defaultSubtitleStyle?: SubtitleStyleSettings; defaultHdrMap?: HdrToneMappingSettings }>('myplayergo:settings-changed', (p) => {
@@ -438,6 +456,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       offDrop();
       offSkip();
       offHist();
+      offStatus();
       offSettings();
       offSynced();
       offSwitched();
