@@ -593,3 +593,34 @@ func TestPickImage(t *testing.T) {
 		t.Errorf("imageName: %s", n)
 	}
 }
+
+// A romaji name finds a show TMDB lists under its Chinese and Japanese
+// names: its alternative titles make the match (before, the similarity was
+// 0 and Bangumi took the file).
+func TestTMDBAlternativeTitlesMatchRomaji(t *testing.T) {
+	f := newFake(t, keyV3)
+	f.search["tv|Adachi to Shimamura"] = []tmdbResult{{ID: 104955, Name: "安达与岛村", OriginalName: "安達としまむら", FirstAirDate: "2020-10-09", Popularity: 20}}
+	f.objects["/tv/104955/alternative_titles"] = map[string]any{"id": 104955, "results": []map[string]any{
+		{"iso_3166_1": "JP", "title": "Adachi to Shimamura", "type": "Romaji"},
+		{"iso_3166_1": "US", "title": "Adachi and Shimamura", "type": ""},
+	}}
+	f.objects["/tv/104955"] = detail("tv", 104955, "安达与岛村", "安達としまむら", "2020-10-09")
+	f.objects["/tv/104955/season/1/episode/1"] = map[string]any{"name": "E1"}
+	sc := newTestScraper(f, t.TempDir(), keyV3)
+	m, err := sc.Auto(context.Background(), "nas|/Anime/[Group] Adachi to Shimamura - 01 [1080p].mkv", "[Group] Adachi to Shimamura - 01 [1080p].mkv")
+	if err != nil || m.Source != "tmdb" || m.ID != 104955 {
+		t.Fatalf("got %+v, %v", m, err)
+	}
+	if f.hit("/tv/104955/alternative_titles") != 1 {
+		t.Errorf("alternative titles asked %d times", f.hit("/tv/104955/alternative_titles"))
+	}
+	// A Latin title needs no lookup.
+	if _, err := sc.Auto(context.Background(), "nas|/Movies/Inception (2010)/Inception.mkv", "Inception.mkv"); err != nil && !errors.Is(err, ErrNoMatch) {
+		t.Fatal(err)
+	}
+	for p, n := range f.hits {
+		if strings.HasSuffix(p, "/alternative_titles") && p != "/tv/104955/alternative_titles" && n > 0 {
+			t.Errorf("looked up %s for a Latin-titled result", p)
+		}
+	}
+}

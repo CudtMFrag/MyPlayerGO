@@ -173,7 +173,44 @@ func (c *tmdb) searchKind(ctx context.Context, kind, query string, year int) ([]
 		}
 		out = append(out, cd)
 	}
+	// A Latin query ("Adachi to Shimamura") finds a show TMDB lists under
+	// its Chinese and Japanese names only: nothing to compare the query
+	// with. Its alternative titles hold the romaji and English names.
+	if !hasCJK(query) {
+		for _, cd := range out[:min(len(out), tmdbAliasLookups)] {
+			if hasCJK(cd.Title) && hasCJK(cd.OriginalTitle) {
+				cd.aliases = c.altTitles(ctx, kind, cd.ID)
+			}
+		}
+	}
 	return out, nil
+}
+
+// tmdbAliasLookups is how many of a search's first results may have their
+// alternative titles looked up.
+const tmdbAliasLookups = 2
+
+// altTitles returns an entry's alternative titles (none on an error: they
+// only help a match along).
+func (c *tmdb) altTitles(ctx context.Context, kind string, id int) []string {
+	var body struct {
+		Results []struct {
+			Title string `json:"title"`
+		} `json:"results"` // tv
+		Titles []struct {
+			Title string `json:"title"`
+		} `json:"titles"` // movie
+	}
+	if err := c.get(ctx, "/"+kind+"/"+strconv.Itoa(id)+"/alternative_titles", url.Values{}, &body); err != nil {
+		return nil
+	}
+	var out []string
+	for _, t := range append(body.Results, body.Titles...) {
+		if t.Title != "" {
+			out = append(out, t.Title)
+		}
+	}
+	return out
 }
 
 type tmdbImage struct {

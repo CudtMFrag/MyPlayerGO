@@ -765,6 +765,12 @@ func ParsePath(fullPath string) Guess {
 		if g.Year > 0 && g.Confidence < 100 {
 			g.Confidence = min(100, max(g.Confidence, fg.Confidence))
 		}
+	case g.Kind == "tv" && g.Episode > 0 && g.AltTitle == "" && fg.Episode == 0 && fg.Title != "" && hasCJK(fg.Title) != hasCJK(g.Title):
+		// An episode in a folder named in the other script, the show's
+		// name: "安达与岛村/[Group] Adachi to Shimamura - 01.mkv". Its
+		// romaji alone may match nothing a source lists under its Chinese
+		// and Japanese names.
+		g.AltTitle = fg.Title
 	case g.Year == 0 && fg.Year > 0 && g.Kind == "movie" && fg.Kind == "movie" && fg.Episode == 0:
 		// A film's own folder, "Title (Year)", maybe in the other language:
 		// "火星救援 (2015)/The.Martian.mkv".

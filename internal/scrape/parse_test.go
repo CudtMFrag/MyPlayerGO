@@ -135,6 +135,12 @@ func TestParsePath(t *testing.T) {
 		{`D:\Movies\火星救援 (2015)\The.Martian.1080p.mkv`, want{Title: "The Martian", AltTitle: "火星救援", Year: 2015, Kind: "movie"}},
 		{`D:\Movies\Inception (2010)\movie.mkv`, want{Title: "Inception", Year: 2010, Kind: "movie"}},
 		{"https://dav.example.com/dav/Movies/Up%20(2009)/Up.mkv", want{Title: "Up", Year: 2009, Kind: "movie"}},
+		// An episode in a folder named in the other script: the folder is
+		// the show's other name.
+		{"/local/Media/3 Anime/安达与岛村/[Airota&Nekomoe kissaten&LoliHouse] Adachi to Shimamura - 01 [BDRip 1080p HEVC-10bit FLAC].mkv", want{Title: "Adachi to Shimamura", AltTitle: "安达与岛村", Season: 1, Episode: 1, Kind: "tv"}},
+		{"smb://nas/Anime/Frieren/[ANi] 葬送的芙莉莲 - 08 [1080P].mp4", want{Title: "葬送的芙莉莲", AltTitle: "Frieren", Season: 1, Episode: 8, Kind: "tv"}},
+		// Not from a folder in the same script, nor for a film.
+		{"/local/Media/3 Anime/[Group] Adachi to Shimamura - 01.mkv", want{Title: "Adachi to Shimamura", Season: 1, Episode: 1, Kind: "tv"}},
 		{`D:\Movies\Inception (2010)`, want{Title: "Inception", Year: 2010, Kind: "movie"}}, // a disc folder
 		// The folder doesn't rescue a recording.
 		{`D:\Videos\Apex Legends\Apex Legends 2025.03.02 - 22.11.05.01.mp4`, want{Skip: true}},
