@@ -1007,7 +1007,9 @@ func (c *Controller) loadInto(req PlayRequest) error {
 		opts = append(opts, "start=none")
 	}
 	if req.Title != "" {
-		opts = append(opts, "force-media-title="+strings.ReplaceAll(req.Title, ",", " "))
+		// Length-quoted: a fansub title starts with "[", which mpv reads as
+		// bracket quoting, and the whole loadfile failed (mpv restarted).
+		opts = append(opts, fmt.Sprintf("force-media-title=%%%d%%%s", len(req.Title), req.Title))
 	}
 	if req.Live {
 		opts = append(opts, liveFileOpts(req)...)
