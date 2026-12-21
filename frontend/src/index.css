@@ -409,6 +409,16 @@ input::-ms-clear { display: none; }
    collapsed list's right padding; the expanded list adds 4px to it). */
 .side-scroll::-webkit-scrollbar { width: 8px; }
 .side-scroll::-webkit-scrollbar-thumb { border-width: 2px; }
+/* Rearranging the sidebar's pinned items (sidebarReorder.ts): the sliding
+   highlights stand still underneath, so they hide; the dragged item lifts
+   with its own surface. */
+[data-reordering] > .glide { opacity: 0 !important; transition: none !important; }
+[data-reorder-key][data-dragging] > button,
+[data-reorder-key][data-dragging] > div > button {
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 0.5px var(--line), 0 10px 24px -10px rgba(0, 0, 0, 0.35);
+  cursor: grabbing;
+}
 
 /* ---------- Tooltip layer ---------- */
 .tip-layer {

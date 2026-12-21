@@ -85,6 +85,9 @@ export const enUS = {
     expandSidebar: 'Expand Sidebar',
     collapseSidebar: 'Collapse Sidebar',
     removeFolder: 'Remove Folder',
+    moveTop: 'Move to Top',
+    moveUp: 'Move Up',
+    moveDown: 'Move Down',
   },
 
   iptv: {

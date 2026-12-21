@@ -114,6 +114,8 @@ export interface BackendStatePayload {
   defaultSubtitleStyle: SubtitleStyleSettings;
   defaultHdrMap: HdrToneMappingSettings;
   pins: SidebarPin[];
+  /** The sidebar's order of pinned servers and folders ("server:<id>", "pin:<id>", "shortcut:<id>"). */
+  sidebarOrder?: string[];
   gatewayBase: string;
   mpvVersion: string;
   mpvAvailable: boolean;
@@ -255,6 +257,7 @@ export const desktopBridge = {
 
   saveShortcuts: (shortcuts: FolderShortcut[]) => rpc<void>('SaveShortcuts', shortcuts),
   savePins: (pins: SidebarPin[]) => rpc<void>('SavePins', pins),
+  saveSidebarOrder: (keys: string[]) => rpc<void>('SaveSidebarOrder', keys),
   probeMedia: (serverId: string, path: string) => rpc<ProbeResult>('ProbeMedia', serverId, path),
   /** What the containers of these files declare (Dolby Vision, transfer), by path. */
   mediaFacts: (serverId: string, paths: string[]) => rpc<Record<string, import('./facts').VideoFacts>>('MediaFacts', serverId, paths),

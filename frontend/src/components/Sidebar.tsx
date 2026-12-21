@@ -36,6 +36,7 @@ import type { MainNavId, MountServer } from '../types/app';
 import logoDark from '../assets/brand/logo-dark.png';
 import logoLight from '../assets/brand/logo-light.png';
 import { isCloudAccount } from '../lib/syncLocation';
+import { useSidebarReorder } from './sidebarReorder';
 
 interface SidebarProps {
   onEditServer: (s: MountServer) => void;
@@ -88,6 +89,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
     favoriteIds,
     history,
     pins,
+    sidebarOrder,
+    saveSidebarOrder,
     removeShortcut,
     deleteServer,
     refreshServer,
@@ -134,11 +137,50 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
     return () => window.clearInterval(id);
   }, [cloudOn]);
 
-  const pinned = servers.filter((s) => s.pinned);
+  // The pinned servers and folders in the user's order (items it doesn't
+  // name follow, in their lists' order); 网络文件夹 and local folders mix.
+  const rank = new Map(sidebarOrder.map((k, i) => [k, i]));
+  const ordered = <T,>(list: T[], key: (x: T) => string) =>
+    list
+      .map((x, i) => ({ x, i, r: rank.get(key(x)) ?? Number.POSITIVE_INFINITY }))
+      .sort((a, b) => a.r - b.r || a.i - b.i)
+      .map((e) => e.x);
+  const pinned = ordered(
+    servers.filter((s) => s.pinned),
+    (s) => `server:${s.id}`,
+  );
+  type FolderItem = { key: string; pin?: (typeof pins)[number]; sc?: (typeof shortcuts)[number] };
+  const folders = ordered<FolderItem>(
+    [...pins.map((p) => ({ key: `pin:${p.id}`, pin: p })), ...shortcuts.map((sc) => ({ key: `shortcut:${sc.id}`, sc }))],
+    (f) => f.key,
+  );
+  const serverKeys = pinned.map((s) => `server:${s.id}`);
+  const folderKeys = folders.map((f) => f.key);
+  const orderKey = [...serverKeys, ...folderKeys].join('|');
+  const commitOrder = (group: string, keys: string[]) => saveSidebarOrder(group === 'servers' ? [...keys, ...folderKeys] : [...serverKeys, ...keys]);
+  const reorderProps = useSidebarReorder(listRef, commitOrder);
+  // 上移 / 下移 / 移到最前, for those who don't drag (and the keyboard).
+  const moveEntries = (group: 'servers' | 'folders', key: string): MenuEntry[] => {
+    const keys = group === 'servers' ? serverKeys : folderKeys;
+    const i = keys.indexOf(key);
+    const move = (to: number) => {
+      const next = keys.slice();
+      next.splice(i, 1);
+      next.splice(to, 0, key);
+      commitOrder(group, next);
+    };
+    if (keys.length < 2) return [];
+    return [
+      { type: 'sep' },
+      { label: t('nav.moveTop'), icon: 'chevron-up', disabled: i <= 0, onSelect: () => move(0) },
+      { label: t('nav.moveUp'), icon: 'arrow-up', disabled: i <= 0, onSelect: () => move(i - 1) },
+      { label: t('nav.moveDown'), icon: 'arrow-down', disabled: i >= keys.length - 1, onSelect: () => move(i + 1) },
+    ];
+  };
   const collapsed = sidebarCollapsed;
   const isMac = getDesktopPlatform() === 'darwin';
 
-  const listActive = useGlideActive(listRef, shownNav === 'settings' ? null : shownNav, [collapsed, pinned.length, shortcuts.length, pins.length]);
+  const listActive = useGlideActive(listRef, shownNav === 'settings' ? null : shownNav, [collapsed, orderKey]);
   const listHover = useGlideHover(listRef);
   const footActive = useGlideActive(footRef, shownNav === 'settings' ? 'settings' : null, [collapsed]);
   const footHover = useGlideHover(footRef);
@@ -275,8 +317,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
             <>
               {section(t('nav.networkShares'))}
               <div className="space-y-[2px]">
-                {pinned.map((srv) => {
-                  return item(
+                {pinned.map((srv) => (
+                  <div key={srv.id} {...reorderProps('servers', `server:${srv.id}`)}>
+                    {item(
                     `server:${srv.id}`,
                     srv.name,
                     <ServerLogo protocol={srv.protocol} size={collapsed ? 20 : 19} />,
@@ -290,36 +333,42 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
                       }}
                     />,
                     undefined,
-                    () =>
-                      menus.server(srv, {
+                    () => [
+                      ...menus.server(srv, {
                         onOpen: () => setNav(`server:${srv.id}`),
                         onEdit: () => onEditServer(srv),
                         onDelete: () => deleteServer(srv.id),
                         onRefresh: () => void refreshServer(srv.id),
                       }),
-                  );
-                })}
+                      ...moveEntries('servers', `server:${srv.id}`),
+                    ],
+                    )}
+                  </div>
+                ))}
               </div>
             </>
           )}
 
           {/* Folder bookmarks: pinned folders of any source, and local folders. */}
-          {(pins.length > 0 || shortcuts.length > 0) && (
+          {folders.length > 0 && (
             <>
               {section(t('nav.folderFavorites'))}
               <div className="space-y-[2px]">
-                {pins.map((p) =>
-                  item(`pin:${p.id}`, p.name, 'folder-star', undefined, undefined, () =>
-                    menus.folder({ kind: p.kind, serverId: p.serverId, path: p.path, name: p.name, open: () => setNav(`pin:${p.id}`) }),
-                  ),
-                )}
-                {shortcuts.map((sc) =>
-                  item(`shortcut:${sc.id}`, sc.name, 'folder', count(sc.itemCount), undefined, () =>
-                    menus.folder({ kind: 'shortcut', serverId: sc.id, path: '/', name: sc.name, open: () => setNav(`shortcut:${sc.id}`) }, [
-                      { label: t('nav.removeFolder'), icon: 'trash', danger: true, onSelect: () => removeShortcut(sc.id) },
-                    ]),
-                  ),
-                )}
+                {folders.map(({ key, pin: p, sc }) => (
+                  <div key={key} {...reorderProps('folders', key)}>
+                    {p
+                      ? item(`pin:${p.id}`, p.name, 'folder-star', undefined, undefined, () =>
+                          menus.folder({ kind: p.kind, serverId: p.serverId, path: p.path, name: p.name, open: () => setNav(`pin:${p.id}`) }, moveEntries('folders', key).slice(1)),
+                        )
+                      : sc &&
+                        item(`shortcut:${sc.id}`, sc.name, 'folder', count(sc.itemCount), undefined, () =>
+                          menus.folder({ kind: 'shortcut', serverId: sc.id, path: '/', name: sc.name, open: () => setNav(`shortcut:${sc.id}`) }, [
+                            { label: t('nav.removeFolder'), icon: 'trash', danger: true, onSelect: () => removeShortcut(sc.id) },
+                            ...moveEntries('folders', key),
+                          ]),
+                        )}
+                  </div>
+                ))}
               </div>
             </>
           )}        </div>

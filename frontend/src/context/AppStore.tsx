@@ -84,6 +84,9 @@ interface AppContextValue {
 
   /** Folders pinned to the sidebar. */
   pins: SidebarPin[];
+  /** The sidebar's order of pinned servers and folders (its nav keys); unnamed items follow. */
+  sidebarOrder: string[];
+  saveSidebarOrder: (keys: string[]) => void;
   isPinned: (kind: SidebarPin['kind'], serverId: string, path: string) => boolean;
   togglePin: (target: Omit<SidebarPin, 'id'>) => void;
   /** Folders of a server shown on the home page (added by the user). */
@@ -290,6 +293,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [servers, setServers] = useState<MountServer[]>(() => (isDesktop || freshPreview ? [] : INITIAL_SERVERS));
   const [shortcuts, setShortcuts] = useState<FolderShortcut[]>(() => (isDesktop || freshPreview ? [] : INITIAL_SHORTCUTS));
   const [pins, setPins] = useState<SidebarPin[]>([]);
+  const [sidebarOrder, setSidebarOrder] = useState<string[]>([]);
   const [infoTarget, setInfoTarget] = useState<InfoTarget | null>(null);
   const [speedTarget, setSpeedTarget] = useState<SpeedTarget | null>(null);
   const [favoriteIdList, setFavoriteIdList] = useState<string[]>(() => (isDesktop || freshPreview ? [] : INITIAL_FAVORITE_IDS));
@@ -332,6 +336,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setServers(st.servers || []);
       setShortcuts(st.shortcuts || []);
       setPins(st.pins || []);
+      setSidebarOrder(st.sidebarOrder || []);
       setFontFolders(st.fontFolders || []);
       if (st.extensions?.length) setExtensions(st.extensions);
       if (st.profiles?.length) {
@@ -446,6 +451,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setServers(st.servers || []);
           setShortcuts(st.shortcuts || []);
           setPins(st.pins || []);
+          setSidebarOrder(st.sidebarOrder || []);
           setFavoriteIdList(st.favoriteIds || []);
           setHistory(st.history || []);
         })
@@ -689,6 +695,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     kind === 'server' && path === '/'
       ? Boolean(servers.find((s) => s.id === serverId)?.pinned)
       : pins.some((p) => p.kind === kind && p.serverId === serverId && p.path === path);
+  const saveSidebarOrder = (keys: string[]) => {
+    setSidebarOrder(keys);
+    if (isDesktop) void desktopBridge.saveSidebarOrder(keys).catch(() => {});
+  };
   const togglePin = (target: Omit<SidebarPin, 'id'>) => {
     // A server's root is the server itself: its own pinned flag.
     if (target.kind === 'server' && target.path === '/') {
@@ -1123,6 +1133,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setServers(st.servers || []);
         setShortcuts(st.shortcuts || []);
         setPins(st.pins || []);
+        setSidebarOrder(st.sidebarOrder || []);
         setFavoriteIdList(st.favoriteIds || []);
         setHistory(st.history || []);
         const p = st.profiles.find((x) => x.id === st.activeProfileId);
@@ -1463,6 +1474,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     serverMakeFolder,
     refreshServer: (id: string) => refreshServer(id),
     pins,
+    sidebarOrder,
+    saveSidebarOrder,
     isPinned,
     togglePin,
     isHomeFolder,

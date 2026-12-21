@@ -84,6 +84,9 @@ export const zhCN = {
     expandSidebar: '展开侧栏',
     collapseSidebar: '收起侧栏',
     removeFolder: '移除这个文件夹',
+    moveTop: '移到最前',
+    moveUp: '上移',
+    moveDown: '下移',
   },
 
   iptv: {

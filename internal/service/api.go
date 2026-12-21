@@ -35,6 +35,7 @@ type BackendStatePayload struct {
 	DefaultSubtitleStyle store.SubtitleStyleSettings  `json:"defaultSubtitleStyle"`
 	DefaultHdrMap        store.HdrToneMappingSettings `json:"defaultHdrMap"`
 	Pins                 []store.SidebarPin           `json:"pins"`
+	SidebarOrder         []string                     `json:"sidebarOrder"`
 	GatewayBase          string                       `json:"gatewayBase"`
 	MpvVersion           string                       `json:"mpvVersion"`
 	MpvAvailable         bool                         `json:"mpvAvailable"`
@@ -141,6 +142,7 @@ func (a *AppAPI) GetState() BackendStatePayload {
 		DefaultSubtitleStyle: st.DefaultSubtitleStyle,
 		DefaultHdrMap:        st.DefaultHdrMap,
 		Pins:                 visiblePins(st),
+		SidebarOrder:         st.SidebarOrder,
 		GatewayBase:          a.gateway.BaseURL,
 		MpvVersion:           a.mpv.Version(),
 		MpvAvailable:         a.mpv.Available(),
@@ -444,6 +446,48 @@ func (a *AppAPI) listSingleServer(srv store.MountServer) ([]vfs.MediaItem, error
 	items, err := vfs.Scan(srv, a.gateway.BaseURL, 400)
 	a.markServer(srv.ID, err, -1, len(items))
 	return items, err
+}
+
+// SaveSidebarOrder stores the order of the sidebar's pinned servers and
+// folders (the page's keys, as shown). Keys of items the page doesn't show
+// (a folder of another system) keep their place after those; keys of
+// items that are gone are dropped.
+func (a *AppAPI) SaveSidebarOrder(keys []string) error {
+	return a.store.Update(func(st *store.State) {
+		st.SidebarOrder = mergeSidebarOrder(*st, keys)
+	})
+}
+
+// sidebarKeys are the keys of what the sidebar can list.
+func sidebarKeys(st store.State) map[string]bool {
+	ok := map[string]bool{}
+	for _, s := range st.Servers {
+		ok["server:"+s.ID] = true
+	}
+	for _, p := range st.Pins {
+		ok["pin:"+p.ID] = true
+	}
+	for _, sc := range st.Shortcuts {
+		ok["shortcut:"+sc.ID] = true
+	}
+	return ok
+}
+
+// mergeSidebarOrder puts keys first, then the saved keys keys left out,
+// dropping duplicates and keys of items that are gone.
+func mergeSidebarOrder(st store.State, keys []string) []string {
+	ok := sidebarKeys(st)
+	seen := map[string]bool{}
+	out := []string{}
+	for _, list := range [][]string{keys, st.SidebarOrder} {
+		for _, k := range list {
+			if ok[k] && !seen[k] {
+				seen[k] = true
+				out = append(out, k)
+			}
+		}
+	}
+	return out
 }
 
 // SavePins stores the folders pinned to the sidebar.

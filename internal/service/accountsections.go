@@ -51,6 +51,8 @@ var syncSections = []syncSectionDef{
 	{name: "tickets", collect: collectTickets, apply: applyTickets},
 	{name: "iptv", collect: collectIptv, apply: applyIptv},
 	{name: "corrections", collect: collectCorrections, vanishOK: correctionsVanishOK, apply: applyCorrections},
+	// After servers, folders and pins: it names them.
+	{name: "sidebar", collect: collectSidebar, apply: applySidebar},
 }
 
 // syncCtx is one sync's view of this PC: the state and the servers' keys.
@@ -508,6 +510,81 @@ func applyPins(c *syncCtx, ch syncChanges) map[string]bool {
 		st.Pins = out
 	})
 	return failed
+}
+
+/* ---------- The sidebar's order ---------- */
+
+// sidebarOrderKey is the section's one item: the whole order, the last
+// one changed wins (two PCs' orders don't merge item by item).
+const sidebarOrderKey = "order"
+
+// sidebarSyncKey turns a local sidebar key into one that means the same
+// on every PC: "srv|<server key>", "pin|<owner>|<path>", "dir|<folder key>".
+func (c *syncCtx) sidebarSyncKey(st store.State, k string) string {
+	kind, id, ok := strings.Cut(k, ":")
+	if !ok {
+		return ""
+	}
+	switch kind {
+	case "server":
+		if sid := c.sidOf[id]; sid != "" {
+			return "srv|" + sid
+		}
+	case "pin":
+		for _, p := range st.Pins {
+			if p.ID == id {
+				if pk := c.pinKey(p); pk != "" {
+					return "pin|" + pk
+				}
+			}
+		}
+	case "shortcut":
+		if fk := c.fkOf[id]; fk != "" {
+			return "dir|" + fk
+		}
+	}
+	return ""
+}
+
+func collectSidebar(c *syncCtx) (map[string]localItem, bool) {
+	var keys []string
+	for _, k := range c.st.SidebarOrder {
+		if sk := c.sidebarSyncKey(c.st, k); sk != "" {
+			keys = append(keys, sk)
+		}
+	}
+	if len(keys) == 0 {
+		return map[string]localItem{}, true // never arranged here
+	}
+	return map[string]localItem{sidebarOrderKey: {V: mustJSON(keys)}}, true
+}
+
+func applySidebar(c *syncCtx, ch syncChanges) map[string]bool {
+	raw, ok := ch.Set[sidebarOrderKey]
+	if !ok {
+		return nil // a removal leaves this PC's order as it is
+	}
+	var keys []string
+	if json.Unmarshal(raw, &keys) != nil {
+		return nil
+	}
+	c.refresh()
+	_ = c.a.store.Update(func(st *store.State) {
+		local := map[string]string{} // sync key → local key
+		for k := range sidebarKeys(*st) {
+			if sk := c.sidebarSyncKey(*st, k); sk != "" {
+				local[sk] = k
+			}
+		}
+		var order []string
+		for _, sk := range keys {
+			if k, ok := local[sk]; ok {
+				order = append(order, k)
+			}
+		}
+		st.SidebarOrder = mergeSidebarOrder(*st, order)
+	})
+	return nil
 }
 
 /* ---------- Folder shortcuts (文件夹收藏: paths on the PCs' disks) ---------- */

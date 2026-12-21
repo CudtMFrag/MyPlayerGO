@@ -444,6 +444,11 @@ type State struct {
 	// Pins are folders the user pinned to the sidebar (servers have their
 	// own Pinned flag).
 	Pins []SidebarPin `json:"pins"`
+	// SidebarOrder is the order of the sidebar's pinned servers and folders
+	// ("server:<id>", "pin:<id>", "shortcut:<id>"; the sidebar's own keys).
+	// Items it doesn't name come after the ones it does, in their lists'
+	// order. The 媒体服务器 page keeps its own order.
+	SidebarOrder []string `json:"sidebarOrder"`
 	// MSFavorites are the favourites of media servers that keep none
 	// themselves (Plex), as "<serverID>|<item id>".
 	MSFavorites []string `json:"msFavorites,omitempty"`
@@ -1087,6 +1092,9 @@ func normalizeState(st *State) {
 	st.History = stripHistoryTokens(st.History)
 	if st.Pins == nil {
 		st.Pins = []SidebarPin{}
+	}
+	if st.SidebarOrder == nil {
+		st.SidebarOrder = []string{}
 	}
 	migrateState(st)
 	dropRetiredExtensions(st)
