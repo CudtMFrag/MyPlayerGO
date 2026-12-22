@@ -1122,6 +1122,7 @@ var agentSettings = []agentSetting{
 	{Key: "prefetchThreads", Type: "int", Min: 2, Max: 16},
 	{Key: "scrapeEnabled", Type: "bool"},
 	{Key: "scrapeAuto", Type: "bool"},
+	{Key: "scrapeNfoOnline", Type: "bool"},
 	{Key: "showScrapedTitle", Type: "bool"},
 	{Key: "scrapeProviders", Type: "strings", Enum: []string{"tmdb", "bangumi", "tvmaze", "itunes"}},
 	{Key: "scrapeLanguage", Type: "string", Enum: []string{"", "zh-CN", "zh-TW", "zh-HK", "en-US", "ja-JP", "ko-KR"}},

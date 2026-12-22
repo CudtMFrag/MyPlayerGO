@@ -4,6 +4,7 @@ import { t, useLocale } from '../../i18n';
 import { desktopBridge } from '../bridge';
 import { useIptv } from '../iptv';
 import { showsScrapedTitle } from '../meta';
+import { idSource } from '../workKey';
 import { mediaFromHistory } from '../../views/HomeView';
 import type { MediaItem, MetaCandidate, MountServer, MSItem } from '../../types/app';
 import { cjkVersion, loadCjk, onCjk } from './cjk';
@@ -269,7 +270,7 @@ export function useRemoteSearch(raw: string, wantServers: boolean, wantOnlineAsk
   const have = useMemo(() => {
     const s = new Set<string>();
     for (const m of realMetas.values()) {
-      s.add(`${m.source || 'tmdb'}|${m.kind}|${m.id}`);
+      s.add(`${idSource(m)}|${m.kind}|${m.id}`);
       if (m.year) for (const ti of [m.title, m.originalTitle]) if (ti) s.add(`t|${fold(ti)}|${m.year}`);
     }
     return s;

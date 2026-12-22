@@ -1608,6 +1608,11 @@ h1 .copy-name-btn { width: 32px; height: 32px; }
 .poster-mark { transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); }
 /* The play button takes the middle under the pointer. */
 .media-card:hover .poster-mark { opacity: 0; transform: scale(0.82); }
+/* A folder has no play button for its icon to make way for. */
+.media-card[data-folder]:hover .poster-mark { opacity: 1; transform: none; }
+/* A folder's cover that came while its card was up: only the picture fades in. */
+.wall-folder[data-late] .anim-item { animation: none; }
+.wall-folder[data-late] .media-art { animation: fade-in var(--dur-3) var(--ease-out) backwards; }
 /* A placeholder needs no shading for legibility, and a wide card's caption
    sits on it in the page's ink. */
 .media-frame:has(.poster-art) .media-scrim { display: none; }

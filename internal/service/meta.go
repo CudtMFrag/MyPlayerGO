@@ -97,7 +97,7 @@ func (a *AppAPI) meta() *metaService {
 			if lang == "" {
 				lang = "zh-CN"
 			}
-			return scrape.Config{TMDBKey: s.TmdbKey, Language: lang, Region: s.ScrapeRegion, Providers: s.ScrapeProviders}
+			return scrape.Config{TMDBKey: s.TmdbKey, Language: lang, Region: s.ScrapeRegion, Providers: s.ScrapeProviders, NFOOnline: s.ScrapeNFOOnline}
 		})
 		ms := &metaService{store: st, sc: sc}
 		sc.OnUpdate = func(key string, m scrape.Meta) {
@@ -157,12 +157,13 @@ func (a *AppAPI) scrapeOn() bool {
 }
 
 // MetaLookup returns what is known about the files, and queues the rest
-// for matching in the background (myplayergo:meta tells when they land)
-// unless 自动刮削 is off, when only the cache is read.
+// for matching in the background (myplayergo:meta tells when they land).
+// With 自动刮削 off only the NFOs and artwork next to them are read.
 func (a *AppAPI) MetaLookup(reqs []MetaReq) map[string]MetaView {
 	ms := a.meta()
 	out := map[string]MetaView{}
-	on := a.scrapeOn() && a.store.Snapshot().Settings.ScrapeAuto
+	s := a.store.Snapshot().Settings
+	auto := a.scrapeOn() && s.ScrapeAuto
 	for _, r := range reqs {
 		if r.Key == "" {
 			continue
@@ -171,12 +172,17 @@ func (a *AppAPI) MetaLookup(reqs []MetaReq) map[string]MetaView {
 			out[r.Key] = ms.view(a, r.Key, m)
 			continue
 		}
-		if on {
-			name := r.Name
-			if name == "" {
-				name = path.Base(strings.ReplaceAll(r.Key, `\`, "/"))
-			}
+		if m, ok := ms.sc.Partial(r.Key); ok {
+			out[r.Key] = ms.view(a, r.Key, m)
+		}
+		name := r.Name
+		if name == "" {
+			name = path.Base(strings.ReplaceAll(r.Key, `\`, "/"))
+		}
+		if auto {
 			ms.sc.Enqueue(r.Key, name)
+		} else if s.ScrapeEnabled {
+			ms.sc.ReadLocal(r.Key, name)
 		}
 	}
 	return out
@@ -252,4 +258,7 @@ func (a *AppAPI) MetaCacheInfo() map[string]int64 {
 }
 
 // MetaClear deletes every match and cached picture.
-func (a *AppAPI) MetaClear() error { return a.meta().store.Clear() }
+func (a *AppAPI) MetaClear() error {
+	a.meta().sc.ClearPartial()
+	return a.meta().store.Clear()
+}

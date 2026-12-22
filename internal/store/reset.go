@@ -26,7 +26,7 @@ var resetScopes = map[string][]string{
 	"fonts": {"fallbackFont"},
 	"library": {
 		"frameThumbs", "cacheSizeMb", "prefetchThreads",
-		"scrapeEnabled", "scrapeAuto", "showScrapedTitle", "scrapeProviders", "scrapeLanguage", "scrapeRegion", "scraperSource", "writeNfo",
+		"scrapeEnabled", "scrapeAuto", "scrapeNfoOnline", "showScrapedTitle", "scrapeProviders", "scrapeLanguage", "scrapeRegion", "scraperSource", "writeNfo",
 		"searchIndexOff", "searchExclude", "searchOnlineOff", "searchHistoryOff",
 		"downloadDir", "downloadConcurrency", "downloadLimitMBps", "downloadKeepWhilePlaying", "downloadDeleteWatched",
 	},

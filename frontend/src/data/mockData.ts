@@ -305,6 +305,7 @@ export const INITIAL_SOFTWARE_SETTINGS: SoftwareSettings = {
   endAction: 'pause',
   showScrapedTitle: true,
   scrapeAuto: true,
+  scrapeNfoOnline: false,
   scrapeLanguage: 'zh-CN',
   scrapeRegion: '',
   blurayMenuEnabled: false,

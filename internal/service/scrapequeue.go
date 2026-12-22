@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"errors"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,6 +36,8 @@ func (s sideFolder) Parent() scrape.Folder {
 	}
 	return nil
 }
+
+func (s sideFolder) Sub(name string) scrape.Folder { return sideFolder{s.f.Sub(name)} }
 
 func (s sideFolder) List() ([]scrape.DirEntry, error) {
 	es, err := s.f.List()
@@ -165,37 +169,89 @@ const (
 	folderMaxVideos = 20000
 )
 
+// browsed finds a server ("server") or local shortcut ("shortcut") the
+// browser shows, and how to list its folders. Media servers are refused.
+func (a *AppAPI) browsed(kind, id string) (store.MountServer, func(p string) (vfs.Listing, error), error) {
+	switch kind {
+	case "shortcut":
+		for _, s := range a.store.Snapshot().Shortcuts {
+			if s.ID == id {
+				srv := store.MountServer{ID: "local", Name: s.Name, Protocol: "本地", Path: s.Path}
+				return srv, func(p string) (vfs.Listing, error) { return vfs.ListLocalFolder(s.Name, s.Path, p) }, nil
+			}
+		}
+		return store.MountServer{}, nil, errors.New(i18n.T("svc.err.folderNotFound"))
+	case "server":
+		srv, ok := a.serverByID(id)
+		if !ok {
+			return srv, nil, errors.New(i18n.T("svc.err.serverNotFound"))
+		}
+		if vfs.IsMediaServer(srv.Protocol) {
+			return srv, nil, errors.New(i18n.T("svc.err.scrapeMediaServer"))
+		}
+		return srv, func(p string) (vfs.Listing, error) { return vfs.ListDir(srv, a.gateway.BaseURL, p) }, nil
+	}
+	return store.MountServer{}, nil, errors.New(i18n.T("svc.err.scrapeUnsupported"))
+}
+
+// FolderCoverView is what a folder shows for itself in the browser.
+type FolderCoverView struct {
+	PosterURL string         `json:"posterUrl,omitempty"` // its own poster
+	Film      *vfs.MediaItem `json:"film,omitempty"`      // the one film in it, as its listing has it
+	Series    bool           `json:"series,omitempty"`    // a show's folder (tvshow.nfo)
+}
+
+// FolderCover looks into one folder of the browser for its poster and the
+// film it is about (a film kept in a folder of its own). The pages ask for
+// the folders on screen, a few at a time. fresh reads the disk again.
+func (a *AppAPI) FolderCover(kind, id, path string, fresh bool) (FolderCoverView, error) {
+	srv, list, err := a.browsed(kind, id)
+	if err != nil {
+		return FolderCoverView{}, err
+	}
+	f, err := vfs.BrowsedFolder(srv, path)
+	if err != nil {
+		return FolderCoverView{}, nil // the shares of a server
+	}
+	ms := a.meta()
+	c, err := ms.sc.FolderCover(sideFolder{f}, vfs.IsAudioFile, fresh)
+	if err != nil {
+		return FolderCoverView{}, err
+	}
+	v := FolderCoverView{PosterURL: ms.img(a, c.Poster), Series: c.Series}
+	if c.Poster != "" {
+		// Replaced posters keep their name: the time tells them apart.
+		if fi, err := os.Stat(ms.store.ImagePath(c.Poster)); err == nil {
+			v.PosterURL += "?v=" + strconv.FormatInt(fi.ModTime().Unix(), 36)
+		}
+	}
+	if c.Film == "" {
+		return v, nil
+	}
+	l, err := list(path)
+	if err != nil {
+		return FolderCoverView{}, err
+	}
+	for _, e := range l.Entries {
+		if e.Media != nil && e.Name == c.Film {
+			m := *e.Media
+			if m.ModTime == 0 {
+				m.ModTime = e.ModTime
+			}
+			v.Film = &m
+		}
+	}
+	return v, nil
+}
+
 // MetaScrapeFolder matches the videos in a folder and its sub-folders
 // without adding it to the library. kind is "server" or "shortcut" (id is
 // then the server's or the local shortcut's), path the browsing path.
 // force re-matches files matched before (重新刮削).
 func (a *AppAPI) MetaScrapeFolder(kind, id, path string, force bool) (ScrapeFolderResult, error) {
-	var list func(p string) (vfs.Listing, error)
-	switch kind {
-	case "shortcut":
-		var sc *store.FolderShortcut
-		for _, s := range a.store.Snapshot().Shortcuts {
-			if s.ID == id {
-				s := s
-				sc = &s
-				break
-			}
-		}
-		if sc == nil {
-			return ScrapeFolderResult{}, errors.New(i18n.T("svc.err.folderNotFound"))
-		}
-		list = func(p string) (vfs.Listing, error) { return vfs.ListLocalFolder(sc.Name, sc.Path, p) }
-	case "server":
-		srv, ok := a.serverByID(id)
-		if !ok {
-			return ScrapeFolderResult{}, errors.New(i18n.T("svc.err.serverNotFound"))
-		}
-		if vfs.IsMediaServer(srv.Protocol) {
-			return ScrapeFolderResult{}, errors.New(i18n.T("svc.err.scrapeMediaServer"))
-		}
-		list = func(p string) (vfs.Listing, error) { return vfs.ListDir(srv, a.gateway.BaseURL, p) }
-	default:
-		return ScrapeFolderResult{}, errors.New(i18n.T("svc.err.scrapeUnsupported"))
+	_, list, err := a.browsed(kind, id)
+	if err != nil {
+		return ScrapeFolderResult{}, err
 	}
 
 	type node struct {

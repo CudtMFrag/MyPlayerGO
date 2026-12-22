@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppStore';
 import { desktopBridge, errorMessage, isMacOS, modKbd, type MetaProvider, type SettingsResetScope } from '../lib/bridge';
 import { resetMetaMisses, useScrapeStatus } from '../lib/meta';
+import { forgetCovers } from '../lib/folderCover';
 import { formatBytes } from '../lib/servers';
 import { Badge, Button, IconButton, Segmented, SettingGroup, SettingRow, Slider, Switch, TextField } from '../components/ui/Primitives';
 import { Glyph, Icon, type IconName } from '../components/icons/Icon';
@@ -392,11 +393,19 @@ const ScrapeSettings: React.FC = () => {
               checked={settings.scrapeAuto !== false}
               onChange={(scrapeAuto) => {
                 updateSettings({ scrapeAuto });
-                if (scrapeAuto) resetMetaMisses();
+                resetMetaMisses();
               }}
               ariaLabel={tr('settings.scrape.autoLabel')}
             />
           }
+        />
+      )}
+      {settings.scrapeEnabled && (
+        <SettingRow
+          icon="globe"
+          label={tr('settings.scrape.nfoOnlineLabel')}
+          description={tr('settings.scrape.nfoOnlineDesc')}
+          control={<Switch checked={Boolean(settings.scrapeNfoOnline)} onChange={(scrapeNfoOnline) => updateSettings({ scrapeNfoOnline })} ariaLabel={tr('settings.scrape.nfoOnlineLabel')} />}
         />
       )}
       <SettingRow
@@ -548,6 +557,7 @@ const ScrapeSettings: React.FC = () => {
                 .metaClear()
                 .then(() => {
                   resetMetaMisses(true);
+                  forgetCovers();
                   refresh();
                   showToast(tr('toast.metaCacheCleared'));
                 })

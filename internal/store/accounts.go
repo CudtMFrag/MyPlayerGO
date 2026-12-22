@@ -58,7 +58,7 @@ var settingScopes = map[string]Scope{
 	"screenshotButton": ScopeAccount, "fullscreenHideChrome": ScopeAccount, "screenshotMode": ScopeAccount, "screenshotCopy": ScopeAccount,
 	"blurayMenuEnabled": ScopeAccount, "discMenuKeep": ScopeAccount,
 	// Scraping and search preferences (their caches are this PC's).
-	"scrapeEnabled": ScopeAccount, "scrapeAuto": ScopeAccount, "scrapeProviders": ScopeAccount, "scrapeLanguage": ScopeAccount, "scrapeRegion": ScopeAccount,
+	"scrapeEnabled": ScopeAccount, "scrapeAuto": ScopeAccount, "scrapeNfoOnline": ScopeAccount, "scrapeProviders": ScopeAccount, "scrapeLanguage": ScopeAccount, "scrapeRegion": ScopeAccount,
 	"showScrapedTitle": ScopeAccount, "scraperSource": ScopeAccount, "writeNfo": ScopeAccount,
 	"searchIndexOff": ScopeAccount, "searchExclude": ScopeAccount, "searchOnlineOff": ScopeAccount, "searchHistoryOff": ScopeAccount,
 	// This machine: Windows integration, decoding, caches, paths on its

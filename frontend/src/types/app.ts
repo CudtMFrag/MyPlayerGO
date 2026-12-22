@@ -180,6 +180,16 @@ export interface DirEntry {
   media?: MediaItem;
 }
 
+/** What a folder of a share shows for itself. */
+export interface FolderCover {
+  /** The poster in it. */
+  posterUrl?: string;
+  /** The one film in it. */
+  film?: MediaItem;
+  /** A show's folder. */
+  series?: boolean;
+}
+
 export interface DirListing {
   serverId: string;
   path: string;
@@ -780,6 +790,8 @@ export interface SoftwareSettings {
   showScrapedTitle: boolean;
   /** Match files as they are shown; off = only when the user asks. */
   scrapeAuto: boolean;
+  /** Fill what an NFO next to a film lacks from the network; off = the NFO as it is. */
+  scrapeNfoOnline?: boolean;
   /** Language of scraped titles/overviews ('' = zh-CN) and preferred release country ('' = none). */
   scrapeLanguage: string;
   scrapeRegion: string;

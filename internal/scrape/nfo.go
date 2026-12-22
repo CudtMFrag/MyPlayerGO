@@ -11,9 +11,11 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Local metadata: Kodi NFO files and artwork next to a video come first,
@@ -25,6 +27,7 @@ type Folder interface {
 	ID() string     // stable cache id (server and path)
 	Name() string   // the folder's own name
 	Parent() Folder // nil at the top
+	Sub(name string) Folder
 	List() ([]DirEntry, error)
 	Read(name string) ([]byte, error)
 }
@@ -267,8 +270,10 @@ func containsFold(list []string, s string) bool {
 	return false
 }
 
-// overlay copies what the NFO says onto m (an NFO wins over online sources).
-func (d *nfoDoc) overlay(sc *Scraper, ctx context.Context, m *Meta) {
+// overlay copies what the NFO says onto m (an NFO wins over online
+// sources). photo finds an actor's picture next to the film; the ones the
+// NFO links to are downloaded only when online.
+func (d *nfoDoc) overlay(sc *Scraper, ctx context.Context, m *Meta, photo func(name string) string, online bool) {
 	if t := d.title(); t != "" {
 		m.Title = t
 	}
@@ -306,6 +311,10 @@ func (d *nfoDoc) overlay(sc *Scraper, ctx context.Context, m *Meta) {
 		m.RuntimeMin = r
 	}
 	if len(d.Actor) > 0 {
+		known := map[string]string{} // the online source's pictures
+		for _, p := range m.Cast {
+			known[p.Name] = p.Profile
+		}
 		var cast []Person
 		var tasks []imgTask
 		for i, a := range d.Actor {
@@ -316,9 +325,14 @@ func (d *nfoDoc) overlay(sc *Scraper, ctx context.Context, m *Meta) {
 			if name == "" {
 				continue
 			}
-			cast = append(cast, Person{Name: name, Role: strings.TrimSpace(a.Role)})
-			if th := strings.TrimSpace(a.Thumb); isHTTP(th) && len(cast) <= castPhotos {
-				j := len(cast) - 1
+			cast = append(cast, Person{Name: name, Role: strings.TrimSpace(a.Role), Profile: known[name]})
+			if len(cast) > castPhotos {
+				continue
+			}
+			j := len(cast) - 1
+			if p := photo(name); p != "" {
+				cast[j].Profile = p
+			} else if th := strings.TrimSpace(a.Thumb); online && cast[j].Profile == "" && isHTTP(th) {
 				tasks = append(tasks, urlTask(th, "nfop", func(n string) { cast[j].Profile = n }))
 			}
 		}
@@ -371,6 +385,9 @@ func isHTTP(s string) bool {
 type localInfo struct {
 	movie, episode, show          *nfoDoc
 	poster, backdrop, logo, still string
+	// photo finds an actor's picture in the .actors folder of the film or
+	// the show (tinyMediaManager, Kodi); "" if there is none.
+	photo func(name string) string
 }
 
 func (li *localInfo) hasArt() bool {
@@ -382,6 +399,9 @@ func (li *localInfo) empty() bool {
 }
 
 var imageExts = []string{".jpg", ".jpeg", ".png", ".webp"}
+
+// posterNames are the names of a film folder's own poster.
+var posterNames = []string{"poster", "folder", "cover", "movie"}
 
 type names map[string]DirEntry // lower-case name -> entry
 
@@ -415,20 +435,86 @@ func (n names) image(stems ...string) string {
 	return ""
 }
 
-func (n names) videos() int {
-	c := 0
+// videos counts the films and episodes: trailers and other extras kept
+// next to a film ("<name>-trailer.mp4") don't make it a folder of many.
+func (n names) videos() int { return len(n.films()) }
+
+func (n names) films() []string {
+	var out []string
 	for _, e := range n {
-		if !e.Dir && isVideoName(e.Name) {
-			c++
+		if !e.Dir && isVideoName(e.Name) && !isExtra(e.Name) {
+			out = append(out, e.Name)
 		}
 	}
-	return c
+	return out
+}
+
+var reExtra = regexp.MustCompile(`(?i)(?:^|[-._ ])(?:trailer|sample|teaser)\d?$|-(?:behindthescenes|deleted|deletedscene|featurette|interview|scene|short|clip|extra|other)\d?$`)
+
+// isExtra reports whether a video is named as a film's trailer, sample or
+// other extra, the way Kodi and tinyMediaManager do.
+func isExtra(name string) bool {
+	if i := strings.LastIndexByte(name, '.'); i > 0 {
+		name = name[:i]
+	}
+	return reExtra.MatchString(name)
+}
+
+// actorPhotos looks actors up in the .actors folders of dirs. Their files
+// are named after the actor with blanks as underscores ("Tom_Hanks.jpg").
+func (sc *Scraper) actorPhotos(dirs []Folder, listings []names, since time.Time) func(string) string {
+	type at struct {
+		dir  Folder
+		file string
+	}
+	var idx map[string]at // read when the first actor is asked for
+	return func(name string) string {
+		if idx == nil {
+			idx = map[string]at{}
+			for i, d := range dirs {
+				e, ok := listings[i][".actors"]
+				if !ok || !e.Dir {
+					continue
+				}
+				sub := d.Sub(e.Name)
+				es, err := sc.list(sub, since)
+				if err != nil {
+					continue
+				}
+				for _, e := range es {
+					ext := strings.ToLower(path.Ext(e.Name))
+					if e.Dir || !slices.Contains(imageExts, ext) {
+						continue
+					}
+					k := actorKey(e.Name[:len(e.Name)-len(ext)])
+					if _, dup := idx[k]; !dup && k != "" {
+						idx[k] = at{sub, e.Name}
+					}
+				}
+			}
+		}
+		if a, ok := idx[actorKey(name)]; ok {
+			return sc.copyArt(a.dir, a.file, "actor", since)
+		}
+		return ""
+	}
+}
+
+// actorKey is a name's letters and digits, for comparing with file names
+// (which can't hold every character of a name).
+func actorKey(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, s)
 }
 
 // local reads the NFOs and artwork around key's file. since: listings
 // older than this are read again.
 func (sc *Scraper) local(key string, g Guess, since time.Time) localInfo {
-	var li localInfo
+	li := localInfo{photo: func(string) string { return "" }}
 	if sc.Locate == nil {
 		return li
 	}
@@ -459,7 +545,7 @@ func (sc *Scraper) local(key string, g Guess, since time.Time) localInfo {
 			base = file[:strings.LastIndexByte(file, '.')]
 		}
 	}
-	single := file == "" || n.videos() <= 1 // the folder is this film's own
+	single := file == "" || n.videos() <= 1 && !isExtra(file) // the folder is this film's own
 	var own *nfoDoc
 	if base != "" {
 		own = readNFO(dir, n.file(base+".nfo"))
@@ -498,6 +584,12 @@ func (sc *Scraper) local(key string, g Guess, since time.Time) localInfo {
 		}
 	}
 
+	if showDir != nil && showDir.ID() != dir.ID() {
+		li.photo = sc.actorPhotos([]Folder{dir, showDir}, []names{n, showNames}, since)
+	} else {
+		li.photo = sc.actorPhotos([]Folder{dir}, []names{n}, since)
+	}
+
 	// Artwork.
 	var poster, backdrop, logo, still string
 	var posterAt, backdropAt, logoAt, stillAt Folder
@@ -531,7 +623,7 @@ func (sc *Scraper) local(key string, g Guess, since time.Time) localInfo {
 		pick(showDir, showNames.image("fanart", "backdrop", "background", "landscape"), &backdrop, &backdropAt)
 		pick(showDir, showNames.file("clearlogo.png", "logo.png"), &logo, &logoAt)
 	} else if single {
-		pick(dir, n.image("poster", "folder", "cover", "movie"), &poster, &posterAt)
+		pick(dir, n.image(posterNames...), &poster, &posterAt)
 		pick(dir, n.image("fanart", "backdrop", "background", "landscape"), &backdrop, &backdropAt)
 		pick(dir, n.file("clearlogo.png", "logo.png"), &logo, &logoAt)
 	}
@@ -554,12 +646,7 @@ func (sc *Scraper) copyArt(f Folder, name, tag string, since time.Time) string {
 	if f == nil || name == "" {
 		return ""
 	}
-	h := sha1.Sum([]byte(f.ID() + "/" + name))
-	ext := strings.ToLower(path.Ext(name))
-	if ext == ".jpeg" {
-		ext = ".jpg"
-	}
-	cache := hex.EncodeToString(h[:10]) + "_loc" + tag + ext
+	cache := artName(f, name, tag)
 	if fi, err := os.Stat(sc.store.ImagePath(cache)); err == nil && fi.Size() > 0 && (since.IsZero() || !fi.ModTime().Before(since)) {
 		return cache // cached, or copied already during this re-scrape (a show's poster for each episode)
 	}
@@ -568,6 +655,16 @@ func (sc *Scraper) copyArt(f Folder, name, tag string, since time.Time) string {
 		return ""
 	}
 	return cache
+}
+
+// artName is the cache name of a local picture.
+func artName(f Folder, name, tag string) string {
+	h := sha1.Sum([]byte(f.ID() + "/" + name))
+	ext := strings.ToLower(path.Ext(name))
+	if ext == ".jpeg" {
+		ext = ".jpg"
+	}
+	return hex.EncodeToString(h[:10]) + "_loc" + tag + ext
 }
 
 // applyArt lays local artwork over m.
@@ -589,10 +686,13 @@ func (li *localInfo) applyArt(m *Meta) {
 	}
 }
 
-// fromNFO builds a file's metadata from its NFOs, fetching the rest from
-// TMDB when the NFO carries an id and a key is available. ok is false
-// when the NFOs don't name the film or show.
-func (sc *Scraper) fromNFO(ctx context.Context, li *localInfo, g Guess) (Meta, bool) {
+// fromNFO builds a file's metadata from its NFOs. An NFO that names the
+// film or show is enough by itself: nothing is asked online unless
+// Config.NFOOnline wants the gaps filled (from TMDB by the NFO's id, and
+// the pictures it links to). One with only an id is looked up by it.
+// localOnly keeps off the network in any case. ok is false when the NFOs
+// don't name the film or show.
+func (sc *Scraper) fromNFO(ctx context.Context, li *localInfo, g Guess, localOnly bool) (Meta, bool) {
 	main, kind := li.movie, "movie"
 	if main == nil {
 		main, kind = li.show, "tv"
@@ -611,11 +711,6 @@ func (sc *Scraper) fromNFO(ctx context.Context, li *localInfo, g Guess) (Meta, b
 		kind = "tv"
 	}
 
-	var m Meta
-	fetched := false
-	if main != nil {
-		m, fetched = sc.byNFOIDs(ctx, main, kind, season, episode)
-	}
 	showTitle := ""
 	if main != nil {
 		showTitle = main.title()
@@ -623,17 +718,27 @@ func (sc *Scraper) fromNFO(ctx context.Context, li *localInfo, g Guess) (Meta, b
 	if showTitle == "" && li.episode != nil {
 		showTitle = strings.TrimSpace(li.episode.ShowTitle)
 	}
+	online := !localOnly && (showTitle == "" || sc.config().NFOOnline)
+	var m Meta
+	fetched := false
+	if main != nil && online {
+		m, fetched = sc.byNFOIDs(ctx, main, kind, season, episode)
+	}
 	if !fetched && showTitle == "" {
 		return Meta{}, false // only ids we can't use: match by name instead
 	}
 	if main != nil {
-		main.overlay(sc, ctx, &m)
+		main.overlay(sc, ctx, &m, li.photo, online)
 	} else {
 		m.Title = showTitle
 	}
 	if !fetched {
+		// The NFO's TMDB id says which film or show it is (0 if it has none).
 		m.Source, m.ID = "nfo", 0
 		if main != nil {
+			m.ID = atoi(main.id("tmdb"))
+		}
+		if main != nil && online {
 			p, b, l := main.remoteArt()
 			fetchImages(ctx, sc.hc, sc.store, []imgTask{
 				urlTask(p, "nfo", func(n string) { m.Poster = n }),

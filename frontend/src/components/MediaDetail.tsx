@@ -64,7 +64,7 @@ function probeToSources(item: MediaItem, p: ProbeResult): MSSource[] {
   return [{ id: item.id, name: item.title, path: item.path, container: p.format, size: p.sizeBytes || item.sizeBytes, bitrate: p.bitrateMbps ? p.bitrateMbps * 1_000_000 : undefined, streams }];
 }
 
-const sourceName = (s: string) => ({ tmdb: 'TMDB', bangumi: 'Bangumi', tvmaze: 'TVmaze', itunes: 'Apple TV', nfo: 'NFO', custom: t('common.custom') }[s] ?? s);
+const sourceName = (s: string) => ({ tmdb: 'TMDB', bangumi: 'Bangumi', tvmaze: 'TVmaze', itunes: 'Apple TV', nfo: 'NFO', local: t('detail.sourceLocal'), custom: t('common.custom') }[s] ?? s);
 
 /** The page's side padding (the same as a media server's detail pages). */
 const PAD = 40;

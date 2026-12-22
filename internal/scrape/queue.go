@@ -224,6 +224,12 @@ func (sc *Scraper) worker() {
 		}
 		sc.notifyLocked()
 		sc.mu.Unlock()
+		if err != nil {
+			// Unmatched, but with a poster of its own.
+			if p, ok := sc.Partial(it.Key); ok {
+				m, err = p, nil
+			}
+		}
 		if err == nil && counted && sc.OnUpdate != nil {
 			sc.OnUpdate(it.Key, m)
 		}

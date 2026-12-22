@@ -148,10 +148,11 @@ export function useMetaItem(item: MediaItem): MediaItem {
   return useMemo(() => withMeta(item, m), [item, m]);
 }
 
-/** Forgets the files found without a match (a key was just set), or
+/** Forgets the files found without a match (a key was just set; those
+ * with only a poster of their own included), or
  * everything (the cache was cleared), so they are asked again. */
 export function resetMetaMisses(all = false) {
-  for (const [k, v] of known) if (all || v === null) known.delete(k);
+  for (const [k, v] of known) if (all || v === null || v.source === 'local') known.delete(k);
   emit();
 }
 

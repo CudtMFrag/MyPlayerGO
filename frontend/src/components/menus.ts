@@ -149,6 +149,15 @@ export function useItemMenus() {
     ];
   };
 
+  /** What a film's menu adds when the film stands for its folder. */
+  const filmFolder = (target: FolderTarget): MenuEntry[] => {
+    const pinned = isPinned(target.kind, target.serverId, target.path);
+    return [
+      { label: t('menus.openFolder'), icon: 'folder-open', onSelect: target.open },
+      { label: pinned ? t('menus.unpinFromSidebar') : t('menus.pinToSidebar'), icon: pinned ? 'pin-off' : 'pin', onSelect: () => togglePin({ kind: target.kind, serverId: target.serverId, path: target.path, name: target.name }) },
+    ];
+  };
+
   const server = (s: MountServer, opts: { onOpen: () => void; onEdit: () => void; onDelete: () => void; onRefresh: () => void }): MenuEntry[] => [
     { label: t('common.open'), icon: 'folder-open', onSelect: opts.onOpen },
     { type: 'sep' },
@@ -162,5 +171,5 @@ export function useItemMenus() {
     { label: t('menus.removeServer'), icon: 'trash', danger: true, onSelect: opts.onDelete },
   ];
 
-  return { media, folder, server };
+  return { media, folder, filmFolder, server };
 }

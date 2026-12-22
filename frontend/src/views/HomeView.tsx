@@ -18,6 +18,7 @@ import { formatDuration } from '../data/mockData';
 import { prettyTitle } from '../lib/servers';
 import { metaToDetail, useMetaList, withMeta } from '../lib/meta';
 import { openLocalDetail } from '../lib/detail';
+import { workKey } from '../lib/workKey';
 import { profileNameLabel, t, useT, type MessageKey } from '../i18n';
 import { nameLibraries } from '../lib/libraryNames';
 import type { HistoryEntry, HomeStyle, ItemDetail, MainNavId, MediaItem, MetaView, MSHome, MSItem } from '../types/app';
@@ -368,7 +369,7 @@ const LibraryHome: React.FC<{ onOpenAddServer: () => void }> = ({ onOpenAddServe
   // poster-wall front as Jellyfin's.
   const candidates = useMemo(() => shown.flatMap((l) => l.items).sort((a, b) => (b.modTime ?? 0) - (a.modTime ?? 0)).slice(0, 48), [shown]);
   const candMetas = useMetaList(candidates);
-  const metaSig = candMetas.map((m) => (m ? `${m.source}${m.id}` : '')).join(',');
+  const metaSig = candMetas.map((m) => (m ? `${m.source}${m.id}${m.title}` : '')).join(',');
   const { heroItems, heroMetas } = useMemo(() => {
     const out: MediaItem[] = [];
     const metas: Record<string, MetaView> = {};
@@ -377,7 +378,7 @@ const LibraryHome: React.FC<{ onOpenAddServer: () => void }> = ({ onOpenAddServe
       const m = candMetas[i];
       const it = withMeta(raw, m);
       if (!it.backdropUrl || out.length >= 6) return;
-      const show = m ? `${m.source}:${m.id}` : raw.id;
+      const show = (m && workKey(m)) || raw.id;
       if (seen.has(show)) return;
       seen.add(show);
       out.push(it);

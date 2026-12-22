@@ -1,6 +1,7 @@
 import { t } from '../../i18n';
 import type { IconName } from '../../components/icons/Icon';
 import type { IptvChannel } from '../iptv';
+import { workKey } from '../workKey';
 import type { FolderShortcut, MediaItem, MetaCandidate, MountServer, MSItem } from '../../types/app';
 import { isEmptyQuery, newScoreCtx, prepare, score, type FieldInput, type Prepared, type Query } from './match';
 import type { FileIndex, Scope, SMeta } from './sources';
@@ -180,8 +181,8 @@ export function buildLibrary(media: MediaItem[], metas: Map<string, SMeta>, show
     const key = metaKeyOf(item.serverId, item.path);
     keys.add(key);
     const m = metas.get(key);
-    if (m && m.kind === 'tv' && m.season && m.episode && m.id) {
-      const sk = `${m.source || 'tmdb'}|${m.id}`;
+    const sk = m && m.kind === 'tv' && m.season && m.episode ? workKey(m) : '';
+    if (m && sk) {
       const g = series.get(sk);
       if (g) {
         g.items.push(item);
@@ -237,7 +238,7 @@ export function buildLibrary(media: MediaItem[], metas: Map<string, SMeta>, show
   const versions = new Map<string, { item: MediaItem; meta?: SMeta }[]>();
   for (const one of singles) {
     const m = one.meta;
-    const k = m && m.id ? `${m.source || 'tmdb'}|${m.kind}|${m.id}|${m.season ?? 0}|${m.episode ?? 0}` : `item|${one.item.id}`;
+    const k = m && workKey(m) ? `${workKey(m)}|${m.kind}|${m.season ?? 0}|${m.episode ?? 0}` : `item|${one.item.id}`;
     const list = versions.get(k);
     if (list) list.push(one);
     else versions.set(k, [one]);

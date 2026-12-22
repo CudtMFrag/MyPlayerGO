@@ -14,6 +14,8 @@ import { groupEpisodes, LocalSeriesPage, SeriesCard, SeriesRow } from '../compon
 import { useMetaList } from '../lib/meta';
 import { closeLocalDetail, useLocalDetail } from '../lib/detail';
 import { registerFolderItems } from '../lib/queue';
+import { refreshCovers, useCoverWall, useFolderCover, type FolderSource } from '../lib/folderCover';
+import { WallFolder } from '../components/FolderWall';
 import { getLocale, t, useT, type MessageKey } from '../i18n';
 import type { DirEntry, DirListing, MediaItem, MetaView, MountServer } from '../types/app';
 
@@ -84,7 +86,7 @@ function listingSig(l: DirListing): string {
 // has its shape (localStorage, the most recent few hundred).
 const SHAPES_KEY = 'mpg.browser.shapes';
 const SHAPES_MAX = 400;
-type Shape = [folders: number, files: number];
+type Shape = [folders: number, files: number, wall?: 1];
 
 function loadShapes(): Record<string, Shape> {
   try {
@@ -98,7 +100,7 @@ function loadShapes(): Record<string, Shape> {
 function saveShape(key: string, shape: Shape) {
   const all = loadShapes();
   const prev = all[key];
-  if (prev && prev[0] === shape[0] && prev[1] === shape[1]) return;
+  if (prev && prev[0] === shape[0] && prev[1] === shape[1] && prev[2] === shape[2]) return;
   delete all[key];
   all[key] = shape;
   const keys = Object.keys(all);
@@ -112,8 +114,10 @@ function saveShape(key: string, shape: Shape) {
 
 /** A loading folder, laid out as it will be: its last known counts in the current view. */
 const BrowseSkeleton: React.FC<{ view: ViewMode; shape?: Shape }> = ({ view, shape }) => {
-  const folders = shape ? Math.min(shape[0], 8) : 4;
-  const files = shape ? Math.min(shape[1], 12) : view === 'list' ? 6 : 8;
+  // Folders shown as posters are laid out like the films after them.
+  const wall = Boolean(shape?.[2]) && view === 'poster';
+  const folders = shape ? (wall ? 0 : Math.min(shape[0], 8)) : 4;
+  const files = shape ? Math.min(shape[1] + (wall ? shape[0] : 0), 12) : view === 'list' ? 6 : 8;
   if (view === 'list') {
     return (
       <div className="browse-skel card p-1.5">
@@ -155,10 +159,13 @@ const BrowseSkeleton: React.FC<{ view: ViewMode; shape?: Shape }> = ({ view, sha
 
 /* ---------- Folder presentations ---------- */
 
-const FolderTile: React.FC<{ entry: DirEntry; index: number; onOpen: () => void; onContextMenu: (e: React.MouseEvent) => void }> = ({ entry, index, onOpen, onContextMenu }) => {
+const FolderTile: React.FC<{ entry: DirEntry; index: number; src: FolderSource | null; onOpen: () => void; onContextMenu: (e: React.MouseEvent) => void }> = ({ entry, index, src, onOpen, onContextMenu }) => {
   const tr = useT();
+  const [ref, cover] = useFolderCover<HTMLButtonElement>(entry.kind === 'folder' ? src : null, entry.path);
+  const poster = entry.posterUrl || cover?.posterUrl;
   return (
     <button
+      ref={ref}
       type="button"
       onClick={onOpen}
       onContextMenu={onContextMenu}
@@ -166,8 +173,8 @@ const FolderTile: React.FC<{ entry: DirEntry; index: number; onOpen: () => void;
       className="folder-tile anim-item group flex h-[64px] items-center gap-3 rounded-[14px] px-3 text-left"
       style={{ '--i': index } as React.CSSProperties}
     >
-      {entry.posterUrl ? (
-        <img src={entry.posterUrl} alt="" className="h-10 w-10 shrink-0 rounded-[10px] object-cover" draggable={false} />
+      {poster ? (
+        <img src={poster} alt="" className="h-10 w-10 shrink-0 rounded-[10px] object-cover" draggable={false} />
       ) : (
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px]" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
           <Icon name={KIND_ICON[entry.kind] ?? 'folder'} level="nav" size={20} />
@@ -219,10 +226,13 @@ const LibraryCard: React.FC<{ entry: DirEntry; index: number; onOpen: () => void
   </div>
 );
 
-const FolderRow: React.FC<{ entry: DirEntry; index: number; onOpen: () => void; onContextMenu: (e: React.MouseEvent) => void }> = ({ entry, index, onOpen, onContextMenu }) => {
+const FolderRow: React.FC<{ entry: DirEntry; index: number; src: FolderSource | null; onOpen: () => void; onContextMenu: (e: React.MouseEvent) => void }> = ({ entry, index, src, onOpen, onContextMenu }) => {
   const tr = useT();
+  const [ref, cover] = useFolderCover<HTMLDivElement>(entry.kind === 'folder' ? src : null, entry.path);
+  const poster = entry.posterUrl || cover?.posterUrl;
   return (
     <div
+      ref={ref}
       role="button"
       tabIndex={0}
       onClick={onOpen}
@@ -232,7 +242,7 @@ const FolderRow: React.FC<{ entry: DirEntry; index: number; onOpen: () => void; 
       style={{ '--i': index } as React.CSSProperties}
     >
       <span className="flex h-[34px] w-[30px] shrink-0 items-center justify-center" style={{ color: 'var(--accent-ink)' }}>
-        {entry.posterUrl ? <img src={entry.posterUrl} alt="" className="h-[34px] w-[24px] rounded-[4px] object-cover" draggable={false} /> : <Icon name={KIND_ICON[entry.kind] ?? 'folder'} level="nav" size={20} />}
+        {poster ? <img src={poster} alt="" className="h-[34px] w-[24px] rounded-[4px] object-cover" draggable={false} /> : <Icon name={KIND_ICON[entry.kind] ?? 'folder'} level="nav" size={20} />}
       </span>
       <span className="t-base min-w-0 flex-1 truncate font-medium">{entry.name}</span>
       <span className="t-xs t-num min-w-[110px] shrink-0 whitespace-nowrap text-right" style={{ color: 'var(--ink-3)' }}>
@@ -497,6 +507,10 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
   useEffect(() => {
     void load(path);
   }, [path, load]);
+  const refresh = () => {
+    refreshCovers();
+    void load(path, true);
+  };
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!(loading && shownPath !== null && shownPath !== path)) {
@@ -592,6 +606,13 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
 
   const isMediaServer = server?.protocol === 'Emby' || server?.protocol === 'Jellyfin' || server?.protocol === 'Plex';
 
+  // Folders of films (or shows) with covers of their own make a poster
+  // wall; the place remembers it, so next time it comes up as one at once.
+  const coverSrc = useMemo<FolderSource | null>(() => (isMediaServer || (kind === 'server' && !server) ? null : { kind, id: targetId }), [isMediaServer, kind, server, targetId]);
+  const wallSeen = useCoverWall(coverSrc, listing?.entries);
+  const wallBefore = useMemo(() => Boolean(loadShapes()[`${kind}:${targetId}:${shownPath ?? path}`]?.[2]), [kind, targetId, shownPath, path]);
+  const wall = wallSeen ?? wallBefore;
+
   // Remember this folder's shape for its skeleton next time.
   const shapeOf = listing && shownPath !== null && !loading ? `${kind}:${targetId}:${shownPath}` : '';
   const { folders, files } = useMemo(() => {
@@ -608,8 +629,8 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
     return { folders: entries.filter(isFolder).sort(cmp), files: entries.filter((e) => !isFolder(e)).sort(cmp) };
   }, [listing, sort]);
   useEffect(() => {
-    if (shapeOf) saveShape(shapeOf, [folders.length, files.length]);
-  }, [shapeOf, folders.length, files.length]);
+    if (shapeOf) saveShape(shapeOf, wall ? [folders.length, files.length, 1] : [folders.length, files.length]);
+  }, [shapeOf, folders.length, files.length, wall]);
 
   // Episodes of one series here collapse into one card on the poster and
   // icon walls (the list keeps every file). Matches are asked for the files
@@ -675,7 +696,7 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
         { label: tr('browser.sortAsc'), checked: sort.dir === 'asc', onSelect: () => setSort({ ...sort, dir: 'asc' }) },
         { label: tr('browser.sortDesc'), checked: sort.dir === 'desc', onSelect: () => setSort({ ...sort, dir: 'desc' }) },
       ] },
-      { label: tr('common.refresh'), icon: 'rotate-cw', kbd: 'F5', onSelect: () => void load(path, true) },
+      { label: tr('common.refresh'), icon: 'rotate-cw', kbd: 'F5', onSelect: refresh },
       { type: 'sep' },
       { label: pinned ? tr('browser.unpinThisFolder') : tr('browser.pinThisFolder'), icon: pinned ? 'pin-off' : 'pin', onSelect: () => togglePin({ kind, serverId: targetId, path, name: here }) },
       ...(canHome ? [{ label: inHome ? tr('browser.removeThisFromHome') : tr('browser.addThisToHome'), icon: (inHome ? 'circle-check' : 'circle-plus') as IconName, onSelect: () => toggleHomeFolder(targetId, path) }] : []),
@@ -718,8 +739,11 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
   // the old folder's animation, as if the page had gone back to it.
   if (bodyAnim.current.key !== bodyKey) bodyAnim.current = { key: bodyKey, dir };
   const libraryFolders = view === 'list' ? [] : folders.filter((f) => f.kind === 'library' && f.posterUrl);
+  const wallFolders = view === 'poster' && wall ? folders.filter((f) => f.kind === 'folder') : [];
   const posterFolders = view === 'poster' ? folders.filter((f) => f.posterUrl && (f.kind === 'series' || f.kind === 'season')) : [];
-  const tileFolders = view === 'list' ? [] : folders.filter((f) => !posterFolders.includes(f) && !libraryFolders.includes(f));
+  const tileFolders = view === 'list' ? [] : folders.filter((f) => !posterFolders.includes(f) && !libraryFolders.includes(f) && !(wallFolders.length && f.kind === 'folder'));
+  // A wall of many folders grows as it is scrolled, before the files after it.
+  const wallMore = wallFolders.length > limit;
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-2">
@@ -748,7 +772,7 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
           { value: 'list', label: tr('browser.view.list'), icon: 'list' },
         ]}
       />
-      <IconButton icon="rotate-cw" label={tr('common.refresh')} tipSide="bottom" size="sm" onClick={() => void load(path, true)} />
+      <IconButton icon="rotate-cw" label={tr('common.refresh')} tipSide="bottom" size="sm" onClick={refresh} />
       {server && <IconButton icon="pencil" label={tr('browser.editConnection')} tipSide="bottom" size="sm" onClick={() => onEditServer(server)} />}
       {canHome && (
         <button
@@ -804,7 +828,7 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
         ) : view === 'list' ? (
           <div className="card p-1.5">
             {folders.map((f, i) => (
-              <FolderRow key={f.path} entry={f} index={i} onOpen={() => go(f.path)} onContextMenu={folderMenu(f)} />
+              <FolderRow key={f.path} entry={f} index={i} src={coverSrc} onOpen={() => go(f.path)} onContextMenu={folderMenu(f)} />
             ))}
             {files.slice(0, limit).map((f, i) => {
               // Episodes of one series: a single row in the first one's place.
@@ -843,12 +867,12 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
                 </div>
                 <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
                   {tileFolders.map((f, i) => (
-                    <FolderTile key={f.path} entry={f} index={i} onOpen={() => go(f.path)} onContextMenu={folderMenu(f)} />
+                    <FolderTile key={f.path} entry={f} index={i} src={coverSrc} onOpen={() => go(f.path)} onContextMenu={folderMenu(f)} />
                   ))}
                 </div>
               </section>
             )}
-            {(posterFolders.length > 0 || files.length > 0) && (
+            {(posterFolders.length > 0 || wallFolders.length > 0 || files.length > 0) && (
               <section>
                 {(tileFolders.length > 0 || posterFolders.length > 0) && files.length > 0 && (
                   <div className="t-xs mb-2.5 font-semibold tracking-[0.03em]" style={{ color: 'var(--ink-3)' }}>
@@ -860,7 +884,8 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
                     {posterFolders.map((f, i) => (
                       <FolderPoster key={f.path} entry={f} index={i} onOpen={() => go(f.path)} onContextMenu={folderMenu(f)} />
                     ))}
-                    {files.slice(0, limit).map((f, i) =>
+                    {coverSrc && wallFolders.slice(0, limit).map((f, i) => <WallFolder key={f.path} entry={f} index={i} src={coverSrc} onOpen={() => go(f.path)} onContextMenu={folderMenu(f)} />)}
+                    {(wallMore ? [] : files.slice(0, limit)).map((f, i) =>
                       f.media?.episodeLabel && isMediaServer ? null : seriesCard(f, i + posterFolders.length) ?? (
                       <PosterCard
                         key={f.path}
@@ -884,7 +909,7 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
                     ))}
                   </div>
                 )}
-                {files.length > limit && <div ref={sentinel} className="h-10" />}
+                {(files.length > limit || wallMore) && <div ref={sentinel} className="h-10" />}
               </section>
             )}
           </div>

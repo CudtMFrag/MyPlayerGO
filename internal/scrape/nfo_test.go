@@ -32,6 +32,8 @@ func (f memFolder) Parent() Folder {
 	return memFolder{f.fs, path.Dir(f.dir)}
 }
 
+func (f memFolder) Sub(name string) Folder { return memFolder{f.fs, path.Join(f.dir, name)} }
+
 func (f memFolder) List() ([]DirEntry, error) {
 	f.fs.lists.Add(1)
 	seen := map[string]bool{}

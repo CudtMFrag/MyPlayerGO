@@ -51,3 +51,39 @@ func TestSideFolderLocal(t *testing.T) {
 		t.Errorf("smb parent: %+v", sp)
 	}
 }
+
+// A folder reached by browsing is the same one (same cache id) as the
+// folder of a file in it.
+func TestBrowsedFolder(t *testing.T) {
+	root := t.TempDir()
+	for _, c := range []struct {
+		srv  store.MountServer
+		item string
+	}{
+		{store.MountServer{ID: "l", Protocol: "本地", Path: root}, filepath.Join(root, "Films", "A (2010)", "A.mkv")},
+		{store.MountServer{ID: "s", Protocol: "SMB", Host: "nas", Path: "/video"}, "smb://nas/video/Films/A (2010)/A.mkv"},
+		{store.MountServer{ID: "f", Protocol: "SFTP", Host: "nas", Path: "/data"}, "sftp://nas/data/Films/A (2010)/A.mkv"},
+		{store.MountServer{ID: "d", Protocol: "WebDAV", Host: "nas", Port: 5005, Path: "/dav"}, "https://nas:5005/dav/Films/A%20(2010)/A.mkv"},
+	} {
+		b, err := BrowsedFolder(c.srv, "/Films/A (2010)")
+		if err != nil {
+			t.Fatalf("%s: %v", c.srv.Protocol, err)
+		}
+		f, _, err := SideFolderOf(c.srv, c.item)
+		if err != nil {
+			t.Fatalf("%s item: %v", c.srv.Protocol, err)
+		}
+		if b.Name() != "A (2010)" || f.Name() != b.Name() {
+			t.Errorf("%s names: %q %q", c.srv.Protocol, b.Name(), f.Name())
+		}
+		if b.ID() != f.ID() {
+			t.Errorf("%s ids: %q %q", c.srv.Protocol, b.ID(), f.ID())
+		}
+		if n := b.Sub(".actors").Name(); n != ".actors" {
+			t.Errorf("%s sub: %q", c.srv.Protocol, n)
+		}
+	}
+	if _, err := BrowsedFolder(store.MountServer{Protocol: "SMB", Host: "nas"}, "/"); err == nil {
+		t.Error("a list of shares is no folder")
+	}
+}

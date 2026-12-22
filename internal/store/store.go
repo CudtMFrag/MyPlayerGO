@@ -372,6 +372,9 @@ type SoftwareSettings struct {
 	// ScrapeAuto matches files as they are shown; off, files are matched
 	// only when the user asks (a folder's 刮削 action, 重新刮削).
 	ScrapeAuto bool `json:"scrapeAuto"`
+	// ScrapeNFOOnline fills what an NFO next to a film lacks (artwork, cast,
+	// story) from the network; off, the NFO is used as it is.
+	ScrapeNFOOnline bool `json:"scrapeNfoOnline"`
 	// ScrapeLanguage is the language of scraped titles and overviews
 	// ("zh-CN", "zh-TW", "zh-HK", "en-US", "ja-JP", "ko-KR"; "" = zh-CN).
 	// ScrapeRegion is the country whose release titles/dates are preferred

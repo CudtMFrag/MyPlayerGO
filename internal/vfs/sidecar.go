@@ -141,6 +141,45 @@ func (f SideFolder) Parent() (SideFolder, bool) {
 	return SideFolder{}, false
 }
 
+// Sub is the folder called name in this one.
+func (f SideFolder) Sub(name string) SideFolder {
+	out := f
+	switch f.kind {
+	case "local":
+		out.path = filepath.Join(f.path, name)
+	case "dav":
+		out.path = strings.TrimSuffix(f.path, "/") + "/" + url.PathEscape(name) + "/"
+	default:
+		out.path = strings.TrimSuffix(f.path, "/") + "/" + name
+	}
+	return out
+}
+
+// BrowsedFolder is the folder at a browsing path of a server (as Entry.Path
+// has it); an error for media servers and for an SMB server's list of shares.
+func BrowsedFolder(srv store.MountServer, p string) (SideFolder, error) {
+	switch {
+	case srv.Protocol == "SMB":
+		share, rel := smbLocate(srv, p)
+		if share == "" {
+			return SideFolder{}, ErrSideUnsupported
+		}
+		return SideFolder{kind: "smb", srv: srv, path: strings.Trim(share+"/"+rel, "/")}, nil
+	case srv.Protocol == "WebDAV":
+		u, err := url.Parse(webdavURL(srv, p))
+		if err != nil {
+			return SideFolder{}, err
+		}
+		u.RawPath = "" // escaped as SideFolderOf does
+		return SideFolder{kind: "dav", srv: srv, path: u.String()}, nil
+	case srv.Protocol == "本地":
+		return SideFolder{kind: "local", path: filepath.Join(localRoot(srv), filepath.FromSlash(strings.Trim(p, "/")))}, nil
+	case IsRemoteFS(srv.Protocol):
+		return SideFolder{kind: "rfs", srv: srv, path: rfsBrowse(srv, p)}, nil
+	}
+	return SideFolder{}, ErrSideUnsupported
+}
+
 // List names the folder's files and sub-folders.
 func (f SideFolder) List() ([]SideEntry, error) {
 	switch f.kind {

@@ -3,6 +3,7 @@ import { desktopBridge, isMacOS, isMyGoDesktop, onDesktopEvent } from '../../lib
 import { featuresFromSnapshot } from '../../lib/features';
 import { fileName, metaKey, scrapable } from '../../lib/meta';
 import { prettyTitle } from '../../lib/servers';
+import { idSource } from '../../lib/workKey';
 import { t } from '../../i18n';
 import type { HistoryEntry, ItemDetail, MediaItem, MetaView, MountServer, MpvLiveSnapshot } from '../../types/app';
 import { mockCall } from './ticketMock';
@@ -368,7 +369,7 @@ export async function buildDraft(src: DraftSource, ctx: DraftContext): Promise<D
     if (ep) episode = `S${String(meta.season).padStart(2, '0')}E${String(meta.episode).padStart(2, '0')}${meta.episodeTitle && meta.episodeTitle !== meta.title ? ` ${meta.episodeTitle}` : ''}`;
     poster = poster || meta.posterUrl || '';
     logo = logo || meta.logoUrl || '';
-    if (meta.source === 'tmdb' && meta.id > 0) link = `https://www.themoviedb.org/${meta.kind === 'tv' ? 'tv' : 'movie'}/${meta.id}`;
+    if (idSource(meta) === 'tmdb' && meta.id > 0) link = `https://www.themoviedb.org/${meta.kind === 'tv' ? 'tv' : 'movie'}/${meta.id}`;
   } else if (detail) {
     const ep = detail.type === 'Episode' && detail.seriesName;
     kind = ep ? 'episode' : 'movie';

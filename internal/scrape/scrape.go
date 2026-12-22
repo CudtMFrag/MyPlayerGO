@@ -28,13 +28,14 @@ type Config struct {
 	TVmazeBase  string       // default "https://api.tvmaze.com"
 	ITunesBase  string       // default "https://itunes.apple.com"
 	Client      *http.Client // nil = a client with 15s timeout
+	NFOOnline   bool         // fill what an NFO lacks from the network (off: an NFO is used as it is)
 }
 
 type Person struct{ Name, Role, Profile string } // Profile: cached image file name or ""
 
 type Meta struct {
-	Source                               string // "tmdb" | "bangumi" | "tvmaze" | "itunes"
-	ID                                   int    // the source's own id
+	Source                               string // "tmdb" | "bangumi" | "tvmaze" | "itunes" | "nfo" | "custom" | "local" (only artwork next to the file)
+	ID                                   int    // the source's own id ("nfo": TMDB's, 0 if the NFO has none)
 	Kind                                 string // "movie" | "tv"
 	Title, OriginalTitle                 string
 	Year                                 int
@@ -99,6 +100,9 @@ type Scraper struct {
 	flight    map[string]*flightCall
 	limits    map[string]*limiter
 	dirs      map[string]dirCache
+	partial   map[string]Meta // unmatched files with artwork of their own (see Partial)
+	locals    map[string]bool // keys ReadLocal is on
+	localSem  chan struct{}
 	q         queueState
 	cond      *sync.Cond
 }
@@ -124,6 +128,9 @@ func New(store *Store, cfg func() Config) *Scraper {
 		flight:    map[string]*flightCall{},
 		limits:    map[string]*limiter{},
 		dirs:      map[string]dirCache{},
+		partial:   map[string]Meta{},
+		locals:    map[string]bool{},
+		localSem:  make(chan struct{}, localReaders),
 	}
 	sc.q.pending = map[string]*queued{}
 	sc.q.active = map[string]*queued{}
@@ -347,6 +354,7 @@ func (sc *Scraper) auto(ctx context.Context, key, fileName string, force bool) (
 		return old, nil
 	}
 	var since time.Time
+	var failed error // it failed lately: only what lies next to the file is read
 	if force {
 		if t, ok := ctx.Value(freshKey{}).(time.Time); ok {
 			since = t
@@ -356,13 +364,13 @@ func (sc *Scraper) auto(ctx context.Context, key, fileName string, force bool) (
 		}
 	} else {
 		if t := sc.store.failedSince(key); t > 0 && sc.nowMs()-t < failTTL.Milliseconds() {
-			return Meta{}, ErrNoMatch
+			failed = ErrNoMatch
 		}
 		sc.mu.Lock()
 		tf, ok := sc.transient[key]
 		sc.mu.Unlock()
 		if ok && sc.now().Before(tf.until) {
-			return Meta{}, tf.err
+			failed = tf.err
 		}
 	}
 	g := guessFor(key, fileName)
@@ -374,6 +382,7 @@ func (sc *Scraper) auto(ctx context.Context, key, fileName string, force bool) (
 		}
 		sc.mu.Lock()
 		delete(sc.transient, key)
+		delete(sc.partial, key)
 		sc.mu.Unlock()
 		return m, nil
 	}
@@ -387,9 +396,13 @@ func (sc *Scraper) auto(ctx context.Context, key, fileName string, force bool) (
 		li.applyArt(&m)
 		return put(m)
 	}
-	if m, ok := sc.fromNFO(ctx, &li, g); ok {
+	if m, ok := sc.fromNFO(ctx, &li, g, failed != nil); ok {
 		li.applyArt(&m)
 		return put(m)
+	}
+	sc.setPartial(key, &li, g)
+	if failed != nil {
+		return Meta{}, failed
 	}
 	if !g.Matchable() {
 		return Meta{}, sc.noMatch(key, had && force)

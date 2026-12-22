@@ -13,6 +13,7 @@ import { CopyName, Overview } from './ms/MSPages';
 import { useImmersive } from './ms/msCore';
 import { showsScrapedTitle, useMeta, withMeta } from '../lib/meta';
 import { openLocalDetail, useLocalDetail } from '../lib/detail';
+import { workKey } from '../lib/workKey';
 import { DownloadButton, SeasonDownloads } from './DownloadControls';
 import { canDownload, requestFromItem } from '../lib/downloads';
 import { INITIAL_MEDIA } from '../data/mockData';
@@ -25,7 +26,7 @@ import type { HistoryEntry, MediaItem, MetaView } from '../types/app';
  */
 
 export interface LocalSeriesGroup {
-  /** "<source>|<show id>". */
+  /** The show (lib/workKey). */
   key: string;
   /** The first episode's match: the show's title, artwork and story. */
   meta: MetaView;
@@ -35,8 +36,8 @@ export interface LocalSeriesGroup {
 
 /** The series a match is an episode of, or "" (a film, a show's page). */
 export function seriesKey(m: MetaView | null | undefined): string {
-  if (!m || m.kind !== 'tv' || !m.season || !m.episode || !m.id) return '';
-  return `${m.source || 'tmdb'}|${m.id}`;
+  if (!m || m.kind !== 'tv' || !m.season || !m.episode) return '';
+  return workKey(m);
 }
 
 /**
