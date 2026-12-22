@@ -134,14 +134,14 @@ export const OnlineSubsSheet: React.FC<{ subs: OnlineSubs | null; onPlay: () => 
         </>
       }
     >
-      <div className="sf">
+      <div className="osub">
         <SubSearchField s={s} />
         <div className="mt-3 mb-3.5">
           <SubSources
             s={s}
             onKey={() => {
               close();
-              openSettingsSection('playback', setNav);
+              openSettingsSection('fonts', setNav);
             }}
           />
         </div>

@@ -1642,7 +1642,7 @@ export const enUS = {
       general: 'General',
       playback: 'Playback',
       shortcuts: 'Shortcuts',
-      fonts: 'Subtitle Fonts',
+      fonts: 'Subtitles',
       library: 'Library & Cache',
       lab: 'Extensions',
       account: 'Account',
@@ -1840,6 +1840,7 @@ export const enUS = {
       keyMouseBack: 'Mouse Back',
     },
     fonts: {
+      groupLoad: 'Language & Loading',
       groupFolders: 'External Font Folders',
       activeFamilies: '{count, plural, one {# family} other {# families}} active',
       folderPlaceholder: 'D:\\Fonts\\ASS',

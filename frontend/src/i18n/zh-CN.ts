@@ -1641,7 +1641,7 @@ export const zhCN = {
       general: '常规',
       playback: '播放',
       shortcuts: '快捷键',
-      fonts: '字幕字体',
+      fonts: '字幕',
       library: '媒体库与缓存',
       lab: '扩展插件',
       account: '账号',
@@ -1839,6 +1839,7 @@ export const zhCN = {
       keyMouseBack: '鼠标侧键',
     },
     fonts: {
+      groupLoad: '语言与加载',
       groupFolders: '外挂字体目录',
       activeFamilies: '已激活 {count} 个字族',
       folderPlaceholder: 'D:\\Fonts\\ASS',

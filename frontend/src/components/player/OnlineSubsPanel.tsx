@@ -29,7 +29,7 @@ export const OnlineSubsPanel: React.FC<{ onBack: () => void; maxH: number }> = (
     if (save) setNote({ text: t(r.place === 'beside' ? 'onlineSubs.savedBeside' : 'onlineSubs.savedApp') });
   };
   return (
-    <div className="sf flex flex-col" style={{ height: Math.min(maxH, 560) }}>
+    <div className="osub flex flex-col" style={{ height: Math.min(maxH, 560) }}>
       <PanelHead title={t('onlineSubs.title')} onBack={onBack} />
       <div className="shrink-0 space-y-2.5 px-3 pb-2.5">
         <SubSearchField s={s} />
@@ -38,7 +38,7 @@ export const OnlineSubsPanel: React.FC<{ onBack: () => void; maxH: number }> = (
       <div className="scroll-area min-h-0 flex-1 px-1.5 pb-2" style={{ scrollbarGutter: 'auto' }}>
         <SubRows compact s={s} filmSec={film?.durationSec ?? 0} picked={picked} onPick={pick} onError={(text) => setNote({ text, bad: true })} />
       </div>
-      <div className="sf-note" data-open={note ? '' : undefined} data-bad={note?.bad || undefined}>
+      <div className="osub-note" data-open={note ? '' : undefined} data-bad={note?.bad || undefined}>
         <span>{note?.text}</span>
       </div>
     </div>

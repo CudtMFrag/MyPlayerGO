@@ -44,8 +44,8 @@ const SECTIONS: { id: Section; labelKey: MessageKey; icon: IconName }[] = [
   { id: 'appearance', labelKey: 'settings.sections.appearance', icon: 'appearance' },
   { id: 'general', labelKey: 'settings.sections.general', icon: 'settings' },
   { id: 'playback', labelKey: 'settings.sections.playback', icon: 'play' },
+  { id: 'fonts', labelKey: 'settings.sections.fonts', icon: 'subtitles' },
   { id: 'shortcuts', labelKey: 'settings.sections.shortcuts', icon: 'text-cursor' },
-  { id: 'fonts', labelKey: 'settings.sections.fonts', icon: 'type' },
   { id: 'library', labelKey: 'settings.sections.library', icon: 'database' },
   { id: 'lab', labelKey: 'settings.sections.lab', icon: 'wand' },
   { id: 'account', labelKey: 'settings.sections.account', icon: 'user' },
@@ -1863,16 +1863,10 @@ export const SettingsView: React.FC = () => {
                 icon="audio-lines"
                 label={tr('settings.playback.prefAudioLabel')}
                 description={tr('settings.playback.prefAudioDesc')}
+                last
                 control={<LangOrder label={tr('settings.playback.prefAudioLabel')} allowOrig value={settings.audioLangs} onChange={(audioLangs) => updateSettings({ audioLangs })} />}
               />
-              <SettingRow
-                icon="subtitles"
-                label={tr('settings.playback.prefSubLabel')}
-                control={<LangOrder label={tr('settings.playback.prefSubLabel')} value={settings.subLangs} onChange={(subLangs) => updateSettings({ subLangs })} />}
-              />
-              <SettingRow icon="folder-open" label={tr('settings.playback.autoExternalSubLabel')} last control={<Switch checked={settings.autoLoadExternalSub} onChange={(autoLoadExternalSub) => updateSettings({ autoLoadExternalSub })} ariaLabel={tr('settings.playback.autoExternalSubAria')} />} />
             </SettingGroup>
-            <OnlineSubKeys />
             <SettingGroup title={tr('settings.playback.groupSeek')}>
               <SettingRow
                 icon="fast-forward"
@@ -2033,6 +2027,15 @@ export const SettingsView: React.FC = () => {
 
         {section === 'fonts' && (
           <>
+            <SettingGroup title={tr('settings.fonts.groupLoad')}>
+              <SettingRow
+                icon="subtitles"
+                label={tr('settings.playback.prefSubLabel')}
+                control={<LangOrder label={tr('settings.playback.prefSubLabel')} value={settings.subLangs} onChange={(subLangs) => updateSettings({ subLangs })} />}
+              />
+              <SettingRow icon="folder-open" label={tr('settings.playback.autoExternalSubLabel')} last control={<Switch checked={settings.autoLoadExternalSub} onChange={(autoLoadExternalSub) => updateSettings({ autoLoadExternalSub })} ariaLabel={tr('settings.playback.autoExternalSubAria')} />} />
+            </SettingGroup>
+            <OnlineSubKeys />
             <SettingGroup title={tr('settings.fonts.groupFolders')} action={<Badge tone="accent">{tr('settings.fonts.activeFamilies', { count: availableFontFamilies.size })}</Badge>}>
               <form
                 onSubmit={(e) => {

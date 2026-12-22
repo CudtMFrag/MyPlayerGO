@@ -23,7 +23,7 @@ export const SubSearchField: React.FC<{ s: SubSearch }> = ({ s }) => {
   const input = useRef<HTMLInputElement | null>(null);
   return (
     <form
-      className="sf-field"
+      className="osub-field"
       onSubmit={(e) => {
         e.preventDefault();
         s.search(s.query.trim());
@@ -31,7 +31,7 @@ export const SubSearchField: React.FC<{ s: SubSearch }> = ({ s }) => {
     >
       <Glyph name="search" size={15} strokeWidth={2} />
       <input ref={input} value={s.query} placeholder={t('onlineSubs.query')} aria-label={t('onlineSubs.query')} spellCheck={false} autoComplete="off" onChange={(e) => s.setQuery(e.target.value)} />
-      <span className="sf-slot" data-open={s.query ? '' : undefined}>
+      <span className="osub-slot" data-open={s.query ? '' : undefined}>
         <span>
           <IconButton
             glyph="x"
@@ -63,21 +63,21 @@ export const SubSources: React.FC<{ s: SubSearch; onKey?: () => void }> = ({ s, 
           <button
             key={x.id}
             type="button"
-            className="sf-chip"
+            className="osub-chip"
             data-on={on || undefined}
             data-locked={!x.ready || undefined}
             aria-pressed={on}
             data-tip={!x.ready ? t('onlineSubs.needKey') : x.error || undefined}
             onClick={() => (x.ready ? s.toggle(x.id) : onKey?.())}
           >
-            <span className="sf-slot" data-side="start" data-open={on || !x.ready || undefined}>
+            <span className="osub-slot" data-side="start" data-open={on || !x.ready || undefined}>
               <span>
                 <Glyph name={x.ready ? 'check' : 'plus'} size={12} strokeWidth={2.4} />
               </span>
             </span>
             {nameOf(x.id)}
-            <span className="sf-slot" data-side="end" data-open={(on && x.phase !== 'idle') || undefined}>
-              <span>{x.phase === 'busy' ? <i className="sf-spin" /> : x.phase === 'error' ? <Glyph name="x" size={11} strokeWidth={2.4} /> : <span className="sf-count">{x.count}</span>}</span>
+            <span className="osub-slot" data-side="end" data-open={(on && x.phase !== 'idle') || undefined}>
+              <span>{x.phase === 'busy' ? <i className="osub-spin" /> : x.phase === 'error' ? <Glyph name="x" size={11} strokeWidth={2.4} /> : <span className="osub-count">{x.count}</span>}</span>
             </span>
           </button>
         );
@@ -123,54 +123,54 @@ export const SubRows: React.FC<{
   };
   if (s.rows === null)
     return (
-      <div className="sf-empty sf-wait">
-        <i className="sf-spin" style={{ width: 20, height: 20, borderWidth: 2 }} />
+      <div className="osub-empty osub-wait">
+        <i className="osub-spin" style={{ width: 20, height: 20, borderWidth: 2 }} />
       </div>
     );
   if (!s.rows.length) {
     const failed = s.sources.find((x) => x.phase === 'error');
     const none = !s.sources.some((x) => x.on && x.ready);
     return (
-      <div className="sf-empty" key={none ? 'none' : 'empty'}>
+      <div className="osub-empty" key={none ? 'none' : 'empty'}>
         <Icon name="subtitles" size={26} still />
         {none ? t('onlineSubs.noSource') : failed ? failed.error : t('onlineSubs.empty')}
       </div>
     );
   }
   return (
-    <div ref={box} className="sf-list" data-stale={s.stale || undefined}>
+    <div ref={box} className="osub-list" data-stale={s.stale || undefined}>
       {s.rows.map((x, i) => {
         const mine = picked?.id === x.id;
         const using = busy?.id === x.id && !busy.save;
         const dead = bad.has(x.id);
         const off = filmSec > 0 && x.durationSec > filmSec + 60;
         return (
-          <div key={x.id} data-glide={x.id} data-picked={mine || undefined} data-bad={dead || undefined} data-tap={compact || undefined} className="sf-row sf-enter" style={{ '--i': i } as React.CSSProperties} onClick={compact ? () => !mine && pick(x, false) : undefined}>
-            <span className="sf-tile" aria-hidden="true">
-              <span>{compact && using ? <i className="sf-spin" style={{ width: 13, height: 13 }} /> : LANG_TILE[x.lang] ?? <Icon name="subtitles" size={compact ? 14 : 17} still />}</span>
+          <div key={x.id} data-glide={x.id} data-picked={mine || undefined} data-bad={dead || undefined} data-tap={compact || undefined} className="osub-row osub-enter" style={{ '--i': i } as React.CSSProperties} onClick={compact ? () => !mine && pick(x, false) : undefined}>
+            <span className="osub-tile" aria-hidden="true">
+              <span>{compact && using ? <i className="osub-spin" style={{ width: 13, height: 13 }} /> : LANG_TILE[x.lang] ?? <Icon name="subtitles" size={compact ? 14 : 17} still />}</span>
               <span>
                 <Glyph name="check" size={compact ? 14 : 16} strokeWidth={2.4} />
               </span>
             </span>
             <span className="min-w-0 flex-1">
-              <span className="sf-name block">{x.name}</span>
-              <span className="sf-meta">
-                {x.best && <span className="sf-fit">{t('onlineSubs.fits')}</span>}
+              <span className="osub-name block">{x.name}</span>
+              <span className="osub-meta">
+                {x.best && <span className="osub-fit">{t('onlineSubs.fits')}</span>}
                 {many && <span>{nameOf(x.source)}</span>}
                 {x.ext && <span>{x.ext.toUpperCase()}</span>}
                 {x.durationSec > 0 && <span style={off ? { color: 'var(--warn)' } : undefined}>{formatDuration(x.durationSec)}</span>}
               </span>
             </span>
             {!compact && (
-            <button type="button" className="sf-use" disabled={Boolean(busy) || mine || dead} onClick={() => pick(x, false)}>
-              <span className="sf-swap" data-hidden={using || mine || undefined}>
+            <button type="button" className="osub-use" disabled={Boolean(busy) || mine || dead} onClick={() => pick(x, false)}>
+              <span className="osub-swap" data-hidden={using || mine || undefined}>
                 {t('onlineSubs.use')}
               </span>
-              <span className="sf-swap" data-hidden={using || !mine || undefined}>
+              <span className="osub-swap" data-hidden={using || !mine || undefined}>
                 {t('onlineSubs.inUse')}
               </span>
-              <span className="sf-swap" data-hidden={!using || undefined}>
-                <i className="sf-spin block" style={{ width: 14, height: 14 }} />
+              <span className="osub-swap" data-hidden={!using || undefined}>
+                <i className="osub-spin block" style={{ width: 14, height: 14 }} />
               </span>
             </button>
             )}
