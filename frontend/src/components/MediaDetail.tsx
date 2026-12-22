@@ -14,7 +14,9 @@ import { qualityChips } from './MediaCard';
 import { CopyName, MediaInfo, Overview } from './ms/MSPages';
 import { useImmersive } from './ms/msCore';
 import type { ItemDetail, MediaItem, MSSource, MSStream, ProbeResult } from '../types/app';
-import { metaToDetail, useMeta, withMeta } from '../lib/meta';
+import { useFullBackdrop } from '../lib/backdrop';
+import { metaKey, metaToDetail, useMeta, withMeta } from '../lib/meta';
+import { resumeSec, watchProgress } from '../lib/resume';
 import { ticketable, useMakeTicket } from './ticket/TicketSheet';
 import { sourceFromItem } from './ticket/ticketModel';
 import { DownloadButton } from './DownloadControls';
@@ -133,11 +135,12 @@ export const MediaDetail: React.FC<{ item: MediaItem; onBack: () => void }> = ({
 
   // A media server's details, else what was scraped for the file.
   const d = serverDetail ?? (scraped ? metaToDetail(scraped, rawItem.title) : null);
-  const backdrop = d?.backdropUrl || item.backdropUrl;
+  const backdrop = useFullBackdrop(d?.backdropUrl || item.backdropUrl, scraped && !serverDetail ? metaKey(rawItem) : undefined);
   const poster = d?.posterUrl || item.posterUrl;
   const logo = d?.logoUrl || item.logoUrl;
-  const progress = item.progress > 0.02 && item.progress < 0.95 ? item.progress : 0;
-  const resumeAt = progress > 0 ? Math.round(item.durationSec * progress) : 0;
+  const at = watchProgress(item, history);
+  const progress = at > 0.02 && at < 0.95 ? at : 0;
+  const resumeAt = progress > 0 ? resumeSec(item, history) : 0;
   const fav = favoriteIds.has(item.id);
   const { isWatched, setWatched } = useWatchedMarks();
   const watched = isWatched(rawItem);
@@ -235,7 +238,7 @@ export const MediaDetail: React.FC<{ item: MediaItem; onBack: () => void }> = ({
               {progress > 0 && <span className="resume-fill" style={{ transform: `scaleX(${progress})` }} />}
               <span className="relative flex items-center gap-2">
                 <Icon name="play" size={17} still />
-                {progress > 0 ? t('detail.resumeAt', { time: formatDuration(resumeAt) }) : t('common.play')}
+                {progress > 0 ? (resumeAt > 0 ? t('detail.resumeAt', { time: formatDuration(resumeAt) }) : t('menus.continuePlay')) : t('common.play')}
               </span>
             </button>
             {progress > 0 && <IconButton icon="rewind" label={t('detail.fromStart')} size="lg" className="detail-glass" onClick={() => playItem(item, { fromStart: true })} />}

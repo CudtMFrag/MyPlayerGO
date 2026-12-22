@@ -194,6 +194,7 @@ func scanRoot(srv store.MountServer, gatewayBase, root string, limit int) ([]Med
 				if m.ModTime == 0 {
 					m.ModTime = e.ModTime
 				}
+				m.Dir = n.path
 				out = append(out, m)
 				if len(out) >= limit {
 					break

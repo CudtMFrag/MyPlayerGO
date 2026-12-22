@@ -288,6 +288,7 @@ export const desktopBridge = {
   // Scraping
   metaLookup: (reqs: { key: string; name: string }[]) => rpc<Record<string, MetaView>>('MetaLookup', reqs),
   metaSearch: (query: string, year: number, kind: string, source = '') => rpc<MetaCandidate[]>('MetaSearch', query, year, kind, source),
+  metaBackdrop: (key: string) => rpc<string>('MetaBackdrop', key),
   metaGuess: (name: string) => rpc<MetaGuess>('MetaGuess', name),
   metaApply: (key: string, source: string, kind: string, id: number, season: number, episode: number) => rpc<MetaView>('MetaApply', key, source || 'tmdb', kind, id, season, episode),
   metaProviders: () => rpc<MetaProvider[]>('MetaProviders'),

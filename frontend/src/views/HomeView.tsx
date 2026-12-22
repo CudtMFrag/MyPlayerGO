@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppStore';
 import { desktopBridge, modKbd } from '../lib/bridge';
 import { Glyph, Icon, type IconName } from '../components/icons/Icon';
@@ -16,12 +16,17 @@ import { MSLibraryCard, MSPosterCard, MSThumbCard } from '../components/ms/MSCar
 import { homeCache } from './MediaServerView';
 import { formatDuration } from '../data/mockData';
 import { prettyTitle } from '../lib/servers';
-import { metaToDetail, useMetaList, withMeta } from '../lib/meta';
+import { metaKey, metaToDetail, useMetaList, withMeta } from '../lib/meta';
 import { openLocalDetail } from '../lib/detail';
 import { workKey } from '../lib/workKey';
 import { profileNameLabel, t, useT, type MessageKey } from '../i18n';
 import { nameLibraries } from '../lib/libraryNames';
-import type { HistoryEntry, HomeStyle, ItemDetail, MainNavId, MediaItem, MetaView, MSHome, MSItem } from '../types/app';
+import { useFullBackdrop } from '../lib/backdrop';
+import { useFolderCover } from '../lib/folderCover';
+import { resumeSec, watchProgress } from '../lib/resume';
+import { shelfUnits, type ShelfShow, type ShelfUnit } from '../lib/shelf';
+import { FolderShowPage, ShowFolder, useShowMeta } from '../components/FolderShow';
+import type { DirEntry, HistoryEntry, HomeStyle, ItemDetail, MainNavId, MediaItem, MetaView, MSHome, MSItem } from '../types/app';
 
 const THEMES: MediaItem['posterTheme'][] = [
   { base: '#121820', mid: '#2c465d', accent: '#7ea8be', highlight: '#e6eff4', motif: 'wave' },
@@ -108,6 +113,8 @@ interface Library {
   shortcutId?: string;
   path: string;
   items: MediaItem[];
+  /** The same as the shelf shows them: a show is one. */
+  units: ShelfUnit[];
 }
 
 function useLibraries(): Library[] {
@@ -123,12 +130,15 @@ function useLibraries(): Library[] {
       if (!l) {
         // A folder shortcut's items without a library of their own are its library.
         const sc = m.shortcutId ? shortcuts.find((x) => x.id === m.shortcutId) : undefined;
-        l = { key, name: m.library || sc?.name || srv?.name || t('common.library'), serverId: m.serverId, shortcutId: m.shortcutId, path: m.libraryPath ?? sc?.path ?? '/', items: [] };
+        l = { key, name: m.library || sc?.name || srv?.name || t('common.library'), serverId: m.serverId, shortcutId: m.shortcutId, path: m.libraryPath ?? sc?.path ?? '/', items: [], units: [] };
         seen.set(key, l);
       }
       l.items.push(m);
     }
-    for (const l of seen.values()) l.items.sort((a, b) => (b.modTime ?? 0) - (a.modTime ?? 0));
+    for (const l of seen.values()) {
+      l.items.sort((a, b) => (b.modTime ?? 0) - (a.modTime ?? 0));
+      l.units = shelfUnits(l.items);
+    }
     return nameLibraries(
       [...seen.values()],
       (id) => servers.find((x) => x.id === id)?.name ?? '',
@@ -174,10 +184,16 @@ function dailyPicks<T>(items: T[], n: number): T[] {
 
 const HERO_MS = 8000;
 
+/** A slide's picture, at full size once it is on (or next). */
+const HeroArt: React.FC<{ item: MediaItem; near: boolean; scraped: boolean }> = ({ item, near, scraped }) => {
+  const src = useFullBackdrop(item.backdropUrl, near && scraped ? metaKey(item) : undefined);
+  return src ? <img src={src} alt="" draggable={false} className="h-full w-full object-cover" /> : <PosterArt media={item} aspect="wide" bare className="h-full w-full" />;
+};
+
 /** The newest films with real backdrops, crossfading, with a library switcher. */
 const LibraryHero: React.FC<{ items: MediaItem[]; metas?: Record<string, MetaView>; libraries: { key: string; name: string }[]; library: string; onLibrary: (k: string) => void; onOpen: (m: MediaItem) => void }> = ({ items, metas = {}, libraries, library, onLibrary, onOpen }) => {
   const tr = useT();
-  const { playItem, isDesktop } = useApp();
+  const { playItem, isDesktop, history } = useApp();
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [details, setDetails] = useState<Record<string, ItemDetail>>({});
@@ -201,7 +217,9 @@ const LibraryHero: React.FC<{ items: MediaItem[]; metas?: Record<string, MetaVie
   if (!item) return null;
   const scraped = metas[item.id];
   const d: ItemDetail | undefined = details[item.id] ?? (scraped ? metaToDetail(scraped, items[index % Math.max(1, items.length)]?.title) : undefined);
-  const progress = item.progress > 0.02 && item.progress < 0.95 ? item.progress : 0;
+  const at = watchProgress(item, history);
+  const progress = at > 0.02 && at < 0.95 ? at : 0;
+  const resumeAt = progress > 0 ? resumeSec(item, history) : 0;
   const step = (n: number) => setIndex((i) => (i + n + items.length) % items.length);
   // What a click on the picture opens: the film's page (a media server's
   // or a scraped one); without either it plays.
@@ -218,7 +236,7 @@ const LibraryHero: React.FC<{ items: MediaItem[]; metas?: Record<string, MetaVie
     >
       {items.map((m, i) => (
         <div key={m.id} className="hero-slide absolute inset-0" data-on={i === index || undefined}>
-          {m.backdropUrl ? <img src={m.backdropUrl} alt="" draggable={false} className="h-full w-full object-cover" /> : <PosterArt media={m} aspect="wide" bare className="h-full w-full" />}
+          <HeroArt item={m} near={i === index || i === (index + 1) % items.length} scraped={Boolean(metas[m.id])} />
         </div>
       ))}
       <div className="detail-scrim absolute inset-0" />
@@ -262,7 +280,7 @@ const LibraryHero: React.FC<{ items: MediaItem[]; metas?: Record<string, MetaVie
               {progress > 0 && <span className="resume-fill" style={{ transform: `scaleX(${progress})` }} />}
               <span className="relative flex items-center gap-2">
                 <Icon name="play" size={17} still />
-                {progress > 0 ? tr('detail.resumeAt', { time: formatDuration(Math.round(item.durationSec * progress)) }) : tr('common.play')}
+                {progress > 0 ? (resumeAt > 0 ? tr('detail.resumeAt', { time: formatDuration(resumeAt) }) : tr('menus.continuePlay')) : tr('common.play')}
               </span>
             </button>
             {item.remoteId ? (
@@ -323,24 +341,83 @@ const ContinueRow: React.FC<{ rows: ReturnType<typeof useContinue>; extra?: MSIt
   );
 };
 
-/** Poster rows of the user's own folders: 最近添加, 收藏, each library, 随便看看. */
-const LibraryRows: React.FC<{ libraries: Library[]; library?: string; onOpen: (m: MediaItem) => void; showRecent?: boolean }> = ({ libraries, library = '', onOpen, showRecent = true }) => {
+/** A show's folder on a shelf. */
+const ShelfShowCard: React.FC<{ show: ShelfShow; index: number; onOpenShow: (s: OpenShow) => void }> = ({ show, index, onOpenShow }) => {
+  const { setNav } = useApp();
+  const [ref, cover] = useFolderCover<HTMLDivElement>(show.src, show.path);
+  const info = useMemo(() => ({ sample: show.episodes[0], ids: show.episodes.map((e) => e.id), season: show.season }), [show]);
+  const meta = useShowMeta(info);
+  const posterUrl = cover?.posterUrl;
+  const entry = useMemo(() => ({ name: show.name, path: show.path, kind: 'folder' }) as DirEntry, [show]);
+  const target = (show.src.kind === 'shortcut' ? `browse:sc~${show.src.id}:` : `browse:${show.src.id}:`) + encodeURIComponent(show.path);
+  return (
+    <div ref={ref}>
+      <ShowFolder entry={entry} show={info} posterUrl={posterUrl} meta={meta} index={index} src={show.src} onOpenShow={() => onOpenShow({ show, posterUrl: posterUrl || meta?.posterUrl })} onOpen={() => setNav(target as MainNavId)} />
+    </div>
+  );
+};
+
+interface OpenShow {
+  show: ShelfShow;
+  posterUrl?: string;
+}
+
+/**
+ * The home with a page of its own over it (a film of a media server, a
+ * show): the page starts at the top, and closing it brings the home back
+ * where it was scrolled to.
+ */
+const HomeStage: React.FC<{ page: React.ReactNode; children: React.ReactNode }> = ({ page, children }) => {
+  const open = Boolean(page);
+  const was = useRef(false);
+  const at = useRef(0);
+  const el = () => document.querySelector<HTMLElement>('[data-main-scroll]');
+  // Read while the home is still the page: hiding it clamps the scroller.
+  if (open && !was.current) at.current = el()?.scrollTop ?? 0;
+  useLayoutEffect(() => {
+    if (open === was.current) return;
+    was.current = open;
+    el()?.scrollTo({ top: open ? 0 : at.current });
+  }, [open]);
+  return (
+    <>
+      <div className={open ? 'hidden' : 'contents'}>{children}</div>
+      {page}
+    </>
+  );
+};
+
+/** The page open over the home, if any. */
+function useHomePage() {
+  const [detail, setDetail] = useState<MediaItem | null>(null);
+  const [show, setShow] = useState<OpenShow | null>(null);
+  const page = detail ? (
+    <MediaDetail item={detail} onBack={() => setDetail(null)} />
+  ) : show ? (
+    <FolderShowPage key={show.show.key} src={show.show.src} path={show.show.path} name={show.show.name} posterUrl={show.posterUrl} onBack={() => setShow(null)} />
+  ) : null;
+  return { page, setDetail, setShow };
+}
+
+/** Poster rows of the user's own folders: 最近添加, 收藏, each library, 随便看看. A show is one poster. */
+const LibraryRows: React.FC<{ libraries: Library[]; library?: string; onOpen: (m: MediaItem) => void; onOpenShow: (s: OpenShow) => void; showRecent?: boolean }> = ({ libraries, library = '', onOpen, onOpenShow, showRecent = true }) => {
   const tr = useT();
   const { setNav, favoriteIds, media } = useApp();
   const shown = library ? libraries.filter((l) => l.key === library) : libraries;
   const all = useMemo(() => shown.flatMap((l) => l.items), [shown]);
-  const recent = useMemo(() => [...all].sort((a, b) => (b.modTime ?? 0) - (a.modTime ?? 0)).slice(0, 30), [all]);
-  const favs = useMemo(() => media.filter((m) => favoriteIds.has(m.id)).slice(0, 30), [media, favoriteIds]);
-  const picks = useMemo(() => dailyPicks(all, 18), [all]);
+  const recent = useMemo(() => shelfUnits([...all].sort((a, b) => (b.modTime ?? 0) - (a.modTime ?? 0))).slice(0, 30), [all]);
+  const favs = useMemo<ShelfUnit[]>(() => media.filter((m) => favoriteIds.has(m.id)).slice(0, 30).map((item) => ({ item })), [media, favoriteIds]);
+  const units = useMemo(() => shown.flatMap((l) => l.units), [shown]);
+  const picks = useMemo(() => dailyPicks(units, 18), [units]);
   // key: a library's own key, not its name (two libraries may share one).
-  const row = (key: string, title: string, items: MediaItem[], meta?: React.ReactNode, onMore?: () => void) =>
+  const row = (key: string, title: string, items: ShelfUnit[], meta?: React.ReactNode, onMore?: () => void) =>
     items.length ? (
       <section key={key}>
         <SectionHead title={title} meta={meta} onMore={onMore} />
         <Shelf>
-          {items.map((item, i) => (
-            <div key={item.id} className="w-[150px] shrink-0">
-              <PosterCard item={item} index={Math.min(i, 10)} onOpen={item.remoteId ? () => onOpen(item) : undefined} />
+          {items.map(({ item, show }, i) => (
+            <div key={show ? show.key : item.id} className="w-[150px] shrink-0">
+              {show ? <ShelfShowCard show={show} index={Math.min(i, 10)} onOpenShow={onOpenShow} /> : <PosterCard item={item} index={Math.min(i, 10)} onOpen={item.remoteId ? () => onOpen(item) : undefined} />}
             </div>
           ))}
         </Shelf>
@@ -350,8 +427,8 @@ const LibraryRows: React.FC<{ libraries: Library[]; library?: string; onOpen: (m
     <>
       {showRecent && !library && libraries.length > 1 && row('recent', tr('home.recentlyAdded'), recent)}
       {!library && row('favorites', tr('nav.favorites'), favs, favs.length, () => setNav('favorites'))}
-      {shown.map((l) => row(`lib:${l.key}`, l.name, l.items.slice(0, 30), tr('home.itemCount', { count: l.items.length }), () => setNav(browseTarget(l))))}
-      {!library && all.length > 12 && row('discover', tr('home.discover'), picks)}
+      {shown.map((l) => row(`lib:${l.key}`, l.name, l.units.slice(0, 30), tr('home.itemCount', { count: l.units.length }), () => setNav(browseTarget(l))))}
+      {!library && units.length > 12 && row('discover', tr('home.discover'), picks)}
     </>
   );
 };
@@ -362,7 +439,7 @@ const LibraryHome: React.FC<{ onOpenAddServer: () => void }> = ({ onOpenAddServe
   const libraries = useLibraries();
   const cont = useContinue(false);
   const [library, setLibrary] = useState('');
-  const [detail, setDetail] = useState<MediaItem | null>(null);
+  const { page, setDetail, setShow } = useHomePage();
   const shown = library ? libraries.filter((l) => l.key === library) : libraries;
   // The hero: the newest films with a backdrop, their own (a media server's)
   // or a scraped one, one per series, so a scraped library gets the same
@@ -376,7 +453,8 @@ const LibraryHome: React.FC<{ onOpenAddServer: () => void }> = ({ onOpenAddServe
     const seen = new Set<string>();
     candidates.forEach((raw, i) => {
       const m = candMetas[i];
-      const it = withMeta(raw, m);
+      // The show's backdrop rather than the episode's still: it fills the window.
+      const it = withMeta(m?.backdropUrl && !raw.backdropUrl ? { ...raw, backdropUrl: m.backdropUrl } : raw, m);
       if (!it.backdropUrl || out.length >= 6) return;
       const show = (m && workKey(m)) || raw.id;
       if (seen.has(show)) return;
@@ -387,9 +465,9 @@ const LibraryHome: React.FC<{ onOpenAddServer: () => void }> = ({ onOpenAddServe
     return { heroItems: out, heroMetas: metas };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candidates, metaSig, settings.showScrapedTitle]);
-  if (detail) return <MediaDetail item={detail} onBack={() => setDetail(null)} />;
   if (libraries.length === 0 && cont.length === 0 && !scanning) return <WelcomeHome onOpenAddServer={onOpenAddServer} empty={media.length === 0 && history.length === 0} />;
   return (
+    <HomeStage page={page}>
     <div className="space-y-9 pt-1 pb-20">
       {heroItems.length > 0 && <LibraryHero items={heroItems} metas={heroMetas} libraries={libraries.map((l) => ({ key: l.key, name: l.name }))} library={library} onLibrary={setLibrary} onOpen={setDetail} />}
       <div className="space-y-9 px-6">
@@ -413,7 +491,7 @@ const LibraryHome: React.FC<{ onOpenAddServer: () => void }> = ({ onOpenAddServe
             <IconButton glyph="x" label={tr('common.dontShowAgain')} size="xs" onClick={() => updateSettings({ hiddenTips: [...(settings.hiddenTips ?? []), 'library-empty'] })} />
           </div>
         )}
-        <LibraryRows libraries={libraries} library={library} onOpen={setDetail} />
+        <LibraryRows libraries={libraries} library={library} onOpen={setDetail} onOpenShow={setShow} />
         {scanning && media.length === 0 && (
           <div className="flex gap-4">
             {Array.from({ length: 6 }).map((_, i) => (
@@ -423,6 +501,7 @@ const LibraryHome: React.FC<{ onOpenAddServer: () => void }> = ({ onOpenAddServe
         )}
       </div>
     </div>
+    </HomeStage>
   );
 };
 
@@ -475,16 +554,16 @@ const MediaHome: React.FC<{ onOpenAddServer: () => void }> = ({ onOpenAddServer 
   const { homes, loading, servers } = useAllHomes();
   const libraries = useLibraries();
   const cont = useContinue(true);
-  const [detail, setDetail] = useState<MediaItem | null>(null);
+  const { page, setDetail, setShow } = useHomePage();
   const featured = useMemo(() => interleave(homes.map((h) => h.featured), 10), [homes]);
   const resume = useMemo(() => interleave(homes.map((h) => h.resume), 24), [homes]);
   const nextUp = useMemo(() => interleave(homes.map((h) => h.nextUp), 24), [homes]);
   const favs = useMemo(() => homes.flatMap((h) => h.favorites).slice(0, 30), [homes]);
   const multi = homes.length > 1;
-  if (detail) return <MediaDetail item={detail} onBack={() => setDetail(null)} />;
 
   if (servers === 0) {
     return (
+      <HomeStage page={page}>
       <div className="space-y-9 px-6 pt-1 pb-12">
         <div className="anim-fade flex items-center gap-4 rounded-[18px] px-5 py-4" style={{ background: 'var(--bg-raised)', boxShadow: 'var(--shadow-raised)' }}>
           <span className="flex gap-1.5">
@@ -503,12 +582,14 @@ const MediaHome: React.FC<{ onOpenAddServer: () => void }> = ({ onOpenAddServer 
           </Button>
         </div>
         <ContinueRow rows={cont} />
-        <LibraryRows libraries={libraries} onOpen={setDetail} />
+        <LibraryRows libraries={libraries} onOpen={setDetail} onOpenShow={setShow} />
       </div>
+      </HomeStage>
     );
   }
 
   return (
+    <HomeStage page={page}>
     <div className="space-y-9 pt-1 pb-20">
       {featured.length > 0 ? <MSHero items={featured} /> : loading ? <div className="skeleton mx-5 h-[420px] rounded-[22px]" /> : null}
       <div className="space-y-9 px-6">
@@ -548,9 +629,10 @@ const MediaHome: React.FC<{ onOpenAddServer: () => void }> = ({ onOpenAddServer 
             </Shelf>
           </section>
         )}
-        <LibraryRows libraries={libraries} onOpen={setDetail} showRecent={false} />
+        <LibraryRows libraries={libraries} onOpen={setDetail} onOpenShow={setShow} showRecent={false} />
       </div>
     </div>
+    </HomeStage>
   );
 };
 
@@ -566,7 +648,7 @@ const LocalLibraryCard: React.FC<{ library: Library; index: number; onOpen: () =
       <div className="mt-2.5 flex items-baseline gap-2 px-0.5">
         <span className="t-base truncate font-medium">{library.name}</span>
         <span className="t-xs shrink-0" style={{ color: 'var(--ink-3)' }}>
-          {tr('home.itemCount', { count: library.items.length })}
+          {tr('home.itemCount', { count: library.units.length })}
         </span>
       </div>
     </div>

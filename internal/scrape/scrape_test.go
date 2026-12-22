@@ -624,3 +624,24 @@ func TestTMDBAlternativeTitlesMatchRomaji(t *testing.T) {
 		}
 	}
 }
+
+func TestFullBackdrop(t *testing.T) {
+	f := newFake(t, keyV3)
+	sc := newTestScraper(f, t.TempDir(), keyV3)
+	ctx := context.Background()
+	if _, err := sc.Auto(ctx, "nas/f1.mkv", f1Name); err != nil {
+		t.Fatal(err)
+	}
+	want := imageName("/b_null.jpg", "original")
+	for range 2 {
+		if n := sc.FullBackdrop(ctx, "nas/f1.mkv"); n != want || !sc.store.hasImage(n) {
+			t.Fatalf("full backdrop %q, want %q", n, want)
+		}
+	}
+	if f.imgHits["/original/b_null.jpg"] != 1 {
+		t.Errorf("fetched %d times", f.imgHits["/original/b_null.jpg"])
+	}
+	if n := sc.FullBackdrop(ctx, "nas/unknown.mkv"); n != "" {
+		t.Errorf("no match, yet %q", n)
+	}
+}

@@ -68,6 +68,10 @@ export interface MediaItem {
   /** The home-page library (a folder the user added) it was indexed from. */
   library?: string;
   libraryPath?: string;
+  /** The folder of the show it is an episode of (a library scan's files); the home shows it as one poster. */
+  showPath?: string;
+  /** That folder is one season, better known by its own name. */
+  showSeason?: boolean;
   /** A wide image (media-server backdrop) when known. */
   backdropUrl?: string;
   /** When it was added or last changed (ms), for 最近添加. */

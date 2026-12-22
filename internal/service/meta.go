@@ -200,6 +200,13 @@ func (a *AppAPI) MetaSearch(query string, year int, kind string, source string) 
 	return c, err
 }
 
+// MetaBackdrop is the address of a match's backdrop at its original size
+// (fetched on the first call), or "" when there is none better.
+func (a *AppAPI) MetaBackdrop(key string) string {
+	ms := a.meta()
+	return ms.img(a, ms.sc.FullBackdrop(context.Background(), key))
+}
+
 // MetaGuess is what a file name says, to fill the picker's search box.
 func (a *AppAPI) MetaGuess(name string) scrape.Guess { return scrape.ParseName(name) }
 

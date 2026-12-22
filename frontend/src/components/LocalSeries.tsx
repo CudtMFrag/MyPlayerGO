@@ -11,7 +11,9 @@ import { PosterArt } from './PosterArt';
 import { Art, PlayOrb } from './MediaCard';
 import { CopyName, Overview } from './ms/MSPages';
 import { useImmersive } from './ms/msCore';
-import { showsScrapedTitle, useMeta, withMeta } from '../lib/meta';
+import { useFullBackdrop } from '../lib/backdrop';
+import { metaKey, showsScrapedTitle, useMeta, withMeta } from '../lib/meta';
+import { resumeSec } from '../lib/resume';
 import { openLocalDetail, useLocalDetail } from '../lib/detail';
 import { workKey } from '../lib/workKey';
 import { DownloadButton, SeasonDownloads } from './DownloadControls';
@@ -335,7 +337,7 @@ export const LocalSeriesPage: React.FC<{ group: LocalSeriesGroup; onBack: () => 
   // The episode's own page opens over this one (and is immersive itself).
   const episodeOpen = Boolean(useLocalDetail());
   useImmersive(!episodeOpen);
-  const { playItem } = useApp();
+  const { playItem, history } = useApp();
   const st = useSeriesState(group);
   const mark = useMarkAll(group, st.done);
   const show = useMemo(() => showItem(group), [group]);
@@ -367,9 +369,10 @@ export const LocalSeriesPage: React.FC<{ group: LocalSeriesGroup; onBack: () => 
 
   const title = show.title;
   const original = showsScrapedTitle() && m.originalTitle && m.originalTitle !== title ? m.originalTitle : '';
-  const backdrop = m.backdropUrl;
+  // The match is the first episode's that has the show's details.
+  const backdrop = useFullBackdrop(m.backdropUrl, metaKey((group.episodes.find((e) => e.meta.backdropUrl === m.backdropUrl) ?? group.episodes[0]).item));
   const n = group.episodes.length;
-  const resumeAt = st.resume > 0 && nextEp.item.durationSec > 0 ? Math.round(nextEp.item.durationSec * st.resume) : 0;
+  const resumeAt = st.resume > 0 ? resumeSec({ ...nextEp.item, progress: st.resume }, history) : 0;
   const playNext = () => playItem(withMeta(nextEp.item, nextEp.meta));
   const playLabel = `${st.resume > 0 ? t('detail.series.continueEp', { code: episodeCode(nextEp.meta) }) : t('detail.series.playEp', { code: episodeCode(nextEp.meta) })}${resumeAt ? `\u3000${formatDuration(resumeAt)}` : ''}`;
 

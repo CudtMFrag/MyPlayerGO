@@ -427,7 +427,7 @@ func (a *AppAPI) BrowseServer(serverID, _ string) ([]vfs.MediaItem, error) {
 		}
 		return []vfs.MediaItem{}, nil
 	}
-	items, err := vfs.Scan(srv, a.gateway.BaseURL, 400)
+	items, err := vfs.Scan(srv, a.gateway.BaseURL, vfs.ScanLimit)
 	a.markServer(serverID, err, -1, len(items))
 	if err != nil {
 		return []vfs.MediaItem{}, err
@@ -435,6 +435,7 @@ func (a *AppAPI) BrowseServer(serverID, _ string) ([]vfs.MediaItem, error) {
 	if items == nil {
 		items = []vfs.MediaItem{}
 	}
+	tagShows(items)
 	return items, nil
 }
 
@@ -446,7 +447,7 @@ func (a *AppAPI) listSingleServer(srv store.MountServer) ([]vfs.MediaItem, error
 	if len(vfs.LibraryRoots(srv)) == 0 {
 		return []vfs.MediaItem{}, nil
 	}
-	items, err := vfs.Scan(srv, a.gateway.BaseURL, 400)
+	items, err := vfs.Scan(srv, a.gateway.BaseURL, vfs.ScanLimit)
 	a.markServer(srv.ID, err, -1, len(items))
 	return items, err
 }
@@ -531,6 +532,7 @@ func (a *AppAPI) ScanFolder(folderPath, shortcutID string) ([]vfs.MediaItem, err
 	if err != nil {
 		return []vfs.MediaItem{}, err
 	}
+	tagShows(items)
 	return items, nil
 }
 
@@ -565,6 +567,7 @@ func (a *AppAPI) ScanAllSources() []vfs.MediaItem {
 	for _, r := range results {
 		all = append(all, r...)
 	}
+	tagShows(all)
 	if all == nil {
 		all = []vfs.MediaItem{}
 	}

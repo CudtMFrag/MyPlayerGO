@@ -66,6 +66,13 @@ type MediaItem struct {
 	// added) the item was indexed from; the home groups its rows by them.
 	Library     string `json:"library,omitempty"`
 	LibraryPath string `json:"libraryPath,omitempty"`
+	// Dir is the folder it was found in, as the browser addresses it (a
+	// library scan only); ShowPath the folder of the show it is an episode
+	// of, which the home shows as one poster. ShowSeason: that folder is one
+	// season, better known by its own name.
+	Dir        string `json:"-"`
+	ShowPath   string `json:"showPath,omitempty"`
+	ShowSeason bool   `json:"showSeason,omitempty"`
 	// BackdropURL is a wide image (Jellyfin/Emby backdrop) when known.
 	BackdropURL string `json:"backdropUrl,omitempty"`
 	ModTime     int64  `json:"modTime,omitempty"`
@@ -249,6 +256,10 @@ func BuildMediaItemFromPath(fullPath, displayName string, size int64, serverID, 
 	}
 }
 
+// ScanLimit is how many videos a library scan reads at most. A show is one
+// poster on the home, so a few shows are already hundreds of files.
+const ScanLimit = 3000
+
 // ScanLocalDir scans a local Windows folder, collapsing BDMV structures into single disc items.
 func ScanLocalDir(root, shortcutID string) ([]MediaItem, error) {
 	info, err := os.Stat(root)
@@ -285,8 +296,12 @@ func ScanLocalDir(root, shortcutID string) ([]MediaItem, error) {
 		if fi, err := d.Info(); err == nil {
 			sz = fi.Size()
 		}
-		items = append(items, BuildMediaItemFromPath(p, d.Name(), sz, "local", shortcutID, "", false))
-		if len(items) >= 300 {
+		m := BuildMediaItemFromPath(p, d.Name(), sz, "local", shortcutID, "", false)
+		if rel, err := filepath.Rel(root, filepath.Dir(p)); err == nil {
+			m.Dir = "/" + strings.TrimPrefix(filepath.ToSlash(rel), ".")
+		}
+		items = append(items, m)
+		if len(items) >= ScanLimit {
 			return fs.SkipAll
 		}
 		return nil

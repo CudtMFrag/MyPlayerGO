@@ -10,6 +10,7 @@ import { Glyph } from './icons/Icon';
 import { LocalSeriesPage, type LocalSeriesGroup } from './LocalSeries';
 import { PlayOrb } from './MediaCard';
 import { useItemMenus } from './menus';
+import { PosterArt } from './PosterArt';
 import { useContextMenu } from './ui/ContextMenu';
 import { Button, EmptyState, IconButton } from './ui/Primitives';
 import { useWatchedMarks } from './watched';
@@ -86,7 +87,11 @@ export const ShowFolder: React.FC<{
         onKeyDown={(e) => e.key === 'Enter' && onOpenShow()}
         className="media-frame relative aspect-[2/3] w-full overflow-hidden"
       >
-        <img src={poster} alt="" draggable={false} loading="lazy" className="media-art h-full w-full object-cover" />
+        {poster ? (
+          <img src={poster} alt="" draggable={false} loading="lazy" className="media-art h-full w-full object-cover" />
+        ) : (
+          <PosterArt media={{ ...show.sample, title, episodeLabel: undefined }} aspect="poster" className="media-art" />
+        )}
         <div className="media-scrim pointer-events-none absolute inset-0" />
         <span className={`ms-corner ${all ? 'ms-corner-done' : ''}`} style={all ? undefined : { background: 'rgba(12,13,16,0.6)', color: '#fff' }}>
           {all ? <Glyph name="check" size={11} strokeWidth={3} /> : n - done}
