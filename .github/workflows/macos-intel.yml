@@ -1,0 +1,311 @@
+name: Build macOS Intel
+
+# Build MyPlayerGO-<version>-macos-x64.dmg on an Intel macOS runner using
+# prebuilt conda-forge osx-64 dependencies (Homebrew dropped Intel bottles).
+# Ships without the built-in TMDB key (no repository secrets used); the other
+# metadata sources work without it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos-intel]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-intel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 180
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Runner environment
+        id: meta
+        run: |
+          set -euo pipefail
+          ARCH="$(uname -m)"
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          echo "arch=$ARCH"
+          echo "macos=$(sw_vers -productVersion) ($(sw_vers -buildVersion))"
+          echo "xcode=$(xcodebuild -version | tr '\n' ' ')"
+          test "$ARCH" = "x86_64"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Cache x86_64 dependencies
+        id: deps-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            dist/deps-x64
+            dist/tools-x64-host
+          key: macos-intel-deps-v3-${{ hashFiles('build/mpv/macos/setup-x64-deps.sh') }}
+
+      - name: Prepare x86_64 dependencies (conda-forge osx-64)
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: ./build/mpv/macos/setup-x64-deps.sh
+
+      - name: Cache libmpv (x86_64)
+        id: libmpv-cache
+        uses: actions/cache@v4
+        with:
+          path: dist/libmpv-macos-x64
+          key: macos-intel-libmpv-v3-${{ hashFiles('build/mpv/macos/setup-x64-deps.sh', 'build/mpv/macos/build-libmpv.sh', 'build/mpv/macos/patches/**', 'build/mpv/patches/**') }}
+
+      - name: Build libmpv (x86_64)
+        if: steps.libmpv-cache.outputs.cache-hit != 'true'
+        env:
+          BDJ_JAR_OPT: disabled
+        run: ./build/mpv/macos/build-libmpv.sh --arch x86_64
+
+      - name: Frontend type check and build
+        working-directory: frontend
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run build
+
+      - name: Go vet and tests
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go vet ./...
+          go test -count=1 ./internal/...
+
+      - name: Build app bundle and DMG (x86_64)
+        run: ./scripts/build-macos-app.sh --arch x86_64 --skip-frontend
+
+      - name: Verify Mach-O architectures, dylib paths, minimum macOS, codesign, and DMG
+        run: |
+          set -euo pipefail
+          APP="dist/MyPlayerGO.app"
+          VERSION="${{ steps.meta.outputs.version }}"
+          DMG="dist/MyPlayerGO-${VERSION}-macos-x64.dmg"
+
+          test -f "$DMG"
+          test ! -f "dist/MyPlayerGO-${VERSION}-macos-x64.zip"
+
+          echo "=== Info.plist ==="
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist"
+
+          echo "=== Mach-O checks (lipo -archs, otool -L, LC_RPATH, vtool minos) ==="
+          python3 - "$APP" <<'PY'
+          import os, re, subprocess, sys
+
+          app = sys.argv[1]
+          targets = [
+              os.path.join(app, "Contents/MacOS/MyPlayerGO"),
+              os.path.join(app, "Contents/MacOS/mpv"),
+              os.path.join(app, "Contents/Resources/runtime/mediainfo/mediainfo"),
+          ]
+          fw_dir = os.path.join(app, "Contents/Frameworks")
+          for name in sorted(os.listdir(fw_dir)):
+              if name.endswith(".dylib"):
+                  targets.append(os.path.join(fw_dir, name))
+          targets = [t for t in targets if os.path.isfile(t)]
+
+          bad_arch = []
+          bad_deps = []
+          minos_by_ver = {}
+
+          def parse_ver(v):
+              return tuple(int(x) for x in v.split("."))
+
+          for t in targets:
+              rel = os.path.relpath(t, app)
+              archs = subprocess.check_output(["lipo", "-archs", t], text=True).strip()
+              if archs != "x86_64":
+                  bad_arch.append((rel, archs))
+
+              deps_out = subprocess.check_output(["otool", "-L", t], text=True).splitlines()[1:]
+              for line in deps_out:
+                  dep = line.strip().split(" (", 1)[0]
+                  if not dep:
+                      continue
+                  if dep.startswith(("/System/", "/usr/lib/", "@loader_path/", "@executable_path/")):
+                      continue
+                  if not t.endswith("/MyPlayerGO") and os.path.basename(dep) == os.path.basename(t):
+                      continue
+                  bad_deps.append((rel, dep))
+
+              load_out = subprocess.check_output(["otool", "-l", t], text=True).splitlines()
+              for i, line in enumerate(load_out):
+                  if "cmd LC_RPATH" in line:
+                      for j in range(i + 1, min(i + 6, len(load_out))):
+                          s = load_out[j].strip()
+                          if s.startswith("path "):
+                              rp = s[len("path "):].split(" (offset", 1)[0]
+                              if not rp.startswith(("/System/", "/usr/lib/")):
+                                  bad_deps.append((rel, f"LC_RPATH:{rp}"))
+                              break
+
+              vout = subprocess.check_output(["vtool", "-show-build", t], text=True)
+              m = re.search(r"^\s*minos\s+([0-9.]+)", vout, re.M)
+              if not m:
+                  m = re.search(r"^\s*version\s+([0-9.]+)", vout, re.M)
+              ver = m.group(1) if m else "unknown"
+              minos_by_ver.setdefault(ver, []).append(rel)
+
+          print(f"Checked {len(targets)} Mach-O files:")
+          for ver in sorted(minos_by_ver, key=lambda v: parse_ver(v) if re.match(r"^[0-9.]+$", v) else (999,)):
+              files = minos_by_ver[ver]
+              sample = ", ".join(os.path.basename(f) for f in files[:6])
+              more = f" (+{len(files)-6} more)" if len(files) > 6 else ""
+              print(f"  minos {ver:5s}: {len(files):2d} files ({sample}{more})")
+
+          numeric = [v for v in minos_by_ver if re.match(r"^[0-9.]+$", v)]
+          if numeric:
+              max_minos = max(numeric, key=parse_ver)
+              print(f"EFFECTIVE_MIN_MACOS={max_minos}")
+
+          if bad_arch:
+              for rel, archs in bad_arch:
+                  print(f"ERROR: non-x86_64 Mach-O {rel}: {archs}", file=sys.stderr)
+              sys.exit(1)
+          if bad_deps:
+              for rel, dep in bad_deps:
+                  print(f"ERROR: unrelocated dep in {rel}: {dep}", file=sys.stderr)
+              sys.exit(1)
+          print("MACHO_VERIFY=PASS")
+          PY
+
+          echo "=== codesign ==="
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          echo "=== hdiutil verify ==="
+          hdiutil verify "$DMG"
+
+          echo "=== DMG metadata ==="
+          SIZE="$(stat -f '%z' "$DMG")"
+          SHA="$(shasum -a 256 "$DMG" | awk '{print $1}')"
+          echo "DMG_NAME=$(basename "$DMG")"
+          echo "DMG_SIZE=$SIZE"
+          echo "DMG_SHA256=$SHA"
+
+      - name: Smoke test bundled app and mpv decode (x86_64)
+        run: |
+          set -euo pipefail
+          APP="dist/MyPlayerGO.app"
+          SMOKE="$(mktemp -d)"
+          trap 'rm -rf "$SMOKE"' EXIT
+
+          echo "=== Generate synthetic H.264 MKV and decode with bundled mpv ==="
+          CLIP="$SMOKE/test-x64.mkv"
+          "$APP/Contents/MacOS/mpv" --no-config --msg-level=cplayer=status \
+            "av://lavfi:testsrc2=size=640x360:rate=24:duration=2" \
+            --ovc=libx264 --o="$CLIP"
+          ls -lh "$CLIP"
+
+          echo "=== Decode clip with bundled mpv (--vo=null --ao=null) ==="
+          "$APP/Contents/MacOS/mpv" --no-config --vo=null --ao=null --msg-level=cplayer=status,vd=v "$CLIP"
+
+          echo "=== Probe clip with bundled mediainfo ==="
+          "$APP/Contents/Resources/runtime/mediainfo/mediainfo" --Output=JSON "$CLIP" | head -n 30
+
+          echo "=== Check bundled mpv libplacebo avfilter & MoltenVK probe (best-effort on headless runner) ==="
+          "$APP/Contents/MacOS/mpv" --no-config --vf=help | grep -F "  libplacebo "
+          VK_DRIVER_FILES="$APP/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json" \
+            "$APP/Contents/MacOS/mpv" --no-config --vo=gpu-next --gpu-api=vulkan --gpu-context=macvk --ao=null --frames=5 --msg-level=vo=v "$CLIP" 2>&1 | tail -n 30 || true
+
+          echo "=== Launch built MyPlayerGO.app in isolated mode ==="
+          mkdir -p "$SMOKE/data" "$SMOKE/dbg"
+          python3 - "$APP/Contents/MacOS/MyPlayerGO" "$SMOKE" "${{ steps.meta.outputs.version }}" <<'PY'
+          import json, os, pathlib, subprocess, sys, time
+
+          app_bin, smoke, want_ver = sys.argv[1:4]
+          data_dir = pathlib.Path(smoke) / "data"
+          dbg_dir = pathlib.Path(smoke) / "dbg"
+          log_path = pathlib.Path(smoke) / "app.log"
+
+          env = os.environ.copy()
+          env["MPG_DATA_DIR"] = str(data_dir)
+          env["MPG_APP_NAME"] = "MyPlayerGO-CISmoke"
+          env["MPG_DEBUG_DIR"] = str(dbg_dir)
+
+          with open(log_path, "wb") as lf:
+              proc = subprocess.Popen([app_bin], env=env, stdout=lf, stderr=subprocess.STDOUT)
+              try:
+                  bridge_ok = False
+                  app_info = None
+                  providers = None
+                  for i in range(40):
+                      if proc.poll() is not None:
+                          raise RuntimeError(f"MyPlayerGO exited early with rc={proc.returncode}")
+                      js = dbg_dir / f"main-s{i}.js"
+                      out = dbg_dir / f"main-s{i}.out"
+                      js.write_text(
+                          "(async () => { if (!window.mygo || !window.mygo.call) return null; "
+                          "const info = await window.mygo.call('AppAPI.AppInfo'); "
+                          "const provs = await window.mygo.call('AppAPI.MetaProviders'); "
+                          "return JSON.stringify({ info, provs }); })()",
+                          encoding="utf-8",
+                      )
+                      for _ in range(10):
+                          if proc.poll() is not None:
+                              raise RuntimeError(f"MyPlayerGO exited early with rc={proc.returncode}")
+                          if out.exists():
+                              raw = json.loads(out.read_text(encoding="utf-8"))
+                              out.unlink(missing_ok=True)
+                              if raw.get("value"):
+                                  data = json.loads(raw["value"])
+                                  app_info = data["info"]
+                                  providers = data["provs"]
+                                  bridge_ok = True
+                              break
+                          time.sleep(0.1)
+                      if bridge_ok:
+                          break
+                      time.sleep(0.25)
+
+                  alive = proc.poll() is None
+                  print("APP_ALIVE=", alive)
+                  print("BRIDGE_OK=", bridge_ok)
+                  if app_info is not None:
+                      print("APP_INFO=", json.dumps(app_info, ensure_ascii=False))
+                      assert app_info.get("version") == want_ver, f"version mismatch: {app_info}"
+                  if providers is not None:
+                      print("META_PROVIDERS=", json.dumps(providers, ensure_ascii=False))
+                      tmdb = next((p for p in providers if p.get("id") == "tmdb"), None)
+                      assert tmdb and not tmdb.get("builtinKey"), f"unexpected builtin TMDB key: {tmdb}"
+                  assert alive, "MyPlayerGO did not stay up"
+                  state_exists = (data_dir / "state.json").exists() or any(data_dir.iterdir())
+                  print("DATA_DIR_INITIALIZED=", state_exists, "ENTRIES=", sorted(p.name for p in data_dir.iterdir()))
+                  assert state_exists, "data dir was not initialized"
+              finally:
+                  if proc.poll() is None:
+                      proc.terminate()
+                      try:
+                          proc.wait(timeout=5)
+                      except subprocess.TimeoutExpired:
+                          proc.kill()
+                          proc.wait(timeout=5)
+
+          log_txt = log_path.read_text(encoding="utf-8", errors="replace")
+          print("APP_LOG_LEN=", len(log_txt))
+          if log_txt.strip():
+              print("APP_LOG:\n" + log_txt[-2000:])
+          assert "panic:" not in log_txt and "fatal error:" not in log_txt, "panic in app log"
+          PY
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyPlayerGO-${{ steps.meta.outputs.version }}-macos-x64
+          path: dist/MyPlayerGO-${{ steps.meta.outputs.version }}-macos-x64.dmg
+          if-no-files-found: error

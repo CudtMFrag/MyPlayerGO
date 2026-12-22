@@ -3,7 +3,7 @@
 // installs it silently and starts the app again.
 //
 // A release carries MyPlayerGO-<version>-windows-x64-setup.exe (and
-// MyPlayerGO-<version>-macos-arm64.dmg) with its SHA-256: GitHub's
+// MyPlayerGO-<version>-macos-arm64.dmg / macos-x64.dmg) with its SHA-256: GitHub's
 // own asset digest, or a <installer>.sha256 / SHA256SUMS.txt asset
 // (scripts/README.md).
 package update
@@ -18,6 +18,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -84,7 +85,7 @@ type ghRelease struct {
 
 var (
 	winSetupName = regexp.MustCompile(`(?i)^MyPlayerGO-v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)-windows-(x64|arm64)-setup\.exe$`)
-	macDmgName   = regexp.MustCompile(`(?i)^MyPlayerGO-v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)-macos-(arm64|amd64|universal)\.dmg$`)
+	macDmgName   = regexp.MustCompile(`(?i)^MyPlayerGO-v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)-macos-(arm64|x64|amd64|universal)\.dmg$`)
 )
 
 // matchAsset reports whether name is an installable update asset for
@@ -107,7 +108,7 @@ func matchAsset(name, version, goos, goarch string) int {
 			return 0
 		}
 		arch := strings.ToLower(m[2])
-		if arch == goarch {
+		if arch == goarch || (goarch == "amd64" && arch == "x64") {
 			return 2
 		}
 		if arch == "universal" {
@@ -117,9 +118,27 @@ func matchAsset(name, version, goos, goarch string) int {
 	return 0
 }
 
+// nativeArch returns the CPU architecture to request updates for. On macOS,
+// an x86_64 binary running under Rosetta 2 on Apple Silicon (sysctl.proc_translated == 1)
+// upgrades to the native arm64 package instead of staying on x64.
+func nativeArch(goos, goarch string, translated func() bool) string {
+	if goos == "darwin" && goarch == "amd64" && translated != nil && translated() {
+		return "arm64"
+	}
+	return goarch
+}
+
+func isRosettaTranslated() bool {
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "amd64" {
+		return false
+	}
+	out, err := exec.Command("/usr/sbin/sysctl", "-in", "sysctl.proc_translated").Output()
+	return err == nil && strings.TrimSpace(string(out)) == "1"
+}
+
 // Latest reads the newest release from feed for the current platform.
 func Latest(ctx context.Context, hc *http.Client, feed string) (*Release, error) {
-	return LatestFor(ctx, hc, feed, runtime.GOOS, runtime.GOARCH)
+	return LatestFor(ctx, hc, feed, runtime.GOOS, nativeArch(runtime.GOOS, runtime.GOARCH, isRosettaTranslated))
 }
 
 // LatestFor reads the newest release from feed and selects the asset for

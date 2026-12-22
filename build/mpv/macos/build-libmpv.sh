@@ -1,15 +1,99 @@
 #!/usr/bin/env bash
 # Build pinned FFmpeg (with Vulkan + libplacebo), libbluray 1.5.1, and patched
-# libmpv (+ mpv CLI helper) for macOS arm64 with Vulkan/MoltenVK (gpu-next +
-# macvk --wid embedding) and HTTP Blu-ray support.
+# libmpv (+ mpv CLI helper) for macOS (arm64 or x86_64) with Vulkan/MoltenVK
+# (gpu-next + macvk --wid embedding) and HTTP Blu-ray support.
+#
+# Supports native arm64 (default on Apple Silicon), native x86_64 (on Intel
+# Macs / macos-15-intel CI), and cross-compiling x86_64 on Apple Silicon using
+# the conda-forge osx-64 sysroot prepared by setup-x64-deps.sh.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
-BREW_PREFIX="${BREW_PREFIX:-$(command -v brew >/dev/null 2>&1 && brew --prefix || echo /opt/homebrew)}"
-export PATH="$BREW_PREFIX/bin:$BREW_PREFIX/sbin:$PATH"
+RAW_ARCH="${TARGET_ARCH:-$(uname -m)}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --arch)
+      if [ $# -lt 2 ]; then
+        echo "usage: $0 [--arch <arm64|x64|amd64|x86_64>]" >&2
+        exit 1
+      fi
+      RAW_ARCH="$2"
+      shift 2
+      ;;
+    --arch=*)
+      RAW_ARCH="${1#--arch=}"
+      shift
+      ;;
+    *)
+      echo "usage: $0 [--arch <arm64|x64|amd64|x86_64>]" >&2
+      exit 1
+      ;;
+  esac
+done
+
+HOST_ARCH="$(uname -m)"
+case "$RAW_ARCH" in
+  arm64|aarch64)
+    TARGET_ARCH="arm64"
+    DEFAULT_BREW_PREFIX="/opt/homebrew"
+    DEFAULT_OUT_DIR="$REPO_ROOT/dist/libmpv-macos"
+    DEFAULT_BUILD_DIR="${TMPDIR:-/tmp}/myplayergo-libmpv-macos"
+    ;;
+  x86_64|amd64|x64)
+    TARGET_ARCH="x86_64"
+    DEFAULT_BREW_PREFIX="/usr/local"
+    DEFAULT_OUT_DIR="$REPO_ROOT/dist/libmpv-macos-x64"
+    DEFAULT_BUILD_DIR="${TMPDIR:-/tmp}/myplayergo-libmpv-macos-x64"
+    ;;
+  *)
+    echo "error: unsupported macOS architecture '$RAW_ARCH' (expected arm64 or x86_64)" >&2
+    exit 1
+    ;;
+esac
+
+IS_CROSS=0
+if [ "$HOST_ARCH" != "$TARGET_ARCH" ]; then
+  if [ "$HOST_ARCH" = "arm64" ] && [ "$TARGET_ARCH" = "x86_64" ]; then
+    IS_CROSS=1
+  else
+    echo "error: unsupported cross-compile from host '$HOST_ARCH' to '$TARGET_ARCH'" >&2
+    exit 1
+  fi
+fi
+
+# Resolve dependency prefix:
+# - arm64 uses Homebrew (unchanged).
+# - x86_64 prefers DEPS_PREFIX or dist/deps-x64 (conda-forge osx-64 sysroot
+#   from setup-x64-deps.sh), falling back to Homebrew if present.
+USE_ISOLATED_DEPS=0
+if [ -n "${DEPS_PREFIX:-}" ]; then
+  USE_ISOLATED_DEPS=1
+elif [ "$TARGET_ARCH" = "x86_64" ] && [ -d "$REPO_ROOT/dist/deps-x64/lib/pkgconfig" ]; then
+  DEPS_PREFIX="$REPO_ROOT/dist/deps-x64"
+  USE_ISOLATED_DEPS=1
+else
+  if [ -z "${BREW_PREFIX:-}" ]; then
+    if [ "$IS_CROSS" -eq 0 ] && command -v brew >/dev/null 2>&1; then
+      BREW_PREFIX="$(brew --prefix)"
+    elif [ -x "$DEFAULT_BREW_PREFIX/bin/brew" ]; then
+      BREW_PREFIX="$("$DEFAULT_BREW_PREFIX/bin/brew" --prefix)"
+    else
+      BREW_PREFIX="$DEFAULT_BREW_PREFIX"
+    fi
+  fi
+  DEPS_PREFIX="$BREW_PREFIX"
+fi
+
+TOOLS_PREFIX="${TOOLS_PREFIX:-$REPO_ROOT/dist/tools-x64-host}"
+if [ "$USE_ISOLATED_DEPS" -eq 1 ] && [ -d "$TOOLS_PREFIX/bin" ]; then
+  export PATH="$TOOLS_PREFIX/bin:$PATH"
+fi
+if [ "$USE_ISOLATED_DEPS" -eq 0 ]; then
+  export PATH="$DEPS_PREFIX/bin:$DEPS_PREFIX/sbin:$PATH"
+fi
 
 MPV_REPO="${MPV_REPO:-https://github.com/mpv-player/mpv.git}"
 MPV_COMMIT="${MPV_COMMIT:-ec87451370bfe19ad36976bc27658cce1648828d}"
@@ -19,20 +103,29 @@ FFMPEG_TARBALL_SHA256="${FFMPEG_TARBALL_SHA256:-1a4d394ae63d190a526cd052eb4415c1
 LIBBLURAY_REPO="${LIBBLURAY_REPO:-https://code.videolan.org/videolan/libbluray.git}"
 LIBBLURAY_TAG="${LIBBLURAY_TAG:-1.5.1}"
 LIBBLURAY_COMMIT="${LIBBLURAY_COMMIT:-a24f4fad4d62893de647abc8671397747b2359dd}"
-BUILD_DIR="${BUILD_DIR:-${TMPDIR:-/tmp}/myplayergo-libmpv-macos}"
-OUT_DIR="${OUT_DIR:-$REPO_ROOT/dist/libmpv-macos}"
+BUILD_DIR="${BUILD_DIR:-$DEFAULT_BUILD_DIR}"
+OUT_DIR="${OUT_DIR:-$DEFAULT_OUT_DIR}"
 
 PATCH_HTTP_BLURAY="$REPO_ROOT/build/mpv/patches/0001-stream_bluray-open-discs-served-over-HTTP.patch"
 PATCH_MACVK_WID="$SCRIPT_DIR/patches/0002-mac-vulkan-wid-embedding.patch"
 PATCH_DISPLAYLINK="$SCRIPT_DIR/patches/0003-mac-displaylink-fallback.patch"
 PATCH_FFMPEG_VK="$SCRIPT_DIR/patches/ffmpeg-0001-vulkan-portability-subset.patch"
 
-for tool in git curl tar shasum patch make meson ninja pkgconf clang swiftc; do
+PKG_CONFIG_BIN="$(command -v pkg-config || command -v pkgconf || true)"
+if [ -z "$PKG_CONFIG_BIN" ]; then
+  echo "error: required tool 'pkg-config' or 'pkgconf' not found in PATH ($PATH)" >&2
+  exit 1
+fi
+for tool in git curl tar shasum patch make meson ninja clang swiftc; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "error: required tool '$tool' not found in PATH ($PATH)" >&2
     exit 1
   fi
 done
+if [ "$TARGET_ARCH" = "x86_64" ] && ! command -v nasm >/dev/null 2>&1 && ! command -v yasm >/dev/null 2>&1; then
+  echo "error: nasm or yasm is required for x86_64 FFmpeg builds (run ./build/mpv/macos/setup-x64-deps.sh)" >&2
+  exit 1
+fi
 
 for patch in "$PATCH_HTTP_BLURAY" "$PATCH_MACVK_WID" "$PATCH_DISPLAYLINK" "$PATCH_FFMPEG_VK"; do
   if [ ! -f "$patch" ]; then
@@ -98,10 +191,71 @@ git -C "$SRC_DIR" apply "$PATCH_DISPLAYLINK"
 
 rm -rf "$FFMPEG_BUILD_DIR" "$BLURAY_MESON_DIR" "$MESON_DIR" "$OUT_DIR"
 
-export PKG_CONFIG_PATH="$OUT_DIR/lib/pkgconfig:$BREW_PREFIX/opt/openssl@4/lib/pkgconfig:$BREW_PREFIX/lib/pkgconfig:$BREW_PREFIX/share/pkgconfig:${PKG_CONFIG_PATH:-}"
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
 
-echo "==> Building FFmpeg $FFMPEG_VERSION (with Vulkan + libplacebo) from source..."
+if [ "$USE_ISOLATED_DEPS" -eq 1 ]; then
+  export PKG_CONFIG_LIBDIR="$OUT_DIR/lib/pkgconfig:$DEPS_PREFIX/lib/pkgconfig:$DEPS_PREFIX/share/pkgconfig"
+  unset PKG_CONFIG_PATH || true
+else
+  export PKG_CONFIG_PATH="$OUT_DIR/lib/pkgconfig:$DEPS_PREFIX/opt/openssl@4/lib/pkgconfig:$DEPS_PREFIX/opt/openssl@3/lib/pkgconfig:$DEPS_PREFIX/lib/pkgconfig:$DEPS_PREFIX/share/pkgconfig:${PKG_CONFIG_PATH:-}"
+fi
+
+FFMPEG_ARCH_ARGS=()
+MESON_CROSS_ARGS=()
+MPV_EXTRA_ARGS=()
+EXTRA_ARCH_CFLAGS=""
+EXTRA_ARCH_LDFLAGS=""
+
+if [ "$TARGET_ARCH" = "arm64" ]; then
+  FFMPEG_ARCH_ARGS+=(--enable-neon)
+fi
+if [ "$IS_CROSS" -eq 1 ]; then
+  EXTRA_ARCH_CFLAGS="-arch $TARGET_ARCH"
+  EXTRA_ARCH_LDFLAGS="-arch $TARGET_ARCH"
+  FFMPEG_ARCH_ARGS+=(
+    --enable-cross-compile
+    --arch="$TARGET_ARCH"
+    --target-os=darwin
+    --cc="clang -arch $TARGET_ARCH"
+    --cxx="clang++ -arch $TARGET_ARCH"
+    --ld="clang -arch $TARGET_ARCH"
+    --pkg-config="$PKG_CONFIG_BIN"
+  )
+  CROSS_FILE="$BUILD_DIR/meson-cross-${TARGET_ARCH}.ini"
+  cat > "$CROSS_FILE" <<EOF
+[binaries]
+c = ['clang', '-arch', '${TARGET_ARCH}', '-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}']
+cpp = ['clang++', '-arch', '${TARGET_ARCH}', '-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}']
+objc = ['clang', '-arch', '${TARGET_ARCH}', '-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}']
+objcpp = ['clang++', '-arch', '${TARGET_ARCH}', '-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}']
+ar = 'ar'
+strip = 'strip'
+pkg-config = '${PKG_CONFIG_BIN}'
+
+[built-in options]
+c_args = ['-arch', '${TARGET_ARCH}', '-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}', '-I${DEPS_PREFIX}/include']
+c_link_args = ['-arch', '${TARGET_ARCH}', '-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}', '-L${DEPS_PREFIX}/lib']
+cpp_args = ['-arch', '${TARGET_ARCH}', '-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}', '-I${DEPS_PREFIX}/include']
+cpp_link_args = ['-arch', '${TARGET_ARCH}', '-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}', '-L${DEPS_PREFIX}/lib']
+objc_args = ['-arch', '${TARGET_ARCH}', '-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}', '-I${DEPS_PREFIX}/include']
+objc_link_args = ['-arch', '${TARGET_ARCH}', '-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}', '-L${DEPS_PREFIX}/lib']
+
+[host_machine]
+system = 'darwin'
+cpu_family = '${TARGET_ARCH}'
+cpu = '${TARGET_ARCH}'
+endian = 'little'
+EOF
+  MESON_CROSS_ARGS=(--cross-file "$CROSS_FILE")
+  MPV_EXTRA_ARGS+=(-Dswift-flags="-target ${TARGET_ARCH}-apple-macosx${MACOSX_DEPLOYMENT_TARGET}")
+else
+  FFMPEG_ARCH_ARGS+=(--cc=clang --pkg-config="$PKG_CONFIG_BIN")
+  if [ "$USE_ISOLATED_DEPS" -eq 1 ]; then
+    MPV_EXTRA_ARGS+=(-Dc_args="-I${DEPS_PREFIX}/include" -Dc_link_args="-L${DEPS_PREFIX}/lib" -Dobjc_args="-I${DEPS_PREFIX}/include" -Dobjc_link_args="-L${DEPS_PREFIX}/lib")
+  fi
+fi
+
+echo "==> Building FFmpeg $FFMPEG_VERSION ($TARGET_ARCH, deps=$DEPS_PREFIX, cross=$IS_CROSS) from source..."
 mkdir -p "$FFMPEG_BUILD_DIR"
 (
   cd "$FFMPEG_BUILD_DIR"
@@ -114,9 +268,8 @@ mkdir -p "$FFMPEG_BUILD_DIR"
     --enable-pthreads \
     --enable-version3 \
     --enable-gpl \
-    --cc=clang \
-    --extra-cflags="-I$BREW_PREFIX/include -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
-    --extra-ldflags="-L$BREW_PREFIX/lib -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
+    --extra-cflags="$EXTRA_ARCH_CFLAGS -I$DEPS_PREFIX/include -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
+    --extra-ldflags="$EXTRA_ARCH_LDFLAGS -L$DEPS_PREFIX/lib -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
     --host-cflags= \
     --host-ldflags= \
     --enable-libsvtav1 \
@@ -139,12 +292,12 @@ mkdir -p "$FFMPEG_BUILD_DIR"
     --disable-sdl2 \
     --disable-libxcb \
     --disable-xlib \
-    --enable-neon
+    ${FFMPEG_ARCH_ARGS[@]+"${FFMPEG_ARCH_ARGS[@]}"}
   make -j"$(sysctl -n hw.ncpu)"
   make install
 )
 
-AVFILTER_PREFIX="$(pkg-config --variable=prefix libavfilter)"
+AVFILTER_PREFIX="$("$PKG_CONFIG_BIN" --variable=prefix libavfilter)"
 if [ "$AVFILTER_PREFIX" != "$OUT_DIR" ]; then
   echo "error: expected libavfilter pkg-config prefix $OUT_DIR, got $AVFILTER_PREFIX" >&2
   exit 1
@@ -153,12 +306,13 @@ if ! otool -L "$OUT_DIR/lib/libavfilter."*.dylib | grep -F "libplacebo" >/dev/nu
   echo "error: built libavfilter does not link libplacebo" >&2
   exit 1
 fi
-echo "==> Installed FFmpeg $FFMPEG_VERSION (libavfilter $(pkg-config --modversion libavfilter)) into $OUT_DIR"
+echo "==> Installed FFmpeg $FFMPEG_VERSION (libavfilter $("$PKG_CONFIG_BIN" --modversion libavfilter)) into $OUT_DIR"
 
 echo "==> Building libbluray $LIBBLURAY_TAG from source..."
 BDJ_JAR_OPT="${BDJ_JAR_OPT:-auto}"
 meson setup "$BLURAY_MESON_DIR" "$BLURAY_SRC_DIR" \
   --prefix="$OUT_DIR" \
+  --libdir=lib \
   --buildtype=release \
   -Ddefault_library=shared \
   -Denable_docs=false \
@@ -168,11 +322,12 @@ meson setup "$BLURAY_MESON_DIR" "$BLURAY_SRC_DIR" \
   -Dbdj_jar="$BDJ_JAR_OPT" \
   -Dfreetype=enabled \
   -Dfontconfig=enabled \
-  -Dlibxml2=enabled
+  -Dlibxml2=enabled \
+  ${MESON_CROSS_ARGS[@]+"${MESON_CROSS_ARGS[@]}"}
 meson compile -C "$BLURAY_MESON_DIR"
 meson install -C "$BLURAY_MESON_DIR"
 
-BLURAY_VER="$(pkg-config --modversion libbluray)"
+BLURAY_VER="$("$PKG_CONFIG_BIN" --modversion libbluray)"
 if [ "$BLURAY_VER" != "$LIBBLURAY_TAG" ]; then
   echo "error: expected libbluray $LIBBLURAY_TAG from pkg-config, got $BLURAY_VER" >&2
   exit 1
@@ -182,6 +337,7 @@ echo "==> Installed libbluray $BLURAY_VER into $OUT_DIR"
 echo "==> Configuring mpv with Meson..."
 meson setup "$MESON_DIR" "$SRC_DIR" \
   --prefix="$OUT_DIR" \
+  --libdir=lib \
   --buildtype=release \
   -Dlibmpv=true \
   -Dcplayer=true \
@@ -198,7 +354,9 @@ meson setup "$MESON_DIR" "$SRC_DIR" \
   -Dmanpage-build=disabled \
   -Dhtml-build=disabled \
   -Dpdf-build=disabled \
-  -Dtests=false
+  -Dtests=false \
+  ${MESON_CROSS_ARGS[@]+"${MESON_CROSS_ARGS[@]}"} \
+  ${MPV_EXTRA_ARGS[@]+"${MPV_EXTRA_ARGS[@]}"}
 
 echo "==> Building mpv & libmpv..."
 meson compile -C "$MESON_DIR"
@@ -224,17 +382,33 @@ if [ -x "$OUT_DIR/bin/mpv" ]; then
     echo "error: HTTP Blu-ray marker string not found in $OUT_DIR/bin/mpv" >&2
     exit 1
   fi
-  if ! "$OUT_DIR/bin/mpv" --no-config --vf=help | grep -F "  libplacebo " >/dev/null; then
-    echo "error: built mpv does not list libplacebo in --vf=help" >&2
-    exit 1
+  if [ "$IS_CROSS" -eq 0 ]; then
+    if ! "$OUT_DIR/bin/mpv" --no-config --vf=help | grep -F "  libplacebo " >/dev/null; then
+      echo "error: built mpv does not list libplacebo in --vf=help" >&2
+      exit 1
+    fi
+    echo "==> Verified libplacebo avfilter in $OUT_DIR/bin/mpv"
+    echo "==> Built mpv version:"
+    "$OUT_DIR/bin/mpv" --version | head -n 3
+  else
+    if ! nm -u "$OUT_DIR/lib/libavfilter."*.dylib 2>/dev/null | grep -F "_pl_renderer_create" >/dev/null; then
+      echo "error: libplacebo symbols not found in built libavfilter" >&2
+      exit 1
+    fi
+    echo "==> Verified libplacebo symbols in cross-built libavfilter"
   fi
-  echo "==> Verified libplacebo avfilter in $OUT_DIR/bin/mpv"
-  echo "==> Built mpv version:"
-  "$OUT_DIR/bin/mpv" --version | head -n 3
 fi
 
 echo "==> libmpv dynamic dependencies:"
 otool -L "$DYLIB"
+for target in "$DYLIB" "$OUT_DIR/bin/mpv" "$OUT_DIR/lib/libbluray."*.dylib "$OUT_DIR/lib/libavfilter."*.dylib; do
+  [ -f "$target" ] && [ ! -L "$target" ] || continue
+  GOT_ARCHS="$(lipo -archs "$target")"
+  if [ "$GOT_ARCHS" != "$TARGET_ARCH" ]; then
+    echo "error: expected $target architecture '$TARGET_ARCH', got '$GOT_ARCHS'" >&2
+    exit 1
+  fi
+done
 for target in "$DYLIB" "$OUT_DIR/bin/mpv"; do
   [ -f "$target" ] || continue
   if ! otool -L "$target" | grep -F "$OUT_DIR/lib/libbluray" >/dev/null; then
@@ -243,15 +417,17 @@ for target in "$DYLIB" "$OUT_DIR/bin/mpv"; do
       exit 1
     fi
   fi
-  if otool -L "$target" | grep -F "$BREW_PREFIX/opt/libbluray" >/dev/null; then
+  if otool -L "$target" | grep -E "(/opt/homebrew|/usr/local)/(opt|Cellar)/libbluray" >/dev/null; then
     echo "error: $target unexpectedly linked Homebrew libbluray instead of $LIBBLURAY_TAG" >&2
     exit 1
   fi
   if ! otool -L "$target" | grep -F "$OUT_DIR/lib/libavfilter" >/dev/null; then
-    echo "error: $target is not linked against FFmpeg built in $OUT_DIR" >&2
-    exit 1
+    if ! otool -L "$target" | grep -F "@rpath/libavfilter" >/dev/null; then
+      echo "error: $target is not linked against FFmpeg built in $OUT_DIR" >&2
+      exit 1
+    fi
   fi
-  if otool -L "$target" | grep -E "$BREW_PREFIX/(opt|Cellar)/ffmpeg" >/dev/null; then
+  if otool -L "$target" | grep -E "(/opt/homebrew|/usr/local)/(opt|Cellar)/ffmpeg" >/dev/null; then
     echo "error: $target unexpectedly linked Homebrew FFmpeg instead of $OUT_DIR" >&2
     exit 1
   fi
