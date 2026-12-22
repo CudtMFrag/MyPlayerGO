@@ -161,7 +161,7 @@ HDR 分析的着色器和应用代码互相依赖：`internal/shaders/hdr_analys
 
 第一个脚本编译滤镜和 worker，下载 Python、VapourSynth 和 C++ 运行库（SHA-256 写在脚本里），只留用得到的文件，放进 `dist\nvidia-interp` 并打印文件清单；许可证在 `licenses\` 和 `NOTICE.txt`。
 
-NVIDIA 的组件不能随扩展分发：用户在扩展的设置里同意 NVIDIA 的协议后，应用从 `pypi.nvidia.com` 下载 `nvidia_vfx`，校验 SHA-256，完整解压到数据目录的 `extensions\nvidia-vfx`，再检查每个 DLL 的 NVIDIA 签名。版本和校验值在 `internal/mpv/nvidia_vfg.go`。只有 `vfg-worker.exe` 加载它们，mpv 不加载。NVIDIA 的协议不允许公开性能测试结果，代码、说明和提交信息里都不要写。
+NVIDIA 的组件不能随扩展分发：用户在扩展的设置里同意 NVIDIA 的协议后，应用从 `pypi.nvidia.com` 的 `nvidia_vfx` 包里只取插帧要用的四个 DLL 和包里的全部许可证（约 179 MB，整包是 416 MB），放进数据目录的 `extensions\nvidia-vfx`，校验每个 DLL 的 SHA-256 和 NVIDIA 签名。版本和校验值在 `internal/mpv/nvidia_vfg.go`。只有 `vfg-worker.exe` 加载它们，mpv 不加载。NVIDIA 的协议不允许公开性能测试结果，代码、说明和提交信息里都不要写。
 
 ### 网盘
 

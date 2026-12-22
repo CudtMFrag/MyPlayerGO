@@ -6,10 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,39 +35,66 @@ func folders(t *testing.T, a *AppAPI) []string {
 func TestNvidiaVfxInstall(t *testing.T) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
-	w, _ := zw.Create("nvvfx/libs/a.dll")
-	_, _ = w.Write(bytes.Repeat([]byte("x"), 1<<20))
+	lib := make([]byte, 3<<20)
+	rand.New(rand.NewSource(1)).Read(lib)
+	for _, f := range []struct {
+		name string
+		data []byte
+	}{{"nvvfx/libs/a.dll", lib}, {"nvvfx/libs/other.dll", bytes.Repeat([]byte("y"), 1<<20)}, {"nvidia_vfx-1.dist-info/licenses/L.txt", []byte("licence")}} {
+		w, _ := zw.Create(f.name)
+		_, _ = w.Write(f.data)
+	}
 	_ = zw.Close()
-	sum := sha256.Sum256(buf.Bytes())
+	sum := sha256.Sum256(lib)
 
-	// The server holds the second half back while stall is set.
+	// The server drops the first answer to every long range halfway, and holds
+	// the rest back for good while stall is asked for.
 	stall := make(chan struct{})
 	half := make(chan struct{}, 1)
+	dropped := map[string]bool{}
+	var mu sync.Mutex
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b := buf.Bytes()
-		_, _ = w.Write(b[:len(b)/2])
-		w.(http.Flusher).Flush()
-		if r.URL.Path == "/stall" {
-			half <- struct{}{}
-			select {
-			case <-stall:
-			case <-r.Context().Done():
-			}
+		if r.URL.Path == "/whole" {
+			_, _ = w.Write(buf.Bytes()) // knows no ranges
 			return
 		}
-		_, _ = w.Write(b[len(b)/2:])
+		var from, to int64
+		if n, _ := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &from, &to); n == 2 && to-from > 1<<20 {
+			mu.Lock()
+			first := !dropped[r.URL.Path]
+			dropped[r.URL.Path] = true
+			mu.Unlock()
+			if first || r.URL.Path == "/stall" {
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, to, buf.Len()))
+				w.Header().Set("Content-Length", strconv.FormatInt(to-from+1, 10))
+				w.WriteHeader(http.StatusPartialContent)
+				_, _ = w.Write(buf.Bytes()[from : (from+to)/2])
+				w.(http.Flusher).Flush()
+				if r.URL.Path == "/stall" {
+					half <- struct{}{}
+					select {
+					case <-stall:
+					case <-r.Context().Done():
+					}
+				}
+				return
+			}
+		}
+		http.ServeContent(w, r, "a.whl", time.Unix(1700000000, 0), bytes.NewReader(buf.Bytes()))
 	}))
 	defer srv.Close()
 	defer close(stall)
 
-	oldHW, oldSrc, oldCheck, oldClient := nvidiaVfg, nvidiaVfxSource, checkNvidiaVfx, extClient
-	defer func() { nvidiaVfg, nvidiaVfxSource, checkNvidiaVfx, extClient = oldHW, oldSrc, oldCheck, oldClient }()
+	oldHW, oldURL, oldSums, oldCheck, oldClient := nvidiaVfg, nvidiaVfxURL, nvidiaVfxSums, checkNvidiaVfx, extClient
+	defer func() {
+		nvidiaVfg, nvidiaVfxURL, nvidiaVfxSums, checkNvidiaVfx, extClient = oldHW, oldURL, oldSums, oldCheck, oldClient
+	}()
 	extClient = srv.Client
 	supported, signed := false, error(nil)
 	nvidiaVfg = func() winx.NvidiaVfgHW { return winx.NvidiaVfgHW{Supported: supported} }
 	checkNvidiaVfx = func(string) error { return signed }
-	nvidiaVfxSource.URL, nvidiaVfxSource.SHA256 = srv.URL, hex.EncodeToString(sum[:])
-
+	good := map[string]string{"nvvfx/libs/a.dll": hex.EncodeToString(sum[:])}
+	nvidiaVfxURL, nvidiaVfxSums = srv.URL+"/a", good
 	a := newTestAPI(t)
 	fails := func(what string, err error) {
 		t.Helper()
@@ -77,15 +108,20 @@ func TestNvidiaVfxInstall(t *testing.T) {
 	fails("no card", a.NvidiaVfxInstall(true))
 	supported = true
 	fails("no licence", a.NvidiaVfxInstall(false))
-	nvidiaVfxSource.SHA256 = "00"
+	nvidiaVfxSums = map[string]string{"nvvfx/libs/a.dll": "00"}
 	fails("another file", a.NvidiaVfxInstall(true))
-	nvidiaVfxSource.SHA256 = hex.EncodeToString(sum[:])
+	nvidiaVfxSums = map[string]string{"nvvfx/libs/none.dll": "00"}
+	fails("a file that isn't there", a.NvidiaVfxInstall(true))
+	nvidiaVfxSums = good
+	nvidiaVfxURL = srv.URL + "/whole"
+	fails("a server without ranges", a.NvidiaVfxInstall(true))
+	nvidiaVfxURL = srv.URL + "/a"
 	signed = errors.New("not NVIDIA's")
 	fails("a bad signature", a.NvidiaVfxInstall(true))
 	signed = nil
 
 	// Cancelled halfway: no error to show, and no files.
-	nvidiaVfxSource.URL = srv.URL + "/stall"
+	nvidiaVfxURL = srv.URL + "/stall"
 	done := make(chan error, 1)
 	go func() { done <- a.NvidiaVfxInstall(true) }()
 	<-half
@@ -102,12 +138,22 @@ func TestNvidiaVfxInstall(t *testing.T) {
 		t.Fatal("still running")
 	}
 
-	nvidiaVfxSource.URL = srv.URL
+	nvidiaVfxURL = srv.URL + "/b"
 	if err := a.NvidiaVfxInstall(true); err != nil {
 		t.Fatal(err)
 	}
 	if f := folders(t, a); len(f) != 1 || f[0] != "nvidia-vfx" {
 		t.Error("installed:", f)
+	}
+	dir := mpv.NvidiaVfxDir(a.store.DataDir)
+	if b, _ := os.ReadFile(filepath.Join(dir, "nvvfx", "libs", "a.dll")); !bytes.Equal(b, lib) {
+		t.Error("the library came differently, dropped connection and all")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "nvvfx", "libs", "other.dll")); err == nil {
+		t.Error("a file that isn't needed was taken")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "nvidia_vfx-1.dist-info", "licenses", "L.txt")); err != nil {
+		t.Error("the licence is missing")
 	}
 
 	// Removing the extension takes NVIDIA's files along; what an earlier run

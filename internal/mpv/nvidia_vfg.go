@@ -20,15 +20,24 @@ import (
  * accepting its licence, and only the worker loads them, never mpv.
  */
 
-// NVIDIA's Video Effects package for Python, whose libraries are used.
+// NVIDIA's Video Effects package for Python, whose libraries are used: only
+// the ones for frame generation, with the package's licences and notices.
+// NvidiaVfxSize is what that takes to download.
 const (
 	NvidiaVfxURL     = "https://pypi.nvidia.com/nvidia-vfx/nvidia_vfx-0.2.1.0-cp312-abi3-win_amd64.whl"
 	NvidiaVfxVersion = "0.2.1.0"
-	NvidiaVfxSHA256  = "2170cb0ae71e6bfe8524b7945dd21c6a81dbb3cb9292daa803cda2cb38b2f69d"
-	NvidiaVfxSize    = 436607092
+	NvidiaVfxSize    = 187784944
 	NvidiaLicenseURL = "https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-software-license-agreement/"
 	NvidiaTermsURL   = "https://www.nvidia.com/en-us/agreements/enterprise-software/product-specific-terms-for-ai-products/"
 )
+
+// NvidiaVfxSHA256 are the libraries as NVIDIA published them.
+var NvidiaVfxSHA256 = map[string]string{
+	"nvvfx/libs/nvVFXVideoFrameGeneration.dll": "1101955d455314ee7ed268d65c7351d40277b7232afde28518d2d91c256a3a56",
+	"nvvfx/libs/NVVideoEffects.dll":            "c0c6df9719de374df252fa43532f08c7e0d5e29bee30672ee552de0566c1331f",
+	"nvvfx/libs/NVCVImage.dll":                 "b3ec1993e8393970ed19f7e34a9851560dea46659376ee9296a57a7e820337d8",
+	"nvvfx/libs/cudart64_12.dll":               "3e9946360ba7b0e7bd730d77e4ca95a5977124a9ddc7cbdf1c57b66a871e91ce",
+}
 
 const nvidiaWorker = "vfg-worker.exe"
 
@@ -37,8 +46,8 @@ func NvidiaInterpDir(dataDir string) string {
 	return filepath.Join(dataDir, "extensions", "nvidia-interp")
 }
 
-// NvidiaVfxDir is where NVIDIA's package is unpacked, whole. It is a folder
-// of its own, so an update of the extension leaves it alone.
+// NvidiaVfxDir is where NVIDIA's files are, laid out as in its package. It is
+// a folder of its own, so an update of the extension leaves it alone.
 func NvidiaVfxDir(dataDir string) string {
 	return filepath.Join(dataDir, "extensions", "nvidia-vfx")
 }

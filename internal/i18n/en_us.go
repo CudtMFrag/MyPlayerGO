@@ -208,6 +208,7 @@ var enUS = map[string]string{
 	"ext.err.catalog":             "Couldn't read the extension list: %v",
 	"ext.err.nvidiaLicense":       "Accept NVIDIA's license first",
 	"ext.err.nvidiaGpu":           "Requires an RTX 40 or 50 series card with driver 570.65 or later",
+	"ext.err.nvidiaDownload":      "Couldn't download from NVIDIA: %v",
 	"ext.err.nvidiaSignature":     "NVIDIA's files failed the signature check: %v",
 	"ext.err.needApp":             "Requires MyPlayerGO %s or later",
 	"ext.err.incompatible":        "The catalogue's version doesn't fit this version of MyPlayerGO",

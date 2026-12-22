@@ -92,7 +92,7 @@ func (a *AppAPI) NvidiaVfxInstall(accepted bool) error {
 		extJobs.Unlock()
 		a.emitExtProgress(p)
 	}
-	job.err = installNvidiaVfx(ctx, extClient(), nvidiaVfxSource, a.store.DataDir, report)
+	job.err = installNvidiaVfx(ctx, extClient(), a.store.DataDir, report)
 	stopped := errors.Is(ctx.Err(), context.Canceled)
 	extJobs.Lock()
 	delete(extJobs.m, extNvidiaVfx)
@@ -122,24 +122,22 @@ func (a *AppAPI) NvidiaVfxCancel() {
 	}
 }
 
-// nvidiaVfxSource is NVIDIA's package (tests swap it).
-var nvidiaVfxSource = extSource{
-	ID:      extNvidiaVfx,
-	URL:     mpv.NvidiaVfxURL,
-	SHA256:  mpv.NvidiaVfxSHA256,
-	Size:    mpv.NvidiaVfxSize,
-	MaxSize: mpv.NvidiaVfxSize,
-	Version: mpv.NvidiaVfxVersion,
-	Dir:     mpv.NvidiaVfxDir,
-}
+// nvidiaVfxURL is NVIDIA's package, nvidiaVfxSums what must be in it (tests
+// swap them).
+var (
+	nvidiaVfxURL  = mpv.NvidiaVfxURL
+	nvidiaVfxSums = mpv.NvidiaVfxSHA256
+)
 
-// checkNvidiaVfx checks the unpacked package (tests swap it).
+// checkNvidiaVfx checks the unpacked files (tests swap it).
 var checkNvidiaVfx = mpv.CheckNvidiaVfx
 
-// installNvidiaVfx downloads the package, checks its SHA-256, unpacks all of
-// it, checks who signed it and only then moves it into place.
-func installNvidiaVfx(ctx context.Context, hc *http.Client, src extSource, root string, report func(ExtensionProgress)) error {
-	final := src.Dir(root)
+// installNvidiaVfx takes the libraries for frame generation out of NVIDIA's
+// package, and everything the package says about itself (licences, notices),
+// checks their SHA-256 and who signed them, and only then moves them into
+// place. The rest of the package, more than half, isn't downloaded.
+func installNvidiaVfx(ctx context.Context, hc *http.Client, root string, report func(ExtensionProgress)) error {
+	final := mpv.NvidiaVfxDir(root)
 	if err := os.MkdirAll(filepath.Dir(final), 0o755); err != nil {
 		return err
 	}
@@ -149,23 +147,28 @@ func installNvidiaVfx(ctx context.Context, hc *http.Client, src extSource, root 
 	}
 	defer discard(stage)
 
-	archive := filepath.Join(stage, "download.zip")
-	sum, n, err := download(ctx, hc, src, archive, report)
-	if err != nil {
-		return err
-	}
-	report(ExtensionProgress{Phase: "verify", Bytes: n, Total: n})
-	if !strings.EqualFold(sum, src.SHA256) {
-		return errors.New(i18n.T("ext.err.verify"))
-	}
-	report(ExtensionProgress{Phase: "extract", Bytes: n, Total: n})
 	out := filepath.Join(stage, "files")
 	if err := os.Mkdir(out, 0o755); err != nil {
 		return err
 	}
-	if err := extractAll(archive, out); err != nil {
-		return err
+	keep := func(name string) bool {
+		_, lib := nvidiaVfxSums[name]
+		return lib || strings.Contains(name, ".dist-info/")
 	}
+	told := time.Time{}
+	err = extractRemote(ctx, hc, nvidiaVfxURL, out, keep, nvidiaVfxSums, func(n, total int64) {
+		if time.Since(told) > 150*time.Millisecond || n == total {
+			told = time.Now()
+			report(ExtensionProgress{Phase: "download", Bytes: n, Total: total})
+		}
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.New(i18n.T("ext.err.nvidiaDownload", err))
+	}
+	report(ExtensionProgress{Phase: "verify", Bytes: 1, Total: 1})
 	if err := checkNvidiaVfx(out); err != nil {
 		return errors.New(i18n.T("ext.err.nvidiaSignature", err))
 	}
