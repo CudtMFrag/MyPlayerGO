@@ -212,6 +212,15 @@ export interface FolderCover {
   film?: MediaItem;
   /** A show's folder. */
   series?: boolean;
+  /** The show it holds, in it or in season folders: an episode to match and every episode's media ID, in order. */
+  show?: { sample: MediaItem; ids: string[]; season?: boolean };
+}
+
+/** An episode of a show's folder, with the numbers its name gives. */
+export interface FolderEpisode {
+  item: MediaItem;
+  season: number;
+  episode: number;
 }
 
 export interface DirListing {

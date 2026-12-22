@@ -142,7 +142,7 @@ export function useCoverWall(src: FolderSource | null, entries: DirEntry[] | und
     for (const e of sample) {
       const c = known.get(keyOf({ kind, id }, e.path))?.cover;
       if (!c) continue;
-      if (c.posterUrl || c.film) hits++;
+      if (c.posterUrl || c.film || c.show) hits++;
       else misses++;
     }
     if (hits >= need) return true;

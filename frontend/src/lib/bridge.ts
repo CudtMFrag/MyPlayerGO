@@ -27,6 +27,7 @@ import type {
   MSPerson,
   MetaCandidate,
   FolderCover,
+  FolderEpisode,
   MetaCustom,
   MetaGuess,
   MetaSuggestion,
@@ -303,6 +304,7 @@ export const desktopBridge = {
   metaScrapeFolder: (kind: 'server' | 'shortcut', id: string, path: string, force: boolean) =>
     rpc<{ videos: number; queued: number }>('MetaScrapeFolder', kind, id, path, force),
   folderCover: (kind: 'server' | 'shortcut', id: string, path: string, fresh: boolean) => rpc<FolderCover>('FolderCover', kind, id, path, fresh),
+  folderEpisodes: (kind: 'server' | 'shortcut', id: string, path: string) => rpc<FolderEpisode[]>('FolderEpisodes', kind, id, path),
   metaRescrapeAll: () => rpc<number>('MetaRescrapeAll'),
   metaClearMisses: () => rpc<number>('MetaClearMisses'),
   metaScrapeStatus: () => rpc<ScrapeStatus>('MetaScrapeStatus'),

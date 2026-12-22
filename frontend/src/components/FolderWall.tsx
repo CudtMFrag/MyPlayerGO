@@ -5,6 +5,7 @@ import { openLocalDetail } from '../lib/detail';
 import { useFolderCover, type FolderSource } from '../lib/folderCover';
 import { metaOf, withMeta } from '../lib/meta';
 import { Icon } from './icons/Icon';
+import { ShowFolder, useShowMeta } from './FolderShow';
 import { PosterCard } from './MediaCard';
 import { useItemMenus } from './menus';
 import type { DirEntry, MediaItem } from '../types/app';
@@ -12,18 +13,24 @@ import type { DirEntry, MediaItem } from '../types/app';
 /**
  * A folder on the poster wall of a place that keeps each film in its own
  * folder. One film inside: the folder is that film (its page on a click,
- * the round button plays, the menu opens the folder). Otherwise (a show, a
- * collection) its poster, or a plain folder, and a click goes in.
+ * the round button plays, the menu opens the folder). One show inside, in
+ * season folders or not: its poster, and a page with every season. Otherwise
+ * (a collection, nothing known) its poster, or a plain folder, and a click
+ * goes in.
  */
-export const WallFolder: React.FC<{ entry: DirEntry; index: number; src: FolderSource; onOpen: () => void; onContextMenu: (e: React.MouseEvent) => void }> = ({ entry, index, src, onOpen, onContextMenu }) => {
+export const WallFolder: React.FC<{ entry: DirEntry; index: number; src: FolderSource; onOpen: () => void; onOpenShow: (posterUrl?: string) => void; onContextMenu: (e: React.MouseEvent) => void }> = ({ entry, index, src, onOpen, onOpenShow, onContextMenu }) => {
   const [ref, cover] = useFolderCover<HTMLDivElement>(src, entry.path);
   // Its cover came while the card was up: it takes the place without the
   // card coming in a second time.
   const late = useRef(!cover);
+  const showMeta = useShowMeta(cover?.show);
+  const showPoster = cover?.posterUrl || showMeta?.posterUrl;
   return (
     <div ref={ref} className="wall-folder min-w-0" data-late={(late.current && Boolean(cover)) || undefined}>
       {cover?.film ? (
         <FilmFolder entry={entry} film={cover.film} posterUrl={cover.posterUrl} index={index} src={src} onOpen={onOpen} />
+      ) : cover?.show && showPoster ? (
+        <ShowFolder entry={entry} show={cover.show} posterUrl={cover.posterUrl} meta={showMeta} index={index} src={src} onOpenShow={() => onOpenShow(showPoster)} onOpen={onOpen} />
       ) : (
         <PlainFolder entry={entry} index={index} posterUrl={cover?.posterUrl} series={cover?.series} onOpen={onOpen} onContextMenu={onContextMenu} />
       )}

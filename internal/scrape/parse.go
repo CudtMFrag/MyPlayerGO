@@ -627,6 +627,7 @@ func setYear(g *Guess, s string) {
 /* ---------- Folders ---------- */
 
 var reSeasonDir = regexp.MustCompile(`(?i)^(?:season|series|s)[\s._-]*(\d{1,2})(?:$|[\s._(\[-])`)
+var reSeasonMark = regexp.MustCompile(`(?i)(?:^|[\s._\[(-])(?:s\d{1,2}|season[\s._-]*\d{1,2})(?:$|[\s._\])-])|第\s*[\d一二三四五六七八九十]+\s*季`)
 var reSeasonDirCN = regexp.MustCompile(`^第\s*([\d一二三四五六七八九十]+)\s*季$`)
 
 // Folder names that say nothing about what is inside.

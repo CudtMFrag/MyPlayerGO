@@ -16,6 +16,7 @@ import { closeLocalDetail, useLocalDetail } from '../lib/detail';
 import { registerFolderItems } from '../lib/queue';
 import { refreshCovers, useCoverWall, useFolderCover, type FolderSource } from '../lib/folderCover';
 import { WallFolder } from '../components/FolderWall';
+import { FolderShowPage } from '../components/FolderShow';
 import { getLocale, t, useT, type MessageKey } from '../i18n';
 import type { DirEntry, DirListing, MediaItem, MetaView, MountServer } from '../types/app';
 
@@ -543,12 +544,20 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
     mainScroll()?.scrollTo({ top: 0 });
   };
   const closeSeries = useCallback(() => setSeriesKey(null), []);
+  // A show's folder open as one page of every season.
+  const [folderShow, setFolderShow] = useState<{ path: string; name: string; posterUrl?: string } | null>(null);
+  const openFolderShow = (f: DirEntry, posterUrl?: string) => {
+    seriesScroll.current = mainScroll()?.scrollTop ?? 0;
+    setFolderShow({ path: f.path, name: f.name, posterUrl });
+    mainScroll()?.scrollTo({ top: 0 });
+  };
+  const closeFolderShow = useCallback(() => setFolderShow(null), []);
   useLayoutEffect(() => {
-    if (seriesKey === null && seriesScroll.current) {
+    if (seriesKey === null && folderShow === null && seriesScroll.current) {
       mainScroll()?.scrollTo({ top: seriesScroll.current });
       seriesScroll.current = 0;
     }
-  }, [seriesKey]);
+  }, [seriesKey, folderShow]);
   const localDetail = useLocalDetail();
   const [barSlot, setBarSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setBarSlot(document.getElementById('chrome-sub')), []);
@@ -558,6 +567,7 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
   const go = useCallback((p: string) => {
     setDetail(null);
     setSeriesKey(null);
+    setFolderShow(null);
     setPath((cur) => {
       setDir(p.length >= cur.length && p.startsWith(cur === '/' ? '/' : cur) ? 'forward' : 'back');
       return p;
@@ -573,9 +583,13 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
       setSeriesKey(null);
       return;
     }
+    if (folderShow) {
+      setFolderShow(null);
+      return;
+    }
     if (path === '/') return;
     go(path.replace(/\/[^/]+\/?$/, '') || '/');
-  }, [path, go, detail, seriesKey]);
+  }, [path, go, detail, seriesKey, folderShow]);
 
   // Mouse back button, Backspace and Alt+← go up a level. A file's detail
   // page open over the folder (it handles Backspace itself) closes first.
@@ -637,7 +651,10 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
   // on screen, as their cards would.
   const shownMedia = useMemo(() => files.slice(0, limit).map((f) => f.media!), [files, limit]);
   // The folder's files, in its order: previous / next file of what plays from here.
-  useEffect(() => registerFolderItems(files.map((f) => f.media!).filter(Boolean)), [files]);
+  // (A show's page registers its own while it is open.)
+  useEffect(() => {
+    if (!folderShow) registerFolderItems(files.map((f) => f.media!).filter(Boolean));
+  }, [files, folderShow]);
   const metaList = useMetaList(shownMedia);
   const metasRef = useRef<(MetaView | null)[]>([]);
   if (metaList.length !== metasRef.current.length || metaList.some((m, i) => m !== metasRef.current[i])) metasRef.current = metaList;
@@ -650,7 +667,7 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
 
   // The toolbar stays under the top bar while the folder scrolls: it goes
   // into the top chrome's slot (above the blur, which extends under it).
-  const barUp = Boolean(barSlot) && !localDetail && !detail && !series;
+  const barUp = Boolean(barSlot) && !localDetail && !detail && !series && !folderShow;
   useLayoutEffect(() => {
     const main = document.querySelector('main');
     const el = barRef.current;
@@ -714,6 +731,9 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
   }
   if (series) {
     return <LocalSeriesPage group={series} onBack={closeSeries} />;
+  }
+  if (folderShow && coverSrc) {
+    return <FolderShowPage key={folderShow.path} src={coverSrc} path={folderShow.path} name={folderShow.name} posterUrl={folderShow.posterUrl} onBack={closeFolderShow} />;
   }
 
   // A file of a series shown as one card: the series' card in the place of
@@ -884,7 +904,7 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
                     {posterFolders.map((f, i) => (
                       <FolderPoster key={f.path} entry={f} index={i} onOpen={() => go(f.path)} onContextMenu={folderMenu(f)} />
                     ))}
-                    {coverSrc && wallFolders.slice(0, limit).map((f, i) => <WallFolder key={f.path} entry={f} index={i} src={coverSrc} onOpen={() => go(f.path)} onContextMenu={folderMenu(f)} />)}
+                    {coverSrc && wallFolders.slice(0, limit).map((f, i) => <WallFolder key={f.path} entry={f} index={i} src={coverSrc} onOpen={() => go(f.path)} onOpenShow={(posterUrl) => openFolderShow(f, posterUrl)} onContextMenu={folderMenu(f)} />)}
                     {(wallMore ? [] : files.slice(0, limit)).map((f, i) =>
                       f.media?.episodeLabel && isMediaServer ? null : seriesCard(f, i + posterFolders.length) ?? (
                       <PosterCard

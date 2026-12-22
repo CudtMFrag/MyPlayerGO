@@ -199,6 +199,7 @@ type FolderCoverView struct {
 	PosterURL string         `json:"posterUrl,omitempty"` // its own poster
 	Film      *vfs.MediaItem `json:"film,omitempty"`      // the one film in it, as its listing has it
 	Series    bool           `json:"series,omitempty"`    // a show's folder (tvshow.nfo)
+	Show      *FolderShow    `json:"show,omitempty"`      // its episodes, when it holds one show
 }
 
 // FolderCover looks into one folder of the browser for its poster and the
@@ -226,6 +227,13 @@ func (a *AppAPI) FolderCover(kind, id, path string, fresh bool) (FolderCoverView
 		}
 	}
 	if c.Film == "" {
+		if eps, err := showEpisodes(list, path); err == nil && len(eps) > 0 {
+			_, _, season := scrape.SeasonFolder(f.Name())
+			v.Show = &FolderShow{Sample: eps[0].Item, Season: season}
+			for _, e := range eps {
+				v.Show.IDs = append(v.Show.IDs, e.Item.ID)
+			}
+		}
 		return v, nil
 	}
 	l, err := list(path)

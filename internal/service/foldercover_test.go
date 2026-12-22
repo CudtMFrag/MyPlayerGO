@@ -62,6 +62,13 @@ func TestFolderCover(t *testing.T) {
 			t.Fatalf("%s: no poster", kind)
 		}
 	}
+	for _, n := range []string{"Show.S01E01.mkv", "Show.S01E02.mkv"} {
+		os.MkdirAll(filepath.Join(root, "Show", "Season 1"), 0o755)
+		os.WriteFile(filepath.Join(root, "Show", "Season 1", n), []byte("v"), 0o644)
+	}
+	if s, err := a.FolderCover("server", "srv", "/Show", false); err != nil || s.Film != nil || s.Show == nil || len(s.Show.IDs) != 2 || s.Show.Sample.ID != s.Show.IDs[0] {
+		t.Errorf("a show's folder: %v %+v", err, s)
+	}
 	c, _ := a.FolderCover("server", "srv", "/Film (2010)", false)
 	resp, err := http.Get(c.PosterURL)
 	if err != nil {
