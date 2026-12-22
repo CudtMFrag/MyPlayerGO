@@ -10,6 +10,7 @@
 | `build/windows/installer.iss` | Inno Setup 安装包脚本 |
 | `build/tools/winres/` | 生成程序图标资源 `cmd/myplayergo/rsrc_windows_amd64.syso`（构建时生成，不进 git） |
 | `build/tools/extpack/` | 打包扩展插件的 zip 和清单 |
+| `build/tools/vsvfx/` | NVIDIA AI 插帧的滤镜和 worker（C++，用 llvm-mingw 编译） |
 | `build/mpv/` | 自己编译的 mpv：补丁、准备脚本、当前版本 `runtime.json` |
 | `scripts/` | 构建脚本（本文件所在目录） |
 
@@ -123,6 +124,7 @@ gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "v$v"
 | 蓝光菜单 | `ext-bdj-menu` | `bdj-menu-<版本>.zip` | libbluray 的 jar 和 Temurin 17 JRE（约 45 MB） | `bdj` | 交互 |
 | 画面增强 | `ext-enhance` | `enhance-<版本>.zip` | Anime4K 着色器和 LICENSE.txt；装上后 Anime4K、SDR 转 HDR、HDR 转 SDR 调整、RTX 才可用 | `anime4k` | 画质 |
 | 字幕翻译 | `ext-subtitle-translate` | `subtitle-translate-<版本>.zip` | `translate.json`：微软翻译的地址和给 AI 模型的提示词（微软改地址时只更新扩展就行） | `subtitle-translate` | 交互 |
+| NVIDIA AI 插帧 | `ext-nvidia-interp` | `nvidia-interp-<版本>.zip` | VapourSynth、它需要的 Python，和我们的滤镜 `vsvfx.dll`、`vfg-worker.exe`（`build/tools/vsvfx`，MIT）。NVIDIA 的组件不在里面 | `nvidia-interp` | 画质 |
 | HDR 分析 | `ext-hdr-falsecolor` | `hdr-analysis-<版本>.zip` | 由 `internal/shaders` 生成的 `hdr-analysis.glsl`、ABI 标记 `hdr-analysis.json` 和 LICENSE.txt | `hdr-analysis` | 专业 |
 
 扩展的版本号是两位：`1.0`、`1.1`、`2.0`，从 `1.0` 开始，界面上显示为 `v1.0`。用旧的三位编号装过的扩展算作 `1.0`。
@@ -148,6 +150,17 @@ HDR 分析的着色器和应用代码互相依赖：`internal/shaders/hdr_analys
 - `-Only ext-bdj-menu`：只重新打包某个扩展，其他条目保留清单里原来的内容
 - `-SetVersion ext-bdj-menu=1.1`：以新版本号发布（换了 JRE 或 jar 时），不需要发布新版应用
 - `-MinApp 0.0.4`：需要更新版本的应用才能使用时填写
+
+### NVIDIA AI 插帧
+
+```powershell
+./scripts/build-nvidia-interp.ps1 -ClangXX <llvm-mingw>\bin\x86_64-w64-mingw32-clang++.exe
+./scripts/build-extensions.ps1 -Only ext-nvidia-interp
+```
+
+第一个脚本编译滤镜和 worker，下载 Python、VapourSynth 和 C++ 运行库（SHA-256 写在脚本里），只留用得到的文件，放进 `dist\nvidia-interp` 并打印文件清单；许可证在 `licenses\` 和 `NOTICE.txt`。
+
+NVIDIA 的组件不能随扩展分发：用户在扩展的设置里同意 NVIDIA 的协议后，应用从 `pypi.nvidia.com` 下载 `nvidia_vfx`，校验 SHA-256，完整解压到数据目录的 `extensions\nvidia-vfx`，再检查每个 DLL 的 NVIDIA 签名。版本和校验值在 `internal/mpv/nvidia_vfg.go`。只有 `vfg-worker.exe` 加载它们，mpv 不加载。NVIDIA 的协议不允许公开性能测试结果，代码、说明和提交信息里都不要写。
 
 ### 发布扩展
 

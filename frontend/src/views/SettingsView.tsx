@@ -17,7 +17,7 @@ import { SearchExcludeList } from '../components/SearchExcludeList';
 import { Select } from '../components/ui/Select';
 import { AccountSettings } from '../components/AccountSettings';
 import { findSettings, jumpToSetting, settingsQuery, SettingsFindResults, useCjkVersion, useHarvest, type FindEntry, type FindSection } from '../components/SettingsFind';
-import type { BDJStatus, EndAction, EnhanceFeatureKey, EnhanceFeatures, ExtensionCatalog, ExtensionCategory, ExtensionItem, ExtensionProgress, FullscreenHide, HomeStyle, ThemePreference } from '../types/app';
+import type { BDJStatus, EndAction, EnhanceFeatureKey, EnhanceFeatures, ExtensionCatalog, ExtensionCategory, ExtensionItem, ExtensionProgress, FullscreenHide, HomeStyle, NvidiaInterpStatus, ThemePreference } from '../types/app';
 import { AboutSection } from '../components/AboutSection';
 import { appApi, vLabel } from '../lib/appUpdate';
 import { downloadsApi, useDownloads } from '../lib/downloads';
@@ -891,6 +891,9 @@ const FrameCacheRow: React.FC = () => {
 const BDJ_ID = 'ext-bdj-menu';
 const ENHANCE_ID = 'ext-enhance';
 const SUBTRANS_ID = 'ext-subtitle-translate';
+const NV_INTERP_ID = 'ext-nvidia-interp';
+/** The download of NVIDIA's own files for it. */
+const NV_VFX_ID = 'nvidia-vfx';
 
 /** The catalogue (what can be downloaded, and updates): read anew when the page opens, then again (cached) when the list changes. */
 function useExtCatalog(extensions: ExtensionItem[]): ExtensionCatalog | null {
@@ -993,7 +996,7 @@ const DownloadButton: React.FC<{ prog?: ExtensionProgress; onClick: () => void; 
 };
 
 /** The icon of an extension: its own, else its category's. */
-const EXT_ICON: Record<string, IconName> = { [BDJ_ID]: 'disc', [ENHANCE_ID]: 'wand', 'ext-hdr-falsecolor': 'gauge', [SUBTRANS_ID]: 'languages' };
+const EXT_ICON: Record<string, IconName> = { [BDJ_ID]: 'disc', [ENHANCE_ID]: 'wand', 'ext-hdr-falsecolor': 'gauge', [SUBTRANS_ID]: 'languages', [NV_INTERP_ID]: 'film' };
 const extIcon = (e: ExtensionItem): IconName => EXT_ICON[e.id] ?? CATEGORY_ICON[e.category] ?? 'sparkles';
 
 /** The round icon of an extension (rows and dialogs). */
@@ -1300,6 +1303,101 @@ const EnhanceSheet: React.FC<{ open: boolean; onClose: () => void; ext?: Extensi
   );
 };
 
+/** What NVIDIA AI 插帧 still needs, for its row and its dialog. */
+function useNvidiaInterp() {
+  const { isDesktop, extensions, extProgress } = useApp();
+  const [st, setSt] = useState<NvidiaInterpStatus | null>(null);
+  const installed = Boolean(extensions.find((e) => e.id === NV_INTERP_ID)?.installed);
+  const prog = extProgress[NV_VFX_ID];
+  const busy = Boolean(prog);
+  React.useEffect(() => {
+    if (!isDesktop || !installed) return;
+    let alive = true;
+    void desktopBridge
+      .nvidiaInterpStatus()
+      .then((s) => alive && setSt(s))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isDesktop, installed, busy]);
+  return { st, prog };
+}
+
+/** NVIDIA AI 插帧: the card, NVIDIA's files (its licence first) and 卸载. */
+const NvidiaInterpSheet: React.FC<{ open: boolean; onClose: () => void; ext?: ExtensionItem; status: ReturnType<typeof useNvidiaInterp> }> = ({ open, onClose, ext, status: { st, prog } }) => {
+  const tr = useT();
+  const { uninstallExtension, showToast } = useApp();
+  const [accepted, setAccepted] = useState(false);
+  const link = (label: string, url?: string) => (
+    <button type="button" className="underline-offset-2 hover:underline" onClick={() => url && void desktopBridge.openExternal(url).catch(() => {})}>
+      {label}
+    </button>
+  );
+  return (
+    <ExtSheet open={open} onClose={onClose} ext={ext} subtitle={tr('settings.lab.ext.nvidiaInterpDesc')}>
+      <SettingRow
+        icon="gauge"
+        label={tr('settings.lab.nvidiaInterp.gpu')}
+        description={st?.supported ? tr('settings.lab.nvidiaInterp.gpuOk', { driver: st.driver ?? '' }) : tr('settings.lab.nvidiaInterp.gpuBad')}
+        control={st && <Badge tone={st.supported ? 'ok' : 'warn'}>{tr(st.supported ? 'common.ready' : 'common.notReady')}</Badge>}
+      />
+      {st && !st.libraries && (
+        <SettingRow
+          icon="info"
+          label={tr('settings.lab.nvidiaInterp.accept')}
+          description={
+            <>
+              {link(tr('settings.lab.nvidiaInterp.license'), st.licenseUrl)}
+              {tr('common.commaSep')}
+              {link(tr('settings.lab.nvidiaInterp.terms'), st.termsUrl)}
+            </>
+          }
+          control={<Switch checked={accepted} onChange={setAccepted} ariaLabel={tr('settings.lab.nvidiaInterp.accept')} />}
+        />
+      )}
+      <SettingRow
+        icon="download"
+        label={tr('settings.lab.nvidiaInterp.files')}
+        description={tr('settings.lab.nvidiaInterp.filesDesc', { size: formatBytes(st?.size ?? 0) })}
+        control={
+          st?.libraries ? (
+            <Badge tone="ok">{tr('common.ready')}</Badge>
+          ) : (
+            <div className="flex items-center gap-2">
+              <DownloadButton
+                prog={prog}
+                variant="primary"
+                disabled={!accepted || !st?.supported}
+                onClick={() => void desktopBridge.nvidiaVfxInstall(accepted).catch((e) => showToast(errorMessage(e)))}
+              />
+              {prog && <IconButton icon="x" size="sm" label={tr('common.cancel')} onClick={() => void desktopBridge.nvidiaVfxCancel().catch(() => {})} />}
+            </div>
+          )
+        }
+      />
+      <SettingRow
+        icon="trash"
+        label={tr('common.uninstall')}
+        description={tr('settings.lab.nvidiaInterp.uninstallDesc')}
+        last
+        control={
+          <Button
+            size="sm"
+            variant="danger"
+            onClick={() => {
+              onClose();
+              uninstallExtension(NV_INTERP_ID);
+            }}
+          >
+            {tr('common.uninstall')}
+          </Button>
+        }
+      />
+    </ExtSheet>
+  );
+};
+
 /** One extension's row: icon, name, one line under it, its controls on the right. */
 const ExtRow: React.FC<{ ext: ExtensionItem; last: boolean; sub: React.ReactNode; children: React.ReactNode }> = ({ ext, last, sub, children }) => {
   const extName = extLabel(ext.id, ext.name);
@@ -1322,6 +1420,7 @@ const ExtensionList: React.FC<{ list: ExtensionItem[] }> = ({ list }) => {
   const tr = useT();
   const { extensions, extProgress, installExtension, uninstallExtension, toggleExtension } = useApp();
   const bdj = useBdjStatus();
+  const nvidia = useNvidiaInterp();
   const cat = useExtCatalog(extensions);
   // Whether an NVIDIA RTX card renders (画面增强's RTX part says when not).
   const [noRtx, setNoRtx] = useState(false);
@@ -1339,7 +1438,7 @@ const ExtensionList: React.FC<{ list: ExtensionItem[] }> = ({ list }) => {
   const [dialog, setDialog] = useState<string | null>(null);
 
   const offer = (id: string) => cat?.items.find((i) => i.id === id);
-  const hasSheet = (e: ExtensionItem) => e.id === BDJ_ID || e.id === ENHANCE_ID || e.id === SUBTRANS_ID;
+  const hasSheet = (e: ExtensionItem) => e.id === BDJ_ID || e.id === ENHANCE_ID || e.id === SUBTRANS_ID || e.id === NV_INTERP_ID;
   // A switch only where it does something: 画面增强, 蓝光菜单 and 字幕翻译.
   const hasSwitch = hasSheet;
   const available = list.filter((e) => e.kind === 'download' && !e.installed);
@@ -1410,6 +1509,8 @@ const ExtensionList: React.FC<{ list: ExtensionItem[] }> = ({ list }) => {
             const sub =
               ext.id === BDJ_ID ? (
                 <span style={bdj.ok ? undefined : { color: 'var(--warn)' }}>{bdj.ok ? extDescLabel(ext.id) : bdj.label}</span>
+              ) : ext.id === NV_INTERP_ID && nvidia.st && !(nvidia.st.supported && nvidia.st.libraries) ? (
+                <span style={{ color: 'var(--warn)' }}>{tr(nvidia.st.supported ? 'settings.lab.nvidiaInterp.filesMissing' : 'settings.lab.nvidiaInterp.gpuBad')}</span>
               ) : ext.outdated ? (
                 <span style={{ color: 'var(--warn)' }}>{tr('settings.lab.outdated')}</span>
               ) : (
@@ -1450,6 +1551,7 @@ const ExtensionList: React.FC<{ list: ExtensionItem[] }> = ({ list }) => {
       <BdjSheet open={dialog === BDJ_ID} onClose={() => setDialog(null)} ext={extensions.find((e) => e.id === BDJ_ID)} status={bdj} />
       <SubTransSheet open={dialog === SUBTRANS_ID} onClose={() => setDialog(null)} ext={extensions.find((e) => e.id === SUBTRANS_ID)} />
       <EnhanceSheet open={dialog === ENHANCE_ID} onClose={() => setDialog(null)} ext={extensions.find((e) => e.id === ENHANCE_ID)} noRtx={noRtx} />
+      <NvidiaInterpSheet open={dialog === NV_INTERP_ID} onClose={() => setDialog(null)} ext={extensions.find((e) => e.id === NV_INTERP_ID)} status={nvidia} />
     </>
   );
 };
@@ -1726,7 +1828,7 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const filteredExtensions = useMemo(() => extensions.filter((e) => (extCategory === 'all' ? true : e.category === extCategory)), [extensions, extCategory]);
+  const filteredExtensions = useMemo(() => extensions.filter((e) => (extCategory === 'all' || e.category === extCategory) && !(isMacOS() && e.id === NV_INTERP_ID)), [extensions, extCategory]);
   const onReset = () => setResetSeq((n) => n + 1);
 
   // One section's page: the one shown, and the hidden copies the search reads.

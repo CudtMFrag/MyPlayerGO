@@ -84,6 +84,7 @@ func NewAppAPI(st *store.Manager, fi *fonts.Indexer, gw *vfs.Gateway, mc *mpv.Co
 	api.startFrameThumbs()
 	if _, extra := ParseInstanceArgs(os.Args[1:]); !extra {
 		api.dropTempSubs()
+		api.dropExtLeftovers()
 	}
 	mc.OnState = api.onMpvState
 	mc.OnExit = func(lastTime, dur float64, req mpv.PlayRequest) {

@@ -7,6 +7,7 @@ import type {
   DirListing,
   EnhanceCaps,
   EnhanceSettings,
+  NvidiaInterpStatus,
   ExtensionCatalog,
   ExtensionItem,
   ExtensionProgress,
@@ -466,6 +467,9 @@ export const desktopBridge = {
   // 画质增强
   mpvApplyEnhance: (e: EnhanceSettings) => rpc<void>('MpvApplyEnhance', e),
   enhanceCaps: () => rpc<EnhanceCaps>('EnhanceCaps'),
+  nvidiaInterpStatus: () => rpc<NvidiaInterpStatus>('NvidiaInterpStatus'),
+  nvidiaVfxInstall: (accepted: boolean) => rpc<void>('NvidiaVfxInstall', accepted),
+  nvidiaVfxCancel: () => rpc<void>('NvidiaVfxCancel'),
   /** The installed HDR mapping presets (extensions). */
   hdrPresets: () => rpc<HdrPreset[]>('HdrPresets'),
   mpvToggleOsdStats: () => rpc<void>('MpvToggleOsdStats'),

@@ -617,6 +617,7 @@ func DefaultState() State {
 				Kind:      "download",
 			},
 			EnhanceExtension(),
+			NvidiaInterpExtension(),
 			SubTransExtension(),
 		},
 		Profiles: []LocalProfile{
@@ -718,7 +719,13 @@ func DefaultState() State {
 //	15: nothing is built in: 画面增强, HDR 分析 and the OLED preset are
 //	    downloads too (installed when their files are in the data folder).
 //	16: 字幕翻译 joins the extensions; 画面增强 has 插帧, switched on.
-const currentSchema = 16
+//	17: NVIDIA AI 插帧 joins the extensions.
+const currentSchema = 17
+
+// NvidiaInterpExtension is NVIDIA AI 插帧's entry.
+func NvidiaInterpExtension() ExtensionItem {
+	return ExtensionItem{ID: "ext-nvidia-interp", Name: "NVIDIA AI 插帧", Category: "quality", Version: "1.0", Size: "7.8 MB", Author: "MyPlayerGO / VapourSynth", Enabled: true, Tag: "RTX 40 / 50", Kind: "download"}
+}
 
 // SubTransExtension is 字幕翻译's entry.
 func SubTransExtension() ExtensionItem {
@@ -889,6 +896,9 @@ func migrateState(st *State) {
 				f.Interp = true
 			}
 		}
+	}
+	if st.SchemaVersion < 17 && !slices.ContainsFunc(st.Extensions, func(e ExtensionItem) bool { return e.ID == "ext-nvidia-interp" }) {
+		st.Extensions = append(st.Extensions, NvidiaInterpExtension())
 	}
 	if !slices.Contains(UpdateCheckDayChoices, st.Settings.UpdateCheckDays) {
 		st.Settings.UpdateCheckDays = DefaultUpdateCheckDays

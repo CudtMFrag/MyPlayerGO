@@ -30,6 +30,7 @@ export const DEFAULT_ENHANCE: EnhanceSettings = {
   nvidiaHdr: false,
   intelVsr: false,
   interp: '',
+  interpRate: 2,
 };
 
 function load(): EnhanceSettings {
@@ -91,7 +92,7 @@ export function enhanceActive(e: EnhanceSettings): boolean {
     (on('anime4k') && e.anime4k) ||
     (on('sdrToHdr') && e.sdrToHdr) ||
     (on('hdrToSdr') && (e.hdrCurve || e.hdrContrast || e.hdrHighlights || e.hdrSaturation)) ||
-    (on('interp') && e.interp) ||
+    (e.interp === 'nvidia' ? nvidiaExtOn(extList()) : on('interp') && e.interp) ||
     (!isMacOS() && on('rtx') && (e.nvidiaVsr || e.nvidiaHdr)),
   );
 }
@@ -136,9 +137,17 @@ function partOn(list: ExtensionItem[] | null, key: EnhanceFeatureKey): boolean {
   return Boolean(x?.enabled && x.installed && x.enhance?.[key]);
 }
 
-/** The GPU and what it can do (asked once per window). */
+/** NVIDIA AI 插帧 is an extension of its own: it works without 画面增强. */
+function nvidiaExtOn(list: ExtensionItem[] | null): boolean {
+  if (!list) return true;
+  const x = list.find((i) => i.id === 'ext-nvidia-interp');
+  return Boolean(x?.enabled && x.installed);
+}
+
+/** The GPU and what it can do, asked again when an extension changes. */
 export function useEnhanceCaps(): EnhanceCaps | null {
   const [caps, setCaps] = useState<EnhanceCaps | null>(null);
+  const { list } = useExtensions();
   useEffect(() => {
     let live = true;
     if (!isMyGoDesktop()) {
@@ -151,7 +160,7 @@ export function useEnhanceCaps(): EnhanceCaps | null {
     return () => {
       live = false;
     };
-  }, []);
+  }, [list]);
   return caps;
 }
 
@@ -289,6 +298,20 @@ export const EnhancePanel: React.FC<{ ctl: Pick<PlayerController, 'snap'>; maxH:
   const curveCur = CURVES.find((c) => c.value === e.hdrCurve);
   const hlCur = HIGHLIGHTS.find((h) => h.value === e.hdrHighlights);
 
+  // What Go makes of a choice this card can't run.
+  const nvidiaInterp = Boolean(caps?.nvidiaInterp) && nvidiaExtOn(ext.list);
+  const otherInterp = shown('interp');
+  const interp = e.interp === 'nvidia' ? (nvidiaInterp ? e.interp : '') : !otherInterp ? '' : e.interp === 'amd' && !caps?.amdFrc ? 'motion' : e.interp;
+  const dovi = (s.doviProfile ?? 0) > 0;
+  const pixels = (s.videoWidth ?? 0) * (s.videoHeight ?? 0);
+  const upTo1080 = pixels > 0 && pixels <= 1920 * 1088;
+  const interpHints: { of: EnhanceSettings['interp']; text: string; tone?: 'warn' }[] = [
+    { of: '', text: tr('player.enhance.interpOffHint') },
+    ...(otherInterp ? [{ of: 'motion' as const, text: tr('player.enhance.interpMotionHint') }] : []),
+    ...(otherInterp && caps?.amdFrc ? [dovi ? { of: 'amd' as const, text: tr('player.enhance.interpNoDovi'), tone: 'warn' as const } : { of: 'amd' as const, text: tr('player.enhance.interpAmdHint') }] : []),
+    ...(nvidiaInterp ? [dovi ? { of: 'nvidia' as const, text: tr(otherInterp ? 'player.enhance.interpNvidiaNoDovi' : 'player.enhance.interpNvidiaNoDoviOnly'), tone: 'warn' as const } : { of: 'nvidia' as const, text: tr('player.enhance.interpNvidiaHint') }] : []),
+  ];
+
   return (
     <div className="flex flex-col" style={{ maxHeight: maxH }}>
       <PanelHead title={tr('player.cards.enhance')} />
@@ -331,29 +354,38 @@ export const EnhancePanel: React.FC<{ ctl: Pick<PlayerController, 'snap'>; maxH:
           </Group>
         )}
 
-        {shown('interp') && (
+        {(otherInterp || nvidiaInterp) && (
           <Group title={tr('player.enhance.groupInterp')}>
             <Plate>
               <Segmented<EnhanceSettings['interp']>
                 darkSurface
                 stretch
                 size="sm"
-                value={e.interp === 'amd' && !caps?.amdFrc ? 'motion' : e.interp}
-                onChange={(interp) => patchEnhance({ interp })}
+                value={interp}
+                onChange={(v) => patchEnhance({ interp: v })}
                 options={[
                   { value: '', label: tr('player.enhance.modeOff') },
-                  { value: 'motion', label: tr('player.enhance.interpMotion') },
-                  ...(caps?.amdFrc ? [{ value: 'amd' as const, label: 'AMD' }] : []),
+                  ...(otherInterp ? [{ value: 'motion' as const, label: tr('player.enhance.interpMotion') }] : []),
+                  ...(otherInterp && caps?.amdFrc ? [{ value: 'amd' as const, label: 'AMD' }] : []),
+                  ...(nvidiaInterp ? [{ value: 'nvidia' as const, label: tr('player.enhance.interpNvidia') }] : []),
                 ]}
               />
-              <HintOf
-                at={!e.interp ? 0 : e.interp === 'amd' && caps?.amdFrc ? 2 : 1}
-                hints={[
-                  { text: tr('player.enhance.interpOffHint') },
-                  { text: tr('player.enhance.interpMotionHint') },
-                  ...(caps?.amdFrc ? [(s.doviProfile ?? 0) > 0 ? { text: tr('player.enhance.interpNoDovi'), tone: 'warn' as const } : { text: tr('player.enhance.interpAmdHint') }] : []),
-                ]}
-              />
+              {interp === 'nvidia' && upTo1080 && (
+                <Choice label={tr('player.enhance.interpRate')}>
+                  <Segmented<'2' | '4'>
+                    darkSurface
+                    stretch
+                    size="sm"
+                    value={e.interpRate === 4 ? '4' : '2'}
+                    onChange={(v) => patchEnhance({ interpRate: v === '4' ? 4 : 2 })}
+                    options={[
+                      { value: '2', label: '2×' },
+                      { value: '4', label: '4×' },
+                    ]}
+                  />
+                </Choice>
+              )}
+              <HintOf at={Math.max(0, interpHints.findIndex((h) => h.of === interp))} hints={interpHints} />
             </Plate>
           </Group>
         )}

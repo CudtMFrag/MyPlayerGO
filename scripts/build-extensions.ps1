@@ -6,6 +6,9 @@ param(
     # release, checked against its pinned SHA-256). Default: the portable
     # folder's downloaded copy, else 'download'.
     [string]$Anime4KSource = '',
+    # NVIDIA AI 插帧's folder. Default: dist\nvidia-interp, which
+    # build-nvidia-interp.ps1 makes.
+    [string]$NvidiaSource = '',
     # Build only these packages (ids such as ext-bdj-menu); the others keep
     # their entry in the existing manifest.
     [string[]]$Only = @(),
@@ -16,7 +19,7 @@ param(
     [string]$Out = ''
 )
 # Builds the extension catalogue into dist\extensions: one zip per package
-# (蓝光菜单, 画面增强, HDR 分析) and extensions.json, the
+# (蓝光菜单, 画面增强, HDR 分析, NVIDIA AI 插帧) and extensions.json, the
 # assets of the "extensions" release (see scripts\README.md). Nothing is
 # uploaded.
 $ErrorActionPreference = 'Stop'
@@ -36,7 +39,9 @@ if (-not $Anime4KSource) {
     if (-not (Test-Path -LiteralPath (Join-Path $Anime4KSource 'Anime4K_Clamp_Highlights.glsl'))) { $Anime4KSource = 'download' }
 }
 
-$ArgsList = @('run', './build/tools/extpack', '-out', $Out, '-anime4k', $Anime4KSource)
+if (-not $NvidiaSource) { $NvidiaSource = Join-Path $Root 'dist\nvidia-interp' }
+
+$ArgsList = @('run', './build/tools/extpack', '-out', $Out, '-anime4k', $Anime4KSource, '-nvidia', $NvidiaSource)
 if ($BdjSource) { $ArgsList += @('-bdj', $BdjSource) }
 if ($Only.Count -gt 0) { $ArgsList += @('-only', ($Only -join ',')) }
 foreach ($v in $SetVersion) { $ArgsList += @('-v', $v) }
@@ -44,6 +49,7 @@ if ($MinApp) { $ArgsList += @('-min-app', $MinApp) }
 
 Write-Host "BD-J runtime: $(if ($BdjSource) { $BdjSource } else { '(not found: pass -BdjSource)' })"
 Write-Host "Anime4K:      $Anime4KSource"
+Write-Host "NVIDIA:       $NvidiaSource"
 & go @ArgsList
 if ($LASTEXITCODE -ne 0) { throw 'extpack failed' }
 Get-ChildItem -LiteralPath $Out | Format-Table Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } } -AutoSize

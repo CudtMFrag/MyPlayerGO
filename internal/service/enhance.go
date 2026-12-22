@@ -30,6 +30,8 @@ type EnhanceCaps struct {
 	IntelVSR  bool `json:"intelVsr"`
 	// AmdFRC: an AMD GPU renders, whose driver can interpolate frames.
 	AmdFRC bool `json:"amdFrc"`
+	// NvidiaInterp: NVIDIA AI 插帧 is installed and runs on this card.
+	NvidiaInterp bool `json:"nvidiaInterp"`
 	// HwNote says why the hardware features are off, when they are.
 	HwNote string `json:"hwNote"`
 	// Current is the setup in use.
@@ -97,6 +99,7 @@ func (a *AppAPI) EnhanceCaps() EnhanceCaps {
 		c.Anime4K = a.mpv.Available() && a.mpv.Anime4KReady()
 		c.Current = a.mpv.EnhanceState()
 	}
+	c.NvidiaInterp = a.nvidiaInterpOn()
 	return c
 }
 
@@ -124,6 +127,9 @@ func (a *AppAPI) gatedEnhance(e mpv.Enhance) mpv.Enhance {
 	}
 	if !c.AmdFRC && e.Interp == "amd" {
 		e.Interp = "motion"
+	}
+	if e.Interp == "nvidia" && !a.nvidiaInterpOn() {
+		e.Interp = ""
 	}
 	return gateEnhance(e, a.store.Snapshot().Extensions, a.store.DataDir)
 }

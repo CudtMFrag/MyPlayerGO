@@ -1,0 +1,23 @@
+NVIDIA AI 插帧 for MyPlayerGO: what this folder holds
+
+Part                                      Version         License
+vsvfx.dll, vfg-worker.exe, vfg.vpy        1.0             MIT (licenses\vsvfx.txt)
+Python (python*, _ctypes.pyd, libffi)     3.15.2          PSF License (licenses\python.txt)
+VapourSynth (Lib\site-packages)           R82             LGPL-2.1-or-later (licenses\vapoursynth.txt)
+Microsoft C++ runtime (msvcp140.dll,      14.51           Microsoft Visual Studio 2022 redistributable code
+  vcruntime140.dll, vcruntime140_1.dll)
+
+vfg-worker.exe is built with the public headers of the NVIDIA Video Effects
+SDK (MIT, Copyright (c) 2020 NVIDIA Corporation, licenses\nvidia-headers.txt).
+None of NVIDIA's libraries are here: MyPlayerGO downloads them from NVIDIA
+once the user has accepted NVIDIA's license.
+
+Changes: Python's files are the ones of its embeddable package. Modules that
+aren't used were left out of the package and of python315.zip, and
+python315._pth names Lib\site-packages. VapourSynth's files are the ones of
+its official wheel, those that aren't used left out.
+
+Source code
+Python:      https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz
+VapourSynth: https://github.com/vapoursynth/vapoursynth/archive/refs/tags/R82.tar.gz
+The rest:    https://github.com/WhiteBr1ck/MyPlayerGO (build/tools/vsvfx)

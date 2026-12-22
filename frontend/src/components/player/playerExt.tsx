@@ -44,7 +44,7 @@ export const extList = () => list;
 
 let capsPromise: Promise<EnhanceCaps> | null = null;
 
-/** The GPU's capabilities and the extension list, asked once per window. */
+/** The GPU's capabilities and the extension list, asked once per window and again when an extension changes. */
 export function enhanceCapsOnce(fallback: () => EnhanceCaps): Promise<EnhanceCaps> {
   capsPromise ??= desktopBridge.enhanceCaps().catch(() => {
     capsPromise = null;
@@ -57,7 +57,10 @@ export function enhanceCapsOnce(fallback: () => EnhanceCaps): Promise<EnhanceCap
 }
 
 if (typeof window !== 'undefined' && isMyGoDesktop()) {
-  onDesktopEvent<ExtensionItem[]>('myplayergo:extensions', setExtList);
+  onDesktopEvent<ExtensionItem[]>('myplayergo:extensions', (l) => {
+    capsPromise = null; // NVIDIA AI 插帧 may have come or gone
+    setExtList(l);
+  });
   onDesktopEvent<ExtensionProgress>('myplayergo:extension-progress', (p) => {
     prog = p.phase === 'done' || p.phase === 'error' ? without(prog, p.id) : { ...prog, [p.id]: p };
     if (p.phase === 'error') errors = { ...errors, [p.id]: p.error || t('player.enhance.downloadFailed') };

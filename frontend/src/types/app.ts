@@ -1146,8 +1146,10 @@ export interface EnhanceSettings {
   nvidiaVsr: boolean;
   nvidiaHdr: boolean;
   intelVsr: boolean;
-  /** 插帧: off, mpv's own up to the display's rate, or AMD's driver (twice the film's rate). */
-  interp: '' | 'motion' | 'amd';
+  /** 插帧: off, mpv's own up to the display's rate, AMD's driver (twice the film's rate), or NVIDIA AI 插帧. */
+  interp: '' | 'motion' | 'amd' | 'nvidia';
+  /** How many times the film's rate NVIDIA AI 插帧 makes (4: up to 1080p). */
+  interpRate?: 2 | 4;
 }
 
 export interface GpuAdapter {
@@ -1168,12 +1170,25 @@ export interface EnhanceCaps {
   nvidiaHdr: boolean;
   /** An AMD GPU renders: its driver can interpolate. */
   amdFrc?: boolean;
+  /** NVIDIA AI 插帧 is installed and runs on this card. */
+  nvidiaInterp?: boolean;
   intelVsr: boolean;
   /** Why the hardware features are off, when they are. */
   hwNote: string;
   current: EnhanceSettings;
   /** The extension list (the player's panels offer the downloads of 画面增强 and HDR 分析). */
   extensions: ExtensionItem[] | null;
+}
+
+/** What NVIDIA AI 插帧 still needs: the card, and NVIDIA's own libraries (downloaded apart). */
+export interface NvidiaInterpStatus {
+  supported: boolean;
+  driver?: string;
+  libraries: boolean;
+  version: string;
+  size: number;
+  licenseUrl: string;
+  termsUrl: string;
 }
 
 /** The scraping queue's progress since it last went idle. */

@@ -2,12 +2,12 @@
 // extensions.json, the assets of the "extensions" release
 // (scripts/build-extensions.ps1 runs it; see scripts/README.md).
 //
-//	go run ./build/tools/extpack -out dist/extensions -bdj <runtime folder> [-anime4k <folder>|download] [-only ext-bdj-menu] [-v ext-bdj-menu=1.5.2] [-min-app 0.0.1]
+//	go run ./build/tools/extpack -out dist/extensions -bdj <runtime folder> -nvidia <folder> [-anime4k <folder>|download] [-only ext-bdj-menu] [-v ext-bdj-menu=1.5.2] [-min-app 0.0.1]
 //
 // A zip holds what goes into <data>\extensions\<dir>: the BD-J runtime
 // folder as it is (libbluray's jars and jre\); 画面增强's Anime4K shaders
 // with LICENSE.txt; HDR 分析's shader, generated from internal/shaders,
-// with its ABI stamp.
+// with its ABI stamp; the folder scripts/build-nvidia-interp.ps1 made.
 // Packages left out with -only keep their entry from the manifest already
 // in -out (as does the ext-anime4k entry builds up to 0.0.2 download).
 package main
@@ -45,6 +45,7 @@ func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 func main() {
 	out := flag.String("out", filepath.Join("dist", "extensions"), "output folder")
 	bdj := flag.String("bdj", "", "the BD-J runtime folder (libbluray-j2se-*.jar and jre\\)")
+	nvidia := flag.String("nvidia", "", "NVIDIA AI 插帧's folder (scripts/build-nvidia-interp.ps1)")
 	a4k := flag.String("anime4k", "download", "a folder with Anime4K's shaders, or \"download\" (the official release, checked)")
 	only := flag.String("only", "", "comma-separated package ids to build (default: all)")
 	minApp := flag.String("min-app", "", "oldest app version the built packages need")
@@ -53,13 +54,13 @@ func main() {
 	flag.Var(&versions, "v", "id=version, to publish a package version other than the app's (repeatable)")
 	flag.Parse()
 
-	if err := run(*out, *bdj, *a4k, *only, *minApp, strings.TrimSpace(*platform), versions); err != nil {
+	if err := run(*out, *bdj, *nvidia, *a4k, *only, *minApp, strings.TrimSpace(*platform), versions); err != nil {
 		fmt.Fprintln(os.Stderr, "extpack:", err)
 		os.Exit(1)
 	}
 }
 
-func run(out, bdj, a4k, only, minApp, platform string, versions []string) error {
+func run(out, bdj, nvidia, a4k, only, minApp, platform string, versions []string) error {
 	ver := map[string]string{}
 	for _, v := range versions {
 		id, n, ok := strings.Cut(v, "=")
@@ -104,7 +105,10 @@ func run(out, bdj, a4k, only, minApp, platform string, versions []string) error 
 				plat = extcat.CurrentPlatform()
 			}
 		}
-		files, err := sources(p, bdj, a4k, plat)
+		if p.ID == "ext-nvidia-interp" && plat != "" && plat != extcat.DefaultWindowsPlatform {
+			continue // Windows only
+		}
+		files, err := sources(p, bdj, nvidia, a4k, plat)
 		if err != nil {
 			return fmt.Errorf("%s: %w", p.ID, err)
 		}
@@ -151,7 +155,7 @@ type file struct {
 	data []byte
 }
 
-func sources(p extcat.Package, bdj, a4k, platform string) ([]file, error) {
+func sources(p extcat.Package, bdj, nvidia, a4k, platform string) ([]file, error) {
 	switch p.ID {
 	case "ext-bdj-menu":
 		if bdj == "" {
@@ -183,6 +187,12 @@ func sources(p extcat.Package, bdj, a4k, platform string) ([]file, error) {
 			{name: shaders.HDRAnalysisStamp, data: append(stamp, '\n')},
 			{name: "LICENSE.txt", data: []byte(hdrAnalysisLicense)},
 		}, nil
+	}
+	if p.ID == "ext-nvidia-interp" {
+		if !mpv.NvidiaInterpValid(nvidia) {
+			return nil, errors.New("-nvidia: run scripts/build-nvidia-interp.ps1 first")
+		}
+		return walk(nvidia)
 	}
 	if p.ID == "ext-subtitle-translate" {
 		raw, err := json.MarshalIndent(subtrans.DefaultConfig(), "", "  ")

@@ -821,6 +821,9 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 		} else if st.Settings.JavaHomePath != "" {
 			env = mergeEnv(env, []string{"JAVA_HOME=" + st.Settings.JavaHomePath})
 		}
+		if runtime.GOOS == "windows" {
+			env = mergeEnv(env, nvidiaInterpEnv(c.dataDir(), env))
+		}
 		cmd.Env = env
 		sysproc.Background(cmd, wid != 0, 0)
 		if err := cmd.Start(); err != nil {

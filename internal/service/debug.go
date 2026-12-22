@@ -28,10 +28,10 @@ func StartDebugBridge(a *AppAPI) {
 			files, _ := filepath.Glob(filepath.Join(dir, "*.js"))
 			for _, f := range files {
 				code, err := os.ReadFile(f)
-				_ = os.Remove(f)
 				if err != nil {
-					continue
+					continue // still held by its writer: next round
 				}
+				_ = os.Remove(f)
 				base := filepath.Base(f)
 				target, _, _ := strings.Cut(base, "-")
 				if target == "pprof" {

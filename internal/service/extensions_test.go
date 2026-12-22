@@ -339,6 +339,22 @@ func TestGateEnhance(t *testing.T) {
 	if g := gateEnhance(full, nil, root); g != (mpv.Enhance{}) {
 		t.Fatalf("no list: %+v", g)
 	}
+	// NVIDIA AI 插帧 goes by its own entry, 画面增强 on or off.
+	nv := mpv.Enhance{Interp: "nvidia", InterpRate: 4}
+	if g := gateEnhance(nv, exts, root); g != (mpv.Enhance{}) {
+		t.Fatalf("nvidia not installed: %+v", g)
+	}
+	for i := range exts {
+		if exts[i].ID == extNvidiaInterp {
+			exts[i].Installed = true
+		}
+	}
+	if g := gateEnhance(nv, exts, root); g != nv {
+		t.Fatalf("nvidia without 画面增强: %+v", g)
+	}
+	if g := gateEnhance(mpv.Enhance{Interp: "motion"}, exts, root); g.Interp != "" {
+		t.Fatalf("motion without 画面增强: %+v", g)
+	}
 }
 
 func TestPickProxy(t *testing.T) {

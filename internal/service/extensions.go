@@ -30,6 +30,7 @@ import (
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/subtrans"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/update"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/winx"
 )
 
 /*
@@ -101,6 +102,10 @@ type extSource struct {
 	Installed func(root string) bool
 	Valid     func(dir string) bool
 	Legacy    func(portableRoot string) string
+	// More are further folders that go with it when it is removed; Program
+	// is one of its programs that may still run then.
+	More    []func(root string) string
+	Program func(root string) string
 	// Outdated says an installed copy doesn't fit this build (nil: never);
 	// ABI is the catalogue entry's ABI this build takes (0: any).
 	Outdated func(root string) bool
@@ -146,6 +151,15 @@ var extSources = map[string]extSource{
 		Valid:     mpv.BDJValid,
 		Legacy:    mpv.LegacyBDJDir,
 	},
+	extNvidiaInterp: {
+		ID:        extNvidiaInterp,
+		Version:   "1.0",
+		Dir:       mpv.NvidiaInterpDir,
+		Installed: func(root string) bool { return mpv.NvidiaInterpValid(mpv.NvidiaInterpDir(root)) },
+		Valid:     mpv.NvidiaInterpValid,
+		More:      []func(root string) string{mpv.NvidiaVfxDir},
+		Program:   mpv.NvidiaWorker,
+	},
 }
 
 // ExtensionProgress is a download's state. Phase: "download", "verify",
@@ -165,9 +179,10 @@ var (
 
 // extJob is a download in flight; a second request for it waits on done.
 type extJob struct {
-	done chan struct{}
-	err  error
-	prog ExtensionProgress
+	done   chan struct{}
+	err    error
+	prog   ExtensionProgress
+	cancel context.CancelFunc // nil: it can't be stopped
 }
 
 var extJobs = struct {
@@ -269,12 +284,21 @@ func (a *AppAPI) ExtensionUninstall(id string) ([]store.ExtensionItem, error) {
 	if running {
 		return nil, errors.New(i18n.T("ext.err.downloading"))
 	}
+	if id == extNvidiaInterp {
+		a.NvidiaVfxCancel()
+	}
 	if err := a.store.Update(func(st *store.State) { setExtInstalled(st.Extensions, id, false) }); err != nil {
 		return nil, err
 	}
 	// mpv lets go of the shaders first.
 	a.reapplyEnhance()
+	if src.Program != nil {
+		_ = winx.StopProgram(src.Program(a.store.DataDir))
+	}
 	dirs := []string{src.Dir(a.store.DataDir)}
+	for _, more := range src.More {
+		dirs = append(dirs, more(a.store.DataDir))
+	}
 	if src.Legacy != nil {
 		if old := src.Legacy(a.store.PortableRoot); old != "" {
 			dirs = append(dirs, old)
@@ -563,8 +587,10 @@ func gateEnhance(e mpv.Enhance, exts []store.ExtensionItem, root string) mpv.Enh
 	if !f.HdrToSdr {
 		e.HdrCurve, e.HdrContrast, e.HdrHighlights, e.HdrSaturation = "", 0, "", 0
 	}
-	if !f.Interp {
+	// NVIDIA AI 插帧 is an extension of its own.
+	if e.Interp == "nvidia" && !extOn(exts, extNvidiaInterp) || e.Interp != "nvidia" && !f.Interp {
 		e.Interp = ""
+		e.InterpRate = 0
 	}
 	if !f.RTX {
 		e.NvidiaVSR, e.NvidiaHDR, e.IntelVSR = false, false, false
@@ -710,7 +736,7 @@ func installExtension(ctx context.Context, hc *http.Client, src extSource, root 
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stage)
+	defer discard(stage)
 
 	// 1. Download into the staging folder, hashing as it comes.
 	archive := filepath.Join(stage, "download.zip")
@@ -747,17 +773,22 @@ func installExtension(ctx context.Context, hc *http.Client, src extSource, root 
 	}
 	_ = extcat.WriteMarker(out, extcat.Marker{ID: src.ID, Version: src.Version, SHA256: strings.ToLower(sum), Installed: time.Now().Unix()})
 
-	// 3. Swap it in: the old folder aside, the new one in, the old one gone.
-	var old string
+	// 3. Swap it in.
+	return swapDir(out, final, filepath.Join(stage, "old"))
+}
+
+// swapDir puts the folder next in final's place, and what was there in aside.
+func swapDir(next, final, aside string) error {
+	had := false
 	if _, err := os.Stat(final); err == nil {
-		old = filepath.Join(stage, "old")
-		if err := os.Rename(final, old); err != nil {
+		if err := os.Rename(final, aside); err != nil {
 			return errors.New(i18n.T("ext.err.inUse", err))
 		}
+		had = true
 	}
-	if err := os.Rename(out, final); err != nil {
-		if old != "" {
-			_ = os.Rename(old, final)
+	if err := os.Rename(next, final); err != nil {
+		if had {
+			_ = os.Rename(aside, final)
 		}
 		return err
 	}
@@ -950,7 +981,8 @@ func copyZipEntryMax(f *zip.File, dst string, limit int64) error {
 }
 
 // removeDir deletes dir: renamed aside first, so a half-deleted folder is
-// never taken for an installed one.
+// never taken for an installed one. A player may still have libraries of it
+// loaded: those files go once it has closed.
 func removeDir(dir string) error {
 	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -961,7 +993,29 @@ func removeDir(dir string) error {
 	if err := os.Rename(dir, trash); err != nil {
 		return err
 	}
-	return os.RemoveAll(trash)
+	discard(trash)
+	return nil
+}
+
+// discard deletes a folder set aside, later when some of it is in use now.
+func discard(dir string) {
+	if os.RemoveAll(dir) == nil {
+		return
+	}
+	go func() {
+		for os.RemoveAll(dir) != nil {
+			time.Sleep(3 * time.Second)
+		}
+	}()
+}
+
+// dropExtLeftovers deletes what downloads and removals set aside and the app
+// closed on (the main process only, at launch: nothing of the kind runs yet).
+func (a *AppAPI) dropExtLeftovers() {
+	dirs, _ := filepath.Glob(filepath.Join(a.store.DataDir, "extensions", ".*-*"))
+	for _, d := range dirs {
+		_ = os.RemoveAll(d)
+	}
 }
 
 /* ---------- HTTP with the system proxy ---------- */

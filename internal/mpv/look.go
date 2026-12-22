@@ -1165,7 +1165,11 @@ func (c *Controller) Stats() map[string]json.RawMessage {
 		out["mpg-dovi-el-enabled"], _ = json.Marshal(!dvOff)
 	}
 	if in := c.interpNow(); in != "" {
-		out["mpg-interp"], _ = json.Marshal(in)
+		mode, _, _ := strings.Cut(in, ":")
+		out["mpg-interp"], _ = json.Marshal(mode)
+		if mode == "nvidia" {
+			out["mpg-interp-runs"], _ = json.Marshal(c.nvidiaInterpRuns())
+		}
 	}
 	return out
 }

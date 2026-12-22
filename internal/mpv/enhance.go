@@ -59,8 +59,11 @@ type Enhance struct {
 	IntelVSR  bool `json:"intelVsr"`
 	// Interp makes frames between the film's own: "" (off), "motion"
 	// (mpv's motion-compensated interpolation up to the display's rate, any
-	// GPU) or "amd" (AMD's driver, twice the film's rate).
+	// GPU), "amd" (AMD's driver, twice the film's rate) or "nvidia" (NVIDIA
+	// Video Frame Generation, RTX 40 and 50; nvidia_vfg.go).
 	Interp string `json:"interp"`
+	// InterpRate is how many times the film's rate "nvidia" makes: 2 or 4.
+	InterpRate int `json:"interpRate,omitempty"`
 }
 
 // Normalized drops unknown choices and clamps the numbers.
@@ -99,8 +102,13 @@ func (e Enhance) Normalized() Enhance {
 	if e.NvidiaVSR {
 		e.IntelVSR = false
 	}
-	if e.Interp != "motion" && e.Interp != "amd" {
+	if e.Interp != "motion" && e.Interp != "amd" && e.Interp != "nvidia" {
 		e.Interp = ""
+	}
+	if e.Interp != "nvidia" {
+		e.InterpRate = 0
+	} else if e.InterpRate != 4 {
+		e.InterpRate = 2
 	}
 	return e
 }
@@ -394,9 +402,19 @@ func vppFilter(e Enhance, scale float64, sdrOnHDR bool) string {
 /* ---------- 插帧 ---------- */
 
 // interpMode is the interpolation for a film: AMD's drops Dolby Vision's
-// metadata, and doubles a rate that is high already for nothing.
-func interpMode(e Enhance, dovi bool, fps float64) string {
-	if e.Interp == "amd" && (dovi || fps > 45) {
+// metadata, and doubles a rate that is high already for nothing. NVIDIA's
+// comes with its rate ("nvidia:2").
+func interpMode(e Enhance, dovi bool, fps, displayFps float64, videoW, videoH int) string {
+	switch e.Interp {
+	case "amd":
+		if dovi || fps > 45 {
+			return ""
+		}
+		return "amd"
+	case "nvidia":
+		if r := nvidiaInterpRate(e.InterpRate, videoW, videoH, fps, displayFps, dovi); r > 0 {
+			return fmt.Sprintf("nvidia:%d", r)
+		}
 		return ""
 	}
 	return e.Interp
@@ -418,16 +436,23 @@ const frcFilter = "@mpgfrc:amf_frc=mv-search=performance"
 // applyInterp moves mpv from one interpolation to another. Following the
 // display needs mpv's display-synced timing, which nudges the audio's
 // speed; bitstreamed audio can't be, so the video gives way then.
-func applyInterp(call func(...any) error, from, to string, passthrough bool) bool {
-	switch from {
-	case "motion":
+func (c *Controller) applyInterp(call func(...any) error, from, to string, passthrough bool) bool {
+	fromNv := strings.HasPrefix(from, "nvidia:")
+	toNv := strings.HasPrefix(to, "nvidia:")
+	switch {
+	case from == "motion":
 		_ = call("set_property", "interpolation", "no")
 		_ = call("set_property", "video-sync", "audio")
-	case "amd":
+	case from == "amd":
 		_ = call("vf", "remove", "@mpgfrc")
+	case fromNv:
+		_ = call("vf", "remove", "@mpgnvfg")
+		if !toNv {
+			_ = call("set_property", "hwdec", c.hwdecSetting())
+		}
 	}
-	switch to {
-	case "motion":
+	switch {
+	case to == "motion":
 		sync := "display-resample"
 		if passthrough {
 			sync = "display-vdrop"
@@ -439,8 +464,22 @@ func applyInterp(call func(...any) error, from, to string, passthrough bool) boo
 			_ = call("set_property", "video-sync", "audio")
 			return false
 		}
-	case "amd":
+	case to == "amd":
 		return call("vf", "add", frcFilter) == nil
+	case toNv:
+		rate := 2
+		if to == "nvidia:4" {
+			rate = 4
+		}
+		if !fromNv {
+			_ = call("set_property", "hwdec", copyHwdec(c.hwdecSetting()))
+		}
+		// First in the chain: RTX VSR and RTX HDR get its frames, at the
+		// film's own size.
+		if call("vf", "pre", nvidiaFilter(c.dataDir(), rate)) != nil {
+			_ = call("set_property", "hwdec", c.hwdecSetting())
+			return false
+		}
 	}
 	return true
 }
@@ -481,7 +520,7 @@ func (c *Controller) enhRun() *enhRun {
 	return v.(*enhRun)
 }
 
-// interpNow is the interpolation mpv has now ("motion", "amd" or "").
+// interpNow is the interpolation mpv has now ("motion", "amd", "nvidia:2", "").
 func (c *Controller) interpNow() string {
 	v, ok := enhRuns.Load(c)
 	if !ok {
@@ -534,6 +573,7 @@ func (c *Controller) syncEnhance(r *enhRun, force bool) bool {
 	transfer := strings.ToLower(c.snap.Transfer)
 	dovi := c.snap.DoviProfile > 0
 	gamma := c.targetGamma
+	videoW := c.snap.VideoWidth
 	videoH := float64(c.snap.VideoHeight)
 	shownH := c.osd.H - c.osd.MT - c.osd.MB
 	c.mu.Unlock()
@@ -553,7 +593,12 @@ func (c *Controller) syncEnhance(r *enhRun, force bool) bool {
 		force = true
 	}
 	call := func(args ...any) error {
-		_, err := cc.call(2*time.Second, args...)
+		wait := 2 * time.Second
+		if args[0] == "vf" {
+			// VapourSynth starts Python the first time.
+			wait = 10 * time.Second
+		}
+		_, err := cc.call(wait, args...)
 		return err
 	}
 
@@ -616,22 +661,36 @@ func (c *Controller) syncEnhance(r *enhRun, force bool) bool {
 		c.mu.Unlock()
 		r.hdrSeen = hdrKey
 
-		fps := 0.0
-		if r.want.Interp == "amd" {
+		fps, displayFps := 0.0, 0.0
+		if r.want.Interp == "amd" || r.want.Interp == "nvidia" {
 			// The film's own rate: the one the player shows doubles too.
 			if raw, err := cc.call(time.Second, "get_property", "container-fps"); err == nil {
 				fps = rawFloat(raw)
 			}
 		}
-		in := interpMode(r.want, dovi, fps)
-		if force {
-			r.interpBad = ""
+		if r.want.Interp == "nvidia" {
+			if raw, err := cc.call(time.Second, "get_property", "display-fps"); err == nil {
+				displayFps = rawFloat(raw)
+			}
+			// Played faster, more frames a second come out.
+			if raw, err := cc.call(time.Second, "get_property", "speed"); err == nil {
+				fps *= max(1, rawFloat(raw))
+			}
 		}
-		if interpChanges(r, in, passthrough) {
-			if applyInterp(call, r.interp, in, passthrough) {
-				r.interp, r.passed = in, passthrough
-			} else {
-				r.interp, r.interpBad = "", in
+		if r.want.Interp != "nvidia" || (videoW > 0 && videoH > 0) {
+			in := interpMode(r.want, dovi, fps, displayFps, videoW, int(videoH))
+			if strings.HasPrefix(in, "nvidia:") && !NvidiaInterpReady(c.dataDir()) {
+				in = ""
+			}
+			if force {
+				r.interpBad = ""
+			}
+			if interpChanges(r, in, passthrough) {
+				if c.applyInterp(call, r.interp, in, passthrough) {
+					r.interp, r.passed = in, passthrough
+				} else {
+					r.interp, r.interpBad = "", in
+				}
 			}
 		}
 

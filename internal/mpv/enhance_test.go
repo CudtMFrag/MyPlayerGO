@@ -190,7 +190,7 @@ func TestInterp(t *testing.T) {
 		fps  float64
 		got  string
 	}{{"", false, 24, ""}, {"motion", true, 60, "motion"}, {"amd", false, 23.976, "amd"}, {"amd", true, 23.976, ""}, {"amd", false, 59.94, ""}} {
-		if g := interpMode(Enhance{Interp: c.want}, c.dovi, c.fps); g != c.got {
+		if g := interpMode(Enhance{Interp: c.want}, c.dovi, c.fps, 0, 0, 0); g != c.got {
 			t.Errorf("%+v: %q", c, g)
 		}
 	}
@@ -198,6 +198,7 @@ func TestInterp(t *testing.T) {
 		t.Error("an unknown mode was kept")
 	}
 
+	ctl := &Controller{}
 	r := &enhRun{}
 	var sent []string
 	refuse := false
@@ -211,7 +212,7 @@ func TestInterp(t *testing.T) {
 	step := func(in string, pass bool) string {
 		sent = nil
 		if interpChanges(r, in, pass) {
-			if applyInterp(call, r.interp, in, pass) {
+			if ctl.applyInterp(call, r.interp, in, pass) {
 				r.interp, r.passed = in, pass
 			} else {
 				r.interp, r.interpBad = "", in
@@ -242,4 +243,57 @@ func TestInterp(t *testing.T) {
 	refuse = false
 	has(step("motion", false), "motion")
 	has(step("", false), "interpolation", "audio")
+
+	// NVIDIA's takes its frames from memory and gives the decoder back.
+	has(step("nvidia:2", false), "hwdecd3d11va-copy", "vfpre@mpgnvfg:", "user-data=2")
+	if s := step("nvidia:4", false); !strings.Contains(s, "user-data=4") || strings.Contains(s, "hwdec") {
+		t.Errorf("another rate: %q", s)
+	}
+	has(step("", false), "vfremove@mpgnvfg", "hwdecauto")
+	refuse = true
+	has(step("nvidia:2", false), "vfpre", "hwdecauto")
+}
+
+func TestNvidiaInterpRate(t *testing.T) {
+	for _, c := range []struct {
+		want, w, h, fps, display int
+		dovi                     bool
+		rate                     int
+	}{
+		{2, 1920, 1080, 24, 240, false, 2},
+		{4, 1920, 1080, 24, 240, false, 4},
+		{4, 1920, 1088, 24, 240, false, 4},
+		{4, 1080, 1920, 24, 240, false, 4},
+		{4, 2560, 1440, 24, 240, false, 2},
+		{4, 3840, 2160, 24, 240, false, 2},
+		{2, 7680, 4320, 24, 240, false, 0},
+		{4, 1920, 1080, 24, 60, false, 2},
+		{2, 1920, 1080, 30, 60, false, 2},
+		{2, 1920, 1080, 50, 60, false, 0},
+		{2, 1920, 1080, 24, 240, true, 0},
+		{2, 1920, 1080, 0, 0, false, 2},
+	} {
+		if g := nvidiaInterpRate(c.want, c.w, c.h, float64(c.fps), float64(c.display), c.dovi); g != c.rate {
+			t.Errorf("%+v: %d", c, g)
+		}
+	}
+	if g := nvidiaInterpRate(4, 1920, 1080, 24000.0/1001, 95, false); g != 2 {
+		t.Error("over the display's rate:", g)
+	}
+}
+
+func TestNvidiaInterpEnv(t *testing.T) {
+	env := mergeEnv([]string{"Path=C:\\java", "A=1"}, nvidiaInterpEnv("D:\\data", []string{"Path=C:\\java", "A=1"}))
+	n := 0
+	for _, kv := range env {
+		if k, v, _ := strings.Cut(kv, "="); strings.EqualFold(k, "PATH") {
+			n++
+			if !strings.HasPrefix(v, "C:\\java;") || !strings.HasSuffix(v, "vapoursynth") {
+				t.Error(kv)
+			}
+		}
+	}
+	if n != 1 {
+		t.Error(env)
+	}
 }
