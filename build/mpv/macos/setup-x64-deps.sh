@@ -1,13 +1,41 @@
 #!/usr/bin/env bash
 # Prepare a self-contained x86_64 macOS dependency sysroot (dist/deps-x64)
-# plus host-architecture build tools (dist/tools-x64-host) using conda-forge
-# osx-64 binaries via standalone micromamba, then build the three small
-# libraries not packaged on conda-forge (libudfread, uchardet, libvmaf) for
-# x86_64 with -mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET:-14.0}.
+# plus host-architecture build tools (dist/tools-x64-host) using pinned
+# conda-forge explicit lock files via pinned standalone micromamba, then build
+# the three small libraries not packaged on conda-forge (libudfread, uchardet,
+# libvmaf) for x86_64 with -mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET:-14.0}.
 #
 # Works without sudo, without Rosetta, and without touching /opt/homebrew or
 # /usr/local — both on Apple Silicon Macs (cross-compiling to x86_64) and on
 # Intel macOS runners (such as GitHub Actions macos-15-intel).
+#
+# Refreshing the pinned lock files:
+#   1. To bump micromamba, update MICROMAMBA_VERSION and both platform SHA-256
+#      digests from https://github.com/mamba-org/micromamba-releases/releases
+#      (SHA-256 of micromamba-osx-arm64.tar.bz2 and micromamba-osx-64.tar.bz2).
+#   2. To refresh the conda-forge explicit locks, resolve fresh temporary
+#      environments and export exact URLs + SHA-256 digests:
+#        TMP="$(mktemp -d)"
+#        "$MAMBA_BIN" create -y --no-rc -p "$TMP/deps" --platform osx-64 \
+#          -c conda-forge --override-channels \
+#          dav1d-devel libjpeg-turbo lame libvpx openssl libopus svt-av1 \
+#          x264 x265 xz libplacebo shaderc moltenvk libvulkan-loader \
+#          libvulkan-headers libass luajit freetype fontconfig expat \
+#          harfbuzz lcms2 libpng zlib
+#        { printf '# platform: osx-64\n@EXPLICIT\n'; \
+#          "$MAMBA_BIN" list -p "$TMP/deps" --explicit --sha256 | grep '^https://'; \
+#        } > build/mpv/macos/conda-deps-osx-64.lock
+#        for sub in osx-arm64 osx-64; do
+#          "$MAMBA_BIN" create -y --no-rc -p "$TMP/tools-$sub" --platform "$sub" \
+#            -c conda-forge --override-channels \
+#            nasm cmake meson ninja pkg-config
+#          { printf '# platform: %s\n@EXPLICIT\n' "$sub"; \
+#            "$MAMBA_BIN" list -p "$TMP/tools-$sub" --explicit --sha256 | grep '^https://'; \
+#          } > "build/mpv/macos/conda-tools-${sub}.lock"
+#        done
+#        rm -rf "$TMP"
+#   3. Rebuild from empty dist/deps-x64 and dist/tools-x64-host with --force
+#      and re-run build-libmpv.sh + build-macos-app.sh Mach-O verification.
 
 set -euo pipefail
 
@@ -31,14 +59,32 @@ TOOLS_PREFIX="${TOOLS_PREFIX:-$REPO_ROOT/dist/tools-x64-host}"
 DEPS_BUILD_DIR="${DEPS_BUILD_DIR:-${TMPDIR:-/tmp}/myplayergo-x64-deps-build}"
 HOST_ARCH="$(uname -m)"
 
+MICROMAMBA_VERSION="${MICROMAMBA_VERSION:-2.10.0-1}"
 case "$HOST_ARCH" in
-  arm64|aarch64) MAMBA_SUBDIR="osx-arm64" ;;
-  x86_64)        MAMBA_SUBDIR="osx-64" ;;
+  arm64|aarch64)
+    MAMBA_SUBDIR="osx-arm64"
+    DEFAULT_MICROMAMBA_SHA256="9288bb5412a65b1f71ee0651292750fe53c91bd49561707a5d4d164d6afdeb6f"
+    ;;
+  x86_64)
+    MAMBA_SUBDIR="osx-64"
+    DEFAULT_MICROMAMBA_SHA256="535116f6c9ef426f43ca9500615954951fc6f0664f98d43f0d20bc02d6ee8acf"
+    ;;
   *)
     echo "error: unsupported host architecture '$HOST_ARCH'" >&2
     exit 1
     ;;
 esac
+MICROMAMBA_URL="${MICROMAMBA_URL:-https://github.com/mamba-org/micromamba-releases/releases/download/${MICROMAMBA_VERSION}/micromamba-${MAMBA_SUBDIR}.tar.bz2}"
+MICROMAMBA_SHA256="${MICROMAMBA_SHA256:-$DEFAULT_MICROMAMBA_SHA256}"
+
+DEPS_LOCK_FILE="${DEPS_LOCK_FILE:-$SCRIPT_DIR/conda-deps-osx-64.lock}"
+TOOLS_LOCK_FILE="${TOOLS_LOCK_FILE:-$SCRIPT_DIR/conda-tools-${MAMBA_SUBDIR}.lock}"
+for lock in "$DEPS_LOCK_FILE" "$TOOLS_LOCK_FILE"; do
+  if [ ! -f "$lock" ]; then
+    echo "error: required conda explicit lock file not found: $lock" >&2
+    exit 1
+  fi
+done
 
 LIBUDFREAD_VERSION="${LIBUDFREAD_VERSION:-1.2.0}"
 LIBUDFREAD_URL="${LIBUDFREAD_URL:-https://code.videolan.org/videolan/libudfread/-/archive/${LIBUDFREAD_VERSION}/libudfread-${LIBUDFREAD_VERSION}.tar.bz2}"
@@ -60,8 +106,9 @@ MEDIAINFO_VERSION="${MEDIAINFO_VERSION:-26.12}"
 MEDIAINFO_DMG_URL="${MEDIAINFO_DMG_URL:-https://mediaarea.net/download/binary/mediainfo/${MEDIAINFO_VERSION}/MediaInfo_CLI_${MEDIAINFO_VERSION}_Mac.dmg}"
 MEDIAINFO_DMG_SHA256="${MEDIAINFO_DMG_SHA256:-18b2943fe085714c67138740f9a2c4664eca6c2cc2cebc3825c3749488098e9b}"
 
-STAMP_FILE="$X64_DEPS_PREFIX/.myplayergo-x64-deps-v3"
-if [ "$FORCE" -eq 0 ] && [ -f "$STAMP_FILE" ] && [ -x "$TOOLS_PREFIX/bin/nasm" ] && [ -x "$TOOLS_PREFIX/bin/meson" ]; then
+STAMP_FILE="$X64_DEPS_PREFIX/.myplayergo-x64-deps-v4"
+LOCK_FINGERPRINT="$(cat "$SCRIPT_DIR/setup-x64-deps.sh" "$DEPS_LOCK_FILE" "$TOOLS_LOCK_FILE" | shasum -a 256 | awk '{print $1}')"
+if [ "$FORCE" -eq 0 ] && [ -f "$STAMP_FILE" ] && [ "$(cat "$STAMP_FILE")" = "$LOCK_FINGERPRINT" ] && [ -x "$TOOLS_PREFIX/bin/nasm" ] && [ -x "$TOOLS_PREFIX/bin/meson" ]; then
   echo "==> Reusing existing x86_64 sysroot at $X64_DEPS_PREFIX (pass --force to rebuild)"
   exit 0
 fi
@@ -73,33 +120,53 @@ for tool in curl tar shasum clang clang++ xcrun lipo vtool hdiutil pkgutil; do
   fi
 done
 
-mkdir -p "$DEPS_BUILD_DIR/bin" "$DEPS_BUILD_DIR/src"
-MAMBA_BIN="$DEPS_BUILD_DIR/bin/micromamba"
-if [ ! -x "$MAMBA_BIN" ]; then
-  echo "==> Downloading micromamba ($MAMBA_SUBDIR)..."
-  curl -fsSL "https://micro.mamba.pm/api/micromamba/${MAMBA_SUBDIR}/latest" | tar -xj -C "$DEPS_BUILD_DIR" bin/micromamba
+fetch_verified() {
+  local url="$1"
+  local dst="$2"
+  local sha="$3"
+  if [ ! -f "$dst" ]; then
+    echo "==> Downloading $(basename "$dst")..."
+    curl -fsSL "$url" -o "$dst.tmp"
+    mv "$dst.tmp" "$dst"
+  fi
+  local got
+  got="$(shasum -a 256 "$dst" | awk '{print $1}')"
+  if [ "$got" != "$sha" ]; then
+    echo "error: SHA-256 mismatch for $dst (expected $sha, got $got)" >&2
+    exit 1
+  fi
+}
+
+mkdir -p "$DEPS_BUILD_DIR/bin" "$DEPS_BUILD_DIR/src" "$DEPS_BUILD_DIR/mamba-root"
+MAMBA_TAR="$DEPS_BUILD_DIR/src/micromamba-${MICROMAMBA_VERSION}-${MAMBA_SUBDIR}.tar.bz2"
+MAMBA_BIN="$DEPS_BUILD_DIR/bin/micromamba-${MICROMAMBA_VERSION}-${MAMBA_SUBDIR}"
+if [ "$FORCE" -eq 1 ] || [ ! -x "$MAMBA_BIN" ]; then
+  fetch_verified "$MICROMAMBA_URL" "$MAMBA_TAR" "$MICROMAMBA_SHA256"
+  echo "==> Extracting micromamba $MICROMAMBA_VERSION ($MAMBA_SUBDIR)..."
+  rm -rf "$DEPS_BUILD_DIR/mamba-extract"
+  mkdir -p "$DEPS_BUILD_DIR/mamba-extract"
+  tar -xjf "$MAMBA_TAR" -C "$DEPS_BUILD_DIR/mamba-extract" bin/micromamba
+  mv "$DEPS_BUILD_DIR/mamba-extract/bin/micromamba" "$MAMBA_BIN"
+  chmod 755 "$MAMBA_BIN"
+  rm -rf "$DEPS_BUILD_DIR/mamba-extract"
 fi
 
-if [ "$FORCE" -eq 1 ]; then
+if [ "$FORCE" -eq 1 ] || [ ! -f "$STAMP_FILE" ] || [ "$(cat "$STAMP_FILE")" != "$LOCK_FINGERPRINT" ]; then
   rm -rf "$X64_DEPS_PREFIX" "$TOOLS_PREFIX"
 fi
 
 if [ ! -x "$TOOLS_PREFIX/bin/nasm" ] || [ ! -x "$TOOLS_PREFIX/bin/cmake" ] || [ ! -x "$TOOLS_PREFIX/bin/meson" ] || [ ! -x "$TOOLS_PREFIX/bin/ninja" ] || [ ! -x "$TOOLS_PREFIX/bin/pkg-config" ]; then
-  echo "==> Installing host build tools ($MAMBA_SUBDIR) into $TOOLS_PREFIX..."
+  echo "==> Installing pinned host build tools ($MAMBA_SUBDIR) from $(basename "$TOOLS_LOCK_FILE") into $TOOLS_PREFIX..."
   rm -rf "$TOOLS_PREFIX"
-  CONDA_SUBDIR="$MAMBA_SUBDIR" "$MAMBA_BIN" create -y -p "$TOOLS_PREFIX" -c conda-forge --override-channels \
-    nasm cmake meson ninja pkg-config
+  "$MAMBA_BIN" create -y --no-rc -r "$DEPS_BUILD_DIR/mamba-root" -p "$TOOLS_PREFIX" --file "$TOOLS_LOCK_FILE"
 fi
 
 export PATH="$TOOLS_PREFIX/bin:$PATH"
 
 if [ ! -f "$X64_DEPS_PREFIX/lib/libMoltenVK.dylib" ] || [ ! -f "$X64_DEPS_PREFIX/lib/pkgconfig/dav1d.pc" ] || [ ! -f "$X64_DEPS_PREFIX/lib/pkgconfig/harfbuzz.pc" ]; then
-  echo "==> Installing conda-forge osx-64 sysroot into $X64_DEPS_PREFIX..."
+  echo "==> Installing pinned conda-forge osx-64 sysroot from $(basename "$DEPS_LOCK_FILE") into $X64_DEPS_PREFIX..."
   rm -rf "$X64_DEPS_PREFIX"
-  CONDA_SUBDIR=osx-64 "$MAMBA_BIN" create -y -p "$X64_DEPS_PREFIX" -c conda-forge --override-channels \
-    dav1d-devel libjpeg-turbo lame libvpx openssl libopus svt-av1 x264 x265 xz \
-    libplacebo shaderc moltenvk libvulkan-loader libvulkan-headers \
-    libass luajit freetype fontconfig expat harfbuzz lcms2 libpng zlib
+  CONDA_SUBDIR=osx-64 "$MAMBA_BIN" create -y --no-rc -r "$DEPS_BUILD_DIR/mamba-root" -p "$X64_DEPS_PREFIX" --file "$DEPS_LOCK_FILE"
 fi
 
 # Remove headers that shadow macOS SDK system modules (the same keg-only set
@@ -127,23 +194,6 @@ Description: macOS SDK XML library
 Libs: -lxml2
 Cflags: -I\${includedir}/libxml2
 EOF
-
-fetch_verified() {
-  local url="$1"
-  local dst="$2"
-  local sha="$3"
-  if [ ! -f "$dst" ]; then
-    echo "==> Downloading $(basename "$dst")..."
-    curl -fsSL "$url" -o "$dst.tmp"
-    mv "$dst.tmp" "$dst"
-  fi
-  local got
-  got="$(shasum -a 256 "$dst" | awk '{print $1}')"
-  if [ "$got" != "$sha" ]; then
-    echo "error: SHA-256 mismatch for $dst (expected $sha, got $got)" >&2
-    exit 1
-  fi
-}
 
 MESON_CROSS_ARGS=()
 if [ "$HOST_ARCH" != "x86_64" ]; then
@@ -279,5 +329,5 @@ for pc in dav1d libjpeg vpx openssl opus SvtAv1Enc x264 x265 liblzma libplacebo 
   pkg-config --exists "$pc" || { echo "error: pkg-config module '$pc' missing in $X64_DEPS_PREFIX" >&2; exit 1; }
 done
 
-date -u +"%Y-%m-%dT%H:%M:%SZ" > "$STAMP_FILE"
+printf '%s\n' "$LOCK_FINGERPRINT" > "$STAMP_FILE"
 echo "==> x86_64 sysroot ready: $X64_DEPS_PREFIX"
