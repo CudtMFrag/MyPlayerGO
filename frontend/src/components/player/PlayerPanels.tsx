@@ -258,11 +258,10 @@ export const SubtitleStylePanel: React.FC<{ ctl: PlayerController; onBack: () =>
                 darkSurface
                 stretch
                 size="sm"
-                value={s.assOverrideScope}
+                value={s.assOverrideScope === 'text-only' ? 'text-only' : 'force-all'}
                 onChange={(assOverrideScope) => ctl.patchSub({ assOverrideScope })}
                 options={[
                   { value: 'text-only', label: tr('player.subStyle.assTextOnly') },
-                  { value: 'ass-dialogue', label: tr('player.subStyle.assDialogue') },
                   { value: 'force-all', label: tr('player.subStyle.assForceAll') },
                 ]}
               />

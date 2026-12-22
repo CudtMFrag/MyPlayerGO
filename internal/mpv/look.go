@@ -80,12 +80,14 @@ func secondarySubPos(sub store.SubtitleStyleSettings) int {
 }
 
 // mpvAssOverrideValue maps the scope to --sub-ass-override. "Keep original"
-// still lets the global size scale ASS subtitles.
+// still lets the global size scale ASS subtitles. Only "force" carries the
+// user's font, size, colours and outline to an ASS track ("yes" doesn't),
+// and libass leaves positioned and drawn lines (signs) as they are even
+// then: applying the style to dialogue is all there is. "ass-dialogue" is
+// what earlier versions saved for it.
 func mpvAssOverrideValue(scope string) string {
 	switch scope {
-	case "ass-dialogue":
-		return "yes"
-	case "force-all":
+	case "ass-dialogue", "force-all":
 		return "force"
 	default:
 		return "scale"
