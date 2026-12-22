@@ -192,3 +192,41 @@ func TestIsExtra(t *testing.T) {
 		}
 	}
 }
+
+func TestDecomposedFilenames(t *testing.T) {
+	// macOS HFS+/APFS file names can be stored in NFD while NFOs and other
+	// sidecars use NFC.
+	nfdAmelie := "Ame\u0301lie (2001)"
+	nfdZoe := "Zoe\u0308_Laurent.jpg"
+	nfdCafe := "Cafe\u0301 Noir (2020)"
+	nfcCafe := "Caf\u00e9 Noir (2020)"
+	fs := &memFS{files: map[string]string{
+		"/m/" + nfdAmelie + "/" + nfdAmelie + ".mkv":        "v",
+		"/m/" + nfdAmelie + "/" + nfdAmelie + ".nfo":        `<movie><title>Amélie</title><year>2001</year><plot>Paris</plot><actor><name>Zoë Laurent</name><role>Lead</role></actor></movie>`,
+		"/m/" + nfdAmelie + "/.actors/" + nfdZoe:            "ZOE",
+		"/m/" + nfdCafe + "/" + nfdCafe + ".mkv":            "v",
+		"/m/" + nfdCafe + "/" + nfcCafe + ".nfo":            `<movie><title>Café Noir</title><year>2020</year><plot>Noir</plot><actor><name>Zoë Laurent</name><role>Det</role></actor></movie>`,
+		"/m/" + nfdCafe + "/" + nfcCafe + "-poster.jpg":     "CAFEPOSTER",
+		"/m/" + nfdCafe + "/.actors/" + nfdZoe:              "ZOE2",
+	}}
+	f := newFake(t, keyV3)
+	sc := newTestScraper(f, t.TempDir(), keyV3)
+	sc.Locate = fs.locate
+	read := func(n string) string { b, _ := os.ReadFile(sc.store.ImagePath(n)); return string(b) }
+
+	m1, err := sc.Auto(context.Background(), "srv|/m/"+nfdAmelie+"/"+nfdAmelie+".mkv", nfdAmelie+".mkv")
+	if err != nil || m1.Source != "nfo" || m1.Title != "Amélie" || len(m1.Cast) != 1 || read(m1.Cast[0].Profile) != "ZOE" {
+		t.Fatalf("Amélie NFD actor photo missed: err=%v meta=%+v", err, m1)
+	}
+	m2, err := sc.Auto(context.Background(), "srv|/m/"+nfdCafe+"/"+nfdCafe+".mkv", nfdCafe+".mkv")
+	if err != nil || m2.Source != "nfo" || m2.Title != "Café Noir" || read(m2.Poster) != "CAFEPOSTER" || len(m2.Cast) != 1 || read(m2.Cast[0].Profile) != "ZOE2" {
+		t.Fatalf("Café NFD/NFC sidecars missed: err=%v meta=%+v", err, m2)
+	}
+	cov, err := sc.FolderCover(memFolder{fs, "/m/" + nfdCafe}, func(string) bool { return false }, false)
+	if err != nil || cov.Film != nfdCafe+".mkv" || read(cov.Poster) != "CAFEPOSTER" {
+		t.Fatalf("FolderCover NFD/NFC poster missed: err=%v cov=%+v", err, cov)
+	}
+	if f.calls() != 0 {
+		t.Errorf("%d unexpected online requests", f.calls())
+	}
+}

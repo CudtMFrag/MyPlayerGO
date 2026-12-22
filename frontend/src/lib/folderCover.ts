@@ -110,7 +110,8 @@ export function useFolderCover<T extends HTMLElement>(src: FolderSource | null, 
     const el = ref.current;
     if (!el || !kind || !id) return;
     const s = { kind, id };
-    const io = new IntersectionObserver((es) => (es.some((e) => e.isIntersecting) ? ask(s, path) : drop(s, path)), { rootMargin: '300px' });
+    const root = el.closest('[data-main-scroll], .scroll-area');
+    const io = new IntersectionObserver((es) => (es.some((e) => e.isIntersecting) ? ask(s, path) : drop(s, path)), { root, rootMargin: '300px' });
     io.observe(el);
     return () => {
       io.disconnect();

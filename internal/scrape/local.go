@@ -133,7 +133,7 @@ func (sc *Scraper) FolderCover(dir Folder, isAudio func(name string) bool, fresh
 	}
 	if art != "" {
 		// A poster replaced since it was copied has another size.
-		if fi, err := os.Stat(sc.store.ImagePath(artName(dir, art, "poster"))); err == nil && fi.Size() != n[strings.ToLower(art)].Size {
+		if fi, err := os.Stat(sc.store.ImagePath(artName(dir, art, "poster"))); err == nil && fi.Size() != n[normName(art)].Size {
 			since = sc.now()
 		}
 		c.Poster = sc.copyArt(dir, art, "poster", since)

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Local metadata: Kodi NFO files and artwork next to a video come first,
@@ -403,12 +405,16 @@ var imageExts = []string{".jpg", ".jpeg", ".png", ".webp"}
 // posterNames are the names of a film folder's own poster.
 var posterNames = []string{"poster", "folder", "cover", "movie"}
 
-type names map[string]DirEntry // lower-case name -> entry
+type names map[string]DirEntry // normalized lower-case name -> entry
+
+// normName folds case and composes Unicode (macOS stores decomposed NFD
+// file names while NFOs and other platforms use NFC).
+func normName(s string) string { return strings.ToLower(norm.NFC.String(s)) }
 
 func indexNames(es []DirEntry) names {
 	n := names{}
 	for _, e := range es {
-		n[strings.ToLower(e.Name)] = e
+		n[normName(e.Name)] = e
 	}
 	return n
 }
@@ -416,7 +422,7 @@ func indexNames(es []DirEntry) names {
 // file returns the real name of the first file among cands, "" if none.
 func (n names) file(cands ...string) string {
 	for _, c := range cands {
-		if e, ok := n[strings.ToLower(c)]; ok && !e.Dir {
+		if e, ok := n[normName(c)]; ok && !e.Dir {
 			return e.Name
 		}
 	}
@@ -501,14 +507,15 @@ func (sc *Scraper) actorPhotos(dirs []Folder, listings []names, since time.Time)
 }
 
 // actorKey is a name's letters and digits, for comparing with file names
-// (which can't hold every character of a name).
+// (which can't hold every character of a name). Composing first keeps NFD
+// file names on macOS matching NFC names in NFOs.
 func actorKey(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.Is(unicode.Mn, r) {
 			return unicode.ToLower(r)
 		}
 		return -1
-	}, s)
+	}, norm.NFC.String(s))
 }
 
 // local reads the NFOs and artwork around key's file. since: listings
