@@ -53,6 +53,7 @@ const (
 	// driveQRLife is how long a QR code is shown before the page is loaded
 	// anew (they expire on the drive's side, without a word at times).
 	driveQRLife = 150 * time.Second
+	driveReload = 6 * time.Second
 	drivePoll   = 700 * time.Millisecond
 )
 

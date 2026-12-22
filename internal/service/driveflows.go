@@ -153,7 +153,7 @@ func evalJSON(w *mygo.Window, script string, out any) {
 func signInCookie(ctx context.Context, j *driveJob) (map[string]any, error) {
 	win, session := j.open(ctx, j.kind.LoginURL, qrFrames)
 	script := strings.Replace(driveQRScript, "TAB", strconv.Quote(j.kind.Tab), 1)
-	loaded := time.Now()
+	loaded, scanned := time.Now(), false
 	for {
 		if err := pause(ctx, drivePoll); err != nil {
 			return nil, err
@@ -166,13 +166,19 @@ func signInCookie(ctx context.Context, j *driveJob) (map[string]any, error) {
 		if !strings.HasPrefix(q.QR, "data:image/") {
 			q.QR = ""
 		}
+		if q.Scanned && !scanned {
+			loaded = time.Now() // the phone is asked: as long again to confirm
+		}
+		scanned = q.Scanned
+		age := time.Since(loaded)
 		switch {
+		// An expired page is given time to load anew before it is asked to again.
+		case q.Expired && age > driveReload || age > driveQRLife && !win.IsVisible():
+			loaded, scanned = time.Now(), false
+			_ = win.Page().LoadURL(j.kind.LoginURL)
+		case q.Expired:
 		case q.Scanned:
 			j.tell(DriveSignIn{Phase: "scanned", QR: j.qr()})
-			loaded = time.Now() // the phone is asked; leave the page alone
-		case q.Expired || time.Since(loaded) > driveQRLife && !win.IsVisible():
-			loaded = time.Now()
-			_ = win.Page().LoadURL(j.kind.LoginURL)
 		case q.QR != "":
 			j.tell(DriveSignIn{Phase: "qr", QR: q.QR})
 		}
