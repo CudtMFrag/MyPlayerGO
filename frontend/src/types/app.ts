@@ -98,6 +98,20 @@ export interface MediaItem {
   };
 }
 
+/** 字幕翻译 as the player shows it (Go: service.SubTransState). */
+export interface SubTransState {
+  phase: '' | 'reading' | 'translating' | 'done' | 'error';
+  done: number;
+  total: number;
+  error?: string;
+  engine: 'microsoft' | 'ai';
+  model?: string;
+  /** false: the AI service isn't set up. */
+  ready: boolean;
+  lang: string;
+  both: boolean;
+}
+
 /** A file marked watched or not (Go: store.WatchedItem). */
 export interface WatchedItem {
   id: string;
@@ -809,6 +823,15 @@ export interface SoftwareSettings {
   blurayMenuEnabled?: boolean;
   /** Keep the disc in its menu while the feature plays (no handover to direct playback). */
   discMenuKeep?: boolean;
+  /** 字幕翻译: '' = Microsoft, 'ai' = the user's own AI service (protocol, address, model, key). */
+  subTransEngine?: '' | 'ai';
+  subTransProtocol?: string;
+  subTransBaseUrl?: string;
+  subTransModel?: string;
+  subTransKey?: string;
+  /** Target language ('' = zh-CN), and the original under the translation. */
+  subTransLang?: string;
+  subTransBoth?: boolean;
   /** 关于 › 更新: 自动检查更新 off, 检查频率 in days (1, 3, 7), 自动下载更新 off. */
   updateCheckOff?: boolean;
   updateCheckDays: number;

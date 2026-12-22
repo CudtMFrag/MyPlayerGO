@@ -28,6 +28,7 @@ import (
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/shaders"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/subtrans"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/update"
 )
 
@@ -129,6 +130,13 @@ var extSources = map[string]extSource{
 		Valid:     mpv.HDRAnalysisValid,
 		Outdated:  func(root string) bool { return mpv.HDRAnalysisState(mpv.HDRAnalysisDir(root)) == "outdated" },
 		ABI:       shaders.HDRAnalysisABI,
+	},
+	extSubTrans: {
+		ID:        extSubTrans,
+		Version:   "1.0",
+		Dir:       subtrans.Dir,
+		Installed: func(root string) bool { return subtrans.Valid(subtrans.Dir(root)) },
+		Valid:     subtrans.Valid,
 	},
 	extBDJ: {
 		ID:        extBDJ,

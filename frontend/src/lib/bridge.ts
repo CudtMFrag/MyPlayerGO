@@ -42,6 +42,7 @@ import type {
   ServerTestResult,
   SoftwareSettings,
   SubtitleStyleSettings,
+  SubTransState,
   WatchedItem,
 } from '../types/app';
 
@@ -351,6 +352,11 @@ export const desktopBridge = {
   /** Downloads an extension (progress: myplayergo:extension-progress); returns the updated list. */
   extensionInstall: (id: string) => rpc<ExtensionItem[]>('ExtensionInstall', id),
   extensionUninstall: (id: string) => rpc<ExtensionItem[]>('ExtensionUninstall', id),
+  subTransGet: () => rpc<SubTransState>('SubTransGet'),
+  subTransStart: () => rpc<SubTransState>('SubTransStart'),
+  subTransStop: () => rpc<SubTransState>('SubTransStop'),
+  subTransOptions: (lang: string, both: boolean) => rpc<SubTransState>('SubTransOptions', lang, both),
+  subTransTest: (s: SoftwareSettings) => rpc<string>('SubTransTest', s),
   extensionStatus: (id: string) => rpc<ExtensionProgress>('ExtensionStatus', id),
   /** The extension catalogue (cached by Go for a few minutes unless refresh). */
   extensionCatalog: (refresh = false) => rpc<ExtensionCatalog>('ExtensionCatalog', refresh),

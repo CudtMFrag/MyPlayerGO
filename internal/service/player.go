@@ -765,6 +765,7 @@ func (a *AppAPI) onMpvState(s mpv.LiveSnapshot, fast bool) {
 	a.ticketObserve(s)
 	a.skipObserve(s) // 跳过片头/片尾 (skip.go)
 	a.downloadsObserve(s)
+	a.subTransObserve(s)
 
 	// Prepare the scrub preview once the file plays.
 	if !s.Loading && s.Duration > 0 && s.Path != "" && !s.Audio && !s.Live {

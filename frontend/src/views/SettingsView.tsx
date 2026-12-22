@@ -3,6 +3,7 @@ import { useApp } from '../context/AppStore';
 import { desktopBridge, errorMessage, isMacOS, modKbd, type MetaProvider, type SettingsResetScope } from '../lib/bridge';
 import { resetMetaMisses, useScrapeStatus } from '../lib/meta';
 import { forgetCovers } from '../lib/folderCover';
+import { useSubTransLangs } from '../lib/subTransLangs';
 import { formatBytes } from '../lib/servers';
 import { Badge, Button, IconButton, Segmented, SettingGroup, SettingRow, Slider, Switch, TextField } from '../components/ui/Primitives';
 import { Glyph, Icon, type IconName } from '../components/icons/Icon';
@@ -887,6 +888,7 @@ const FrameCacheRow: React.FC = () => {
 
 const BDJ_ID = 'ext-bdj-menu';
 const ENHANCE_ID = 'ext-enhance';
+const SUBTRANS_ID = 'ext-subtitle-translate';
 
 /** The catalogue (what can be downloaded, and updates): read anew when the page opens, then again (cached) when the list changes. */
 function useExtCatalog(extensions: ExtensionItem[]): ExtensionCatalog | null {
@@ -989,7 +991,7 @@ const DownloadButton: React.FC<{ prog?: ExtensionProgress; onClick: () => void; 
 };
 
 /** The icon of an extension: its own, else its category's. */
-const EXT_ICON: Record<string, IconName> = { [BDJ_ID]: 'disc', [ENHANCE_ID]: 'wand', 'ext-hdr-falsecolor': 'gauge' };
+const EXT_ICON: Record<string, IconName> = { [BDJ_ID]: 'disc', [ENHANCE_ID]: 'wand', 'ext-hdr-falsecolor': 'gauge', [SUBTRANS_ID]: 'languages' };
 const extIcon = (e: ExtensionItem): IconName => EXT_ICON[e.id] ?? CATEGORY_ICON[e.category] ?? 'sparkles';
 
 /** The round icon of an extension (rows and dialogs). */
@@ -1077,6 +1079,119 @@ const BdjSheet: React.FC<{ open: boolean; onClose: () => void; ext?: ExtensionIt
               onClick={() => {
                 onClose();
                 uninstallExtension(BDJ_ID);
+              }}
+            >
+              {tr('common.uninstall')}
+            </Button>
+          }
+        />
+      )}
+    </ExtSheet>
+  );
+};
+
+const SUBTRANS_PROTOCOLS = [
+  { value: 'openai', label: 'OpenAI Chat Completions', base: 'https://api.openai.com/v1' },
+  { value: 'openai-responses', label: 'OpenAI Responses', base: 'https://api.openai.com/v1' },
+  { value: 'anthropic', label: 'Anthropic Messages', base: 'https://api.anthropic.com/v1' },
+  { value: 'gemini', label: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta' },
+];
+
+/** 字幕翻译: who translates, into what, and 卸载. */
+const SubTransSheet: React.FC<{ open: boolean; onClose: () => void; ext?: ExtensionItem }> = ({ open, onClose, ext }) => {
+  const tr = useT();
+  const { isDesktop, settings, updateSettings, uninstallExtension } = useApp();
+  const langs = useSubTransLangs();
+  const ai = settings.subTransEngine === 'ai';
+  const protocol = SUBTRANS_PROTOCOLS.find((p) => p.value === settings.subTransProtocol) ?? SUBTRANS_PROTOCOLS[0];
+  const [shown, setShown] = useState(false);
+  const [test, setTest] = useState<{ busy: boolean; text: string }>({ busy: false, text: '' });
+  // The fields are kept as typed; a test uses what they say now.
+  const field = (key: 'subTransBaseUrl' | 'subTransModel' | 'subTransKey', placeholder: string, label: string, secret = false) => (
+    <TextField
+      mono
+      containerClassName="w-[280px]"
+      aria-label={label}
+      type={secret && !shown ? 'password' : 'text'}
+      value={settings[key] ?? ''}
+      placeholder={placeholder}
+      onChange={(e) => {
+        updateSettings({ [key]: e.target.value });
+        setTest({ busy: false, text: '' });
+      }}
+      trailing={
+        secret ? (
+          <button type="button" aria-label={shown ? tr('common.hide') : tr('common.show')} onClick={() => setShown((v) => !v)} style={{ color: 'var(--ink-3)' }}>
+            <Glyph name={shown ? 'eye-off' : 'eye'} size={14} />
+          </button>
+        ) : undefined
+      }
+    />
+  );
+  const runTest = () => {
+    setTest({ busy: true, text: '' });
+    desktopBridge
+      .subTransTest(settings)
+      .then((text) => setTest({ busy: false, text }))
+      .catch((e) => setTest({ busy: false, text: errorMessage(e) }));
+  };
+  return (
+    <ExtSheet open={open} onClose={onClose} ext={ext} subtitle={tr('subTrans.sheetSubtitle')}>
+      <SettingRow
+        icon="languages"
+        label={tr('subTrans.engine')}
+        control={
+          <Segmented<'microsoft' | 'ai'>
+            size="sm"
+            value={ai ? 'ai' : 'microsoft'}
+            onChange={(v) => {
+              updateSettings({ subTransEngine: v === 'ai' ? 'ai' : '' });
+              setTest({ busy: false, text: '' });
+            }}
+            options={[
+              { value: 'microsoft', label: tr('subTrans.microsoft') },
+              { value: 'ai', label: tr('subTrans.custom') },
+            ]}
+          />
+        }
+      />
+      {ai && (
+        <>
+          <SettingRow
+            icon="sliders"
+            label={tr('subTrans.protocol')}
+            control={<Select ariaLabel={tr('subTrans.protocol')} width={280} value={protocol.value} onChange={(subTransProtocol) => updateSettings({ subTransProtocol })} options={SUBTRANS_PROTOCOLS.map(({ value, label }) => ({ value, label }))} />}
+          />
+          <SettingRow icon="globe" label={tr('subTrans.baseUrl')} control={field('subTransBaseUrl', protocol.base, tr('subTrans.baseUrl'))} />
+          <SettingRow icon="sparkles" label={tr('subTrans.model')} control={field('subTransModel', '', tr('subTrans.model'))} />
+          <SettingRow icon="password" label="API Key" control={field('subTransKey', '', 'API Key', true)} />
+        </>
+      )}
+      <SettingRow icon="type" label={tr('subTrans.target')} control={<Select ariaLabel={tr('subTrans.target')} width={200} value={settings.subTransLang || 'zh-CN'} onChange={(subTransLang) => updateSettings({ subTransLang })} options={langs} />} />
+      <SettingRow icon="layers" label={tr('subTrans.both')} control={<Switch checked={Boolean(settings.subTransBoth)} onChange={(subTransBoth) => updateSettings({ subTransBoth })} ariaLabel={tr('subTrans.both')} />} />
+      <SettingRow
+        icon="gauge"
+        label={tr('subTrans.test')}
+        description={test.text || undefined}
+        last={!ext?.installed}
+        control={
+          <Button size="sm" disabled={!isDesktop || test.busy || !ext?.installed} onClick={runTest}>
+            {test.busy ? tr('common.checking') : tr('subTrans.testBtn')}
+          </Button>
+        }
+      />
+      {ext?.installed && (
+        <SettingRow
+          icon="trash"
+          label={tr('subTrans.uninstall')}
+          last
+          control={
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => {
+                onClose();
+                uninstallExtension(SUBTRANS_ID);
               }}
             >
               {tr('common.uninstall')}
@@ -1177,9 +1292,9 @@ const ExtensionList: React.FC<{ list: ExtensionItem[] }> = ({ list }) => {
   const [dialog, setDialog] = useState<string | null>(null);
 
   const offer = (id: string) => cat?.items.find((i) => i.id === id);
-  const hasSheet = (e: ExtensionItem) => e.id === BDJ_ID || e.id === ENHANCE_ID;
-  // A switch only where it does something: 画面增强 and 蓝光菜单.
-  const hasSwitch = (e: ExtensionItem) => e.id === BDJ_ID || e.id === ENHANCE_ID;
+  const hasSheet = (e: ExtensionItem) => e.id === BDJ_ID || e.id === ENHANCE_ID || e.id === SUBTRANS_ID;
+  // A switch only where it does something: 画面增强, 蓝光菜单 and 字幕翻译.
+  const hasSwitch = hasSheet;
   const available = list.filter((e) => e.kind === 'download' && !e.installed);
   const installed = list.filter((e) => !(e.kind === 'download' && !e.installed));
   const sizeOf = (e: ExtensionItem) => {
@@ -1286,6 +1401,7 @@ const ExtensionList: React.FC<{ list: ExtensionItem[] }> = ({ list }) => {
         </SettingGroup>
       )}
       <BdjSheet open={dialog === BDJ_ID} onClose={() => setDialog(null)} ext={extensions.find((e) => e.id === BDJ_ID)} status={bdj} />
+      <SubTransSheet open={dialog === SUBTRANS_ID} onClose={() => setDialog(null)} ext={extensions.find((e) => e.id === SUBTRANS_ID)} />
       <EnhanceSheet open={dialog === ENHANCE_ID} onClose={() => setDialog(null)} ext={extensions.find((e) => e.id === ENHANCE_ID)} noRtx={noRtx} />
     </>
   );

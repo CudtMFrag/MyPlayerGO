@@ -200,6 +200,18 @@ export const INITIAL_EXTENSIONS: ExtensionItem[] = [
     enhance: { anime4k: true, anime4kInstalled: false, sdrToHdr: true, hdrToSdr: true, rtx: true },
   },
   {
+    id: 'ext-subtitle-translate',
+    name: '字幕翻译',
+    category: 'interact',
+    version: '1.0',
+    size: '1 KB',
+    author: 'MyPlayerGO',
+    installed: true,
+    enabled: true,
+    tag: 'Microsoft / AI',
+    kind: 'download',
+  },
+  {
     id: 'ext-fsrcnnx',
     name: 'FSRCNNX x2 质感锐化',
     category: 'quality',

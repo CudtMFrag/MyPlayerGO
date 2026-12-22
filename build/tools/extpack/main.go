@@ -34,6 +34,7 @@ import (
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/extcat"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/shaders"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/subtrans"
 )
 
 type multi []string
@@ -182,6 +183,13 @@ func sources(p extcat.Package, bdj, a4k, platform string) ([]file, error) {
 			{name: shaders.HDRAnalysisStamp, data: append(stamp, '\n')},
 			{name: "LICENSE.txt", data: []byte(hdrAnalysisLicense)},
 		}, nil
+	}
+	if p.ID == "ext-subtitle-translate" {
+		raw, err := json.MarshalIndent(subtrans.DefaultConfig(), "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		return []file{{name: subtrans.ConfigFile, data: append(raw, '\n')}}, nil
 	}
 	return nil, errors.New("no source for this package")
 }

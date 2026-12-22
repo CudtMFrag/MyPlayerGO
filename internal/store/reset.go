@@ -30,14 +30,14 @@ var resetScopes = map[string][]string{
 		"searchIndexOff", "searchExclude", "searchOnlineOff", "searchHistoryOff",
 		"downloadDir", "downloadConcurrency", "downloadLimitMBps", "downloadKeepWhilePlaying", "downloadDeleteWatched",
 	},
-	"lab": {"blurayMenuEnabled", "discMenuKeep"},
+	"lab": {"blurayMenuEnabled", "discMenuKeep", "subTransEngine", "subTransProtocol", "subTransLang", "subTransBoth"},
 }
 
 // ResetKept are settings no reset touches: the TMDB key (a secret the user
 // pasted), the file association (registered with Windows), the account
 // switch, the Java folder the user picked, dismissed hints, and whether
 // this PC has been through the first-launch 引导.
-var ResetKept = []string{"tmdbKey", "fileAssociation", "accountEnabled", "javaHomePath", "hiddenTips", "onboarding"}
+var ResetKept = []string{"tmdbKey", "subTransBaseUrl", "subTransModel", "subTransKey", "fileAssociation", "accountEnabled", "javaHomePath", "hiddenTips", "onboarding"}
 
 // ResetScopes lists the scopes ResetSettings takes, "subtitle" and "hdr"
 // (the player's subtitle style and HDR mapping) and "all" included.

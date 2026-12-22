@@ -9,6 +9,7 @@ import type { PlayerController } from './usePlayer';
 import type { MpvTrack } from '../../types/app';
 import { EnhancePanel } from './EnhancePanel';
 import { ChannelsCard } from './LiveBar';
+import { SubTranslatePanel } from './SubTranslatePanel';
 import { AspectPanel, AudioOutputPanel, ChaptersPanel, ChoiceRow, InfoPanel, PicturePanel, SubtitleStylePanel } from './PlayerPanels';
 import { useT, type MessageKey } from '../../i18n';
 
@@ -209,10 +210,17 @@ const Delay: React.FC<{ ms: number; onChange: (ms: number) => void; label: strin
 const TrackCard: React.FC<{ ctl: PlayerController; kind: 'sub' | 'audio'; maxH: number; onClose: () => void }> = ({ ctl, kind, maxH }) => {
   const tr = useT();
   const [more, setMore] = useState(false);
+  const [translate, setTranslate] = useState(false);
   const s = ctl.snap;
   const tracks: MpvTrack[] = s.tracks.filter((t) => t.type === kind);
   const current = kind === 'sub' ? s.subId : s.audioId;
   const isSub = kind === 'sub';
+  if (translate)
+    return (
+      <div key="translate" className="card-page" data-dir="in">
+        <SubTranslatePanel maxH={maxH} onBack={() => setTranslate(false)} />
+      </div>
+    );
   if (more)
     return (
       <div key="more" className="card-page" data-dir="in">
@@ -235,6 +243,16 @@ const TrackCard: React.FC<{ ctl: PlayerController; kind: 'sub' | 'audio'; maxH: 
         ))}
         {tracks.length === 0 && <div className="t-xs px-3 py-3 text-white/45">{isSub ? tr('player.tracksCard.noEmbeddedSub') : tr('player.tracksCard.noAudio')}</div>}
       </div>
+      {isSub && ctl.kind === 'mpv' && tracks.some((t) => !t.image) && (
+        <div className="shrink-0 px-1.5 pt-1">
+          <button type="button" className="card-row" onClick={() => setTranslate(true)}>
+            <span className="t-base min-w-0 flex-1 truncate font-medium text-white">{tr('subTrans.title')}</span>
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center text-white/55">
+              <Glyph name="chevron-right" size={13} strokeWidth={2} />
+            </span>
+          </button>
+        </div>
+      )}
       <div className="mt-1 flex h-12 shrink-0 items-center justify-between px-3" style={{ boxShadow: 'inset 0 0.5px 0 rgba(255,255,255,0.08)' }}>
         {isSub ? (
           <Delay label={tr('player.delay.label')} ms={s.subDelayMs} onChange={ctl.setSubDelay} />

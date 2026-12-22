@@ -384,6 +384,18 @@ type SoftwareSettings struct {
 	// BlurayMenuEnabled opens BDMV folders and ISOs in interactive Blu-ray
 	// menu mode (HDMV / BD-J) by default; off plays the main feature directly.
 	BlurayMenuEnabled bool `json:"blurayMenuEnabled"`
+	// 字幕翻译 (service/subtranslate.go): SubTransEngine is "" (Microsoft)
+	// or "ai", an AI service of the user's: its protocol ("openai",
+	// "openai-responses", "anthropic", "gemini"), address ("" = the
+	// protocol's own), model and key. SubTransLang is the target language
+	// ("" = zh-CN); SubTransBoth shows the original under the translation.
+	SubTransEngine   string `json:"subTransEngine"`
+	SubTransProtocol string `json:"subTransProtocol"`
+	SubTransBaseURL  string `json:"subTransBaseUrl"`
+	SubTransModel    string `json:"subTransModel"`
+	SubTransKey      string `json:"subTransKey"`
+	SubTransLang     string `json:"subTransLang"`
+	SubTransBoth     bool   `json:"subTransBoth"`
 	// DiscMenuKeep keeps a disc in its menu while the feature plays. By
 	// default the feature, once chosen in the menu, is handed to direct
 	// playback (Dolby Vision's enhancement layer, the app's subtitles and
@@ -552,6 +564,7 @@ func DefaultState() State {
 				Kind:      "download",
 			},
 			EnhanceExtension(),
+			SubTransExtension(),
 		},
 		Profiles: []LocalProfile{
 			{
@@ -651,7 +664,13 @@ func DefaultState() State {
 //	    蓝光菜单 (a download), HDR 分析 is built in; 检查频率 of updates.
 //	15: nothing is built in: 画面增强, HDR 分析 and the OLED preset are
 //	    downloads too (installed when their files are in the data folder).
-const currentSchema = 15
+//	16: 字幕翻译 joins the extensions.
+const currentSchema = 16
+
+// SubTransExtension is 字幕翻译's entry.
+func SubTransExtension() ExtensionItem {
+	return ExtensionItem{ID: "ext-subtitle-translate", Name: "字幕翻译", Category: "interact", Version: "1.0", Size: "1 KB", Author: "MyPlayerGO", Enabled: true, Tag: "Microsoft / AI", Kind: "download"}
+}
 
 func defaultSubtitleStyle() SubtitleStyleSettings {
 	return SubtitleStyleSettings{
@@ -807,6 +826,9 @@ func migrateState(st *State) {
 	}
 	if st.SchemaVersion < 15 {
 		migrateExtensions15(st)
+	}
+	if st.SchemaVersion < 16 && !slices.ContainsFunc(st.Extensions, func(e ExtensionItem) bool { return e.ID == "ext-subtitle-translate" }) {
+		st.Extensions = append(st.Extensions, SubTransExtension())
 	}
 	if !slices.Contains(UpdateCheckDayChoices, st.Settings.UpdateCheckDays) {
 		st.Settings.UpdateCheckDays = DefaultUpdateCheckDays
