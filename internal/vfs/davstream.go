@@ -21,14 +21,21 @@ import (
 // range (a quiet link: both about one round trip). Each seek still costs
 // one round trip: a fragmented MP4 without an index stays slow over a
 // distant server, as many round trips as it has fragments.
-// The steps grow so a long sequential read soon becomes a few large
-// requests, which a WebDAV front of a cloud drive (one upstream request per
-// range) also needs.
-var davChunkSteps = []int64{256 << 10, 1 << 20, 4 << 20, 16 << 20, 64 << 20}
+// After the first steps the read is a sequential one, and the rest is asked
+// for at once: AList and OpenList fetch a cloud drive's file over several
+// connections per request, and run dry at the end of each one. With ranges
+// of 64 MB that cost a fifth of the speed (OpenList's Quark driver, three
+// connections, against one request to the end).
+var davChunkSteps = []int64{256 << 10, 1 << 20, davRest}
 
-// davChunkTries is how many times one range is asked for before the
-// response is cut (mpv's curl stream would take a cut as the end of the
-// file, so a dropped range is asked for again from where it stopped).
+// davRest is the step that takes everything to the end.
+const davRest = 1 << 40
+
+// davChunkTries is how many times in a row one range is asked for before
+// the response is cut (mpv's curl stream would take a cut as the end of the
+// file, so a dropped range is asked for again from where it stopped). A try
+// that brought davChunkSteps[0] or more starts the count anew: the last
+// range lasts the whole film, and a server may drop it at every long pause.
 const davChunkTries = 3
 
 // errWriter remembers a failed write (the player hung up), which no retry
@@ -168,6 +175,7 @@ func serveDAVChunked(w http.ResponseWriter, r *http.Request, srv store.MountServ
 		return err
 	}
 	firstEnd := min(b, end)
+	from := off // where the request at hand began
 	cerr := copyBody(resp.Body, firstEnd-start+1)
 	resp.Body.Close()
 	step := 1
@@ -177,6 +185,9 @@ func serveDAVChunked(w http.ResponseWriter, r *http.Request, srv store.MountServ
 			return true // the player hung up
 		}
 		if cerr != nil {
+			if off-from >= davChunkSteps[0] {
+				tries = 0
+			}
 			if tries++; tries >= davChunkTries {
 				return true // cut: nothing more to give
 			}
@@ -189,6 +200,7 @@ func serveDAVChunked(w http.ResponseWriter, r *http.Request, srv store.MountServ
 			tries = 0
 		}
 		n := davChunkSteps[min(step, len(davChunkSteps)-1)]
+		from = off
 		to := min(off+n-1, end)
 		req, err := davRangeReq(r, srv, target, off, to, validator)
 		if err != nil {
