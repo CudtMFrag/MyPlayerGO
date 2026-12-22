@@ -6,13 +6,18 @@ import { Badge, Button, PasswordField, Segmented, Switch, TextField } from './ui
 import { Glyph, Icon } from './icons/Icon';
 import { ServerLogo, ServerLogoTile } from './ServerLogo';
 import { PlexSignIn } from './PlexSignIn';
+import { DriveSignIn } from './DriveSignIn';
 import {
+  DRIVES,
   PROTOCOLS,
   defaultPort,
   displayAddress,
+  driveKind,
   emptyServer,
   parseAddress,
   protocolMeta,
+  serverType,
+  type DriveKind,
   type ServerProtocol,
 } from '../lib/servers';
 import type { HttpScheme, MountServer, ServerTestResult } from '../types/app';
@@ -55,7 +60,9 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
   const t = useT();
   const { saveServer, testServer, showToast, setNav } = useApp();
   const editing = Boolean(server?.id);
-  const [step, setStep] = useState<'type' | 'form'>('type');
+  const [step, setStep] = useState<'type' | 'form' | 'drive'>('type');
+  /** The cloud drive being signed in to (step 'drive'). */
+  const [signing, setSigning] = useState<DriveKind>('quark');
   const [draft, setDraft] = useState<MountServer>(emptyServer());
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<ServerTestResult | null>(null);
@@ -70,7 +77,9 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
     if (!open) return;
     if (server) {
       setDraft({ ...emptyServer(server.protocol as ServerProtocol), ...server });
-      setStep('form');
+      const drive = driveKind(server);
+      if (drive) setSigning(drive);
+      setStep(drive && server.needsLogin ? 'drive' : 'form');
     } else {
       setDraft(emptyServer());
       setStep('type');
@@ -89,7 +98,8 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
     }
   }, [open, step]);
 
-  const meta = protocolMeta(draft.protocol);
+  const drive = driveKind(draft);
+  const meta = protocolMeta(step === 'drive' ? signing : serverType(draft));
   const patch = (p: Partial<MountServer>) => {
     setDraft((d) => ({ ...d, ...p }));
     setResult(null);
@@ -152,7 +162,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
     }
     setSaving(true);
     try {
-      const saved = await saveServer({ ...draft, name: draft.name.trim() || draft.host.trim() });
+      const saved = await saveServer({ ...draft, name: draft.name.trim() || (drive ? meta.label : draft.host.trim()) });
       showToast(editing ? t('servers.editor.savedToast', { name: saved.name }) : t('servers.editor.addedToast', { name: saved.name }));
       onClose();
       if (onSaved) onSaved(saved);
@@ -164,6 +174,15 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
     }
   };
 
+  /** The drive took the sign-in: a new one opens, one that was there goes on. */
+  const signedIn = async (srv: MountServer) => {
+    const saved = await saveServer(srv).catch(() => srv);
+    showToast(editing ? t('drives.signedIn') : t('servers.editor.addedToast', { name: saved.name }));
+    onClose();
+    if (onSaved) onSaved(saved);
+    else if (!editing) setNav(`server:${saved.id}`);
+  };
+
   /** A pasted address's kind, when it is one this sheet offers. */
   const pasted = (raw: string) => {
     const p = detectProtocol(raw);
@@ -173,12 +192,17 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
   const typeStep = (
     <div className="space-y-4 pt-1">
       <div className="grid grid-cols-2 gap-2.5">
-        {PROTOCOLS.filter((p) => !protocols || protocols.includes(p.id)).map((p, i) => (
+        {[...PROTOCOLS.filter((p) => !protocols || protocols.includes(p.id)), ...(protocols ? [] : DRIVES)].map((p, i) => (
           <button
             key={p.id}
             type="button"
             data-kubai-trigger
-            onClick={() => choose(p.id)}
+            onClick={() => {
+              const d = DRIVES.find((x) => x.id === p.id);
+              if (!d) return choose(p.id as ServerProtocol);
+              setSigning(d.id);
+              setStep('drive');
+            }}
             className="anim-item group flex items-center gap-3.5 rounded-[14px] p-3.5 text-left"
             style={
               {
@@ -206,7 +230,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
             </span>
           </button>
         ))}
-        <div className="anim-item flex flex-col justify-center gap-2 rounded-[14px] p-3.5" style={{ '--i': PROTOCOLS.length, background: 'var(--ctl-base)' } as React.CSSProperties}>
+        <div className="anim-item flex flex-col justify-center gap-2 rounded-[14px] p-3.5" style={{ '--i': PROTOCOLS.length + (protocols ? 0 : DRIVES.length), background: 'var(--ctl-base)' } as React.CSSProperties}>
           <span className="t-xs font-medium" style={{ color: 'var(--ink-2)' }}>
             {t('servers.editor.pastePrompt')}
           </span>
@@ -239,7 +263,28 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
 
   const formStep = (
     <div className="space-y-5 pt-1">
+      {drive && (
+        <section className="space-y-3">
+          <span className="t-xs block font-semibold tracking-[0.03em]" style={{ color: 'var(--ink-3)' }}>
+            {t('drives.sectionSignIn')}
+          </span>
+          <div className="flex items-center justify-between gap-3 rounded-[12px] px-3.5 py-3" style={{ background: 'var(--ctl-base)' }}>
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span style={{ color: draft.needsLogin ? 'var(--warn)' : 'var(--ok)' }}>
+                <Icon name={draft.needsLogin ? 'circle-alert' : 'circle-check'} size={17} still />
+              </span>
+              <span className="t-base font-medium">{draft.needsLogin ? t('drives.notSignedIn') : t('drives.signedIn')}</span>
+            </div>
+            <Button size="sm" onClick={() => setStep('drive')}>
+              {draft.needsLogin ? t('drives.signIn') : t('drives.signInAgain')}
+            </Button>
+          </div>
+        </section>
+      )}
+
       {/* Address */}
+      {!drive && (
+      <>
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <span className="t-xs font-semibold tracking-[0.03em]" style={{ color: 'var(--ink-3)' }}>
@@ -457,13 +502,16 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
         )}
       </section>
 
+      </>
+      )}
+
       {/* Display */}
       <section className="space-y-3">
         <span className="t-xs block font-semibold tracking-[0.03em]" style={{ color: 'var(--ink-3)' }}>
           {t('servers.editor.sectionDisplay')}
         </span>
         <div className="grid grid-cols-2 gap-2.5">
-          <TextField label={t('servers.editor.name')} value={draft.name} placeholder={draft.host || t('servers.editor.namePlaceholder')} onChange={(e) => patch({ name: e.target.value })} />
+          <TextField label={t('servers.editor.name')} value={draft.name} placeholder={drive ? meta.label : draft.host || t('servers.editor.namePlaceholder')} onChange={(e) => patch({ name: e.target.value })} />
           <TextField label={t('servers.editor.remark')} value={draft.remark ?? ''} placeholder={t('servers.editor.remarkPlaceholder')} onChange={(e) => patch({ remark: e.target.value })} />
         </div>
         <div className="flex items-center justify-between rounded-[10px] px-3 py-2.5" style={{ background: 'var(--ctl-base)' }}>
@@ -477,6 +525,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
 
       {/* Preview + result */}
       <div className="space-y-2">
+        {!drive && (
         <div className="flex h-10 items-center gap-2.5 rounded-[12px] px-3" style={{ background: 'var(--bg-sunken)', boxShadow: 'inset 0 0 0 0.5px var(--line)' }}>
           <span style={{ color: meta.hue }}>
             <ServerLogo protocol={draft.protocol} size={16} still />
@@ -485,6 +534,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
             {preview ? `${preview}${draft.username ? `\u2003${t('servers.editor.previewUser', { user: draft.username })}` : ''}` : t('servers.editor.previewEmpty')}
           </span>
         </div>
+        )}
         {result && (
           <div
             className="anim-pop overflow-hidden rounded-[12px] px-3.5 py-3"
@@ -525,7 +575,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
       onClose={onClose}
       width={600}
       leading={
-        step === 'form' && !editing ? (
+        step !== 'type' && !editing ? (
           <button
             type="button"
             data-tip={t('servers.editor.changeType')}
@@ -535,18 +585,18 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
             style={{ background: 'transparent', padding: 0 }}
             data-kubai-trigger
           >
-            <ServerLogoTile protocol={draft.protocol} size={40} />
+            <ServerLogoTile protocol={meta.id} size={40} />
           </button>
-        ) : step === 'form' ? (
-          <ServerLogoTile protocol={draft.protocol} size={40} />
+        ) : step !== 'type' ? (
+          <ServerLogoTile protocol={meta.id} size={40} />
         ) : (
           <span className="flex h-10 w-10 items-center justify-center rounded-full" style={{ background: 'var(--accent-soft-strong)', color: 'var(--accent-ink)' }}>
             <Icon name="server-rack" level="nav" size={20} />
           </span>
         )
       }
-      title={step === 'type' ? t('servers.editor.titleAdd') : editing ? t('servers.editor.titleEdit', { name: server?.name }) : t('servers.editor.titleConnect', { label: meta.label })}
-      subtitle={step === 'type' ? t('servers.editor.subtitleAdd') : meta.blurb}
+      title={step === 'type' ? t('servers.editor.titleAdd') : step === 'drive' ? t('drives.signInTitle', { name: meta.label }) : editing ? t('servers.editor.titleEdit', { name: server?.name }) : t('servers.editor.titleConnect', { label: meta.label })}
+      subtitle={step === 'type' ? t('servers.editor.subtitleAdd') : step === 'drive' ? undefined : drive ? t('drives.viaExt') : meta.blurb}
       footer={
         step === 'form' ? (
           <>
@@ -568,7 +618,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
       }
     >
       <div key={step} className="anim-page">
-        {step === 'type' ? typeStep : formStep}
+        {step === 'type' ? typeStep : step === 'drive' ? <DriveSignIn kind={signing} serverId={server?.id} onDone={(s) => void signedIn(s)} /> : formStep}
       </div>
     </Sheet>
   );

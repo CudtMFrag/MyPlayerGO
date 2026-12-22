@@ -996,7 +996,7 @@ const DownloadButton: React.FC<{ prog?: ExtensionProgress; onClick: () => void; 
 };
 
 /** The icon of an extension: its own, else its category's. */
-const EXT_ICON: Record<string, IconName> = { [BDJ_ID]: 'disc', [ENHANCE_ID]: 'wand', 'ext-hdr-falsecolor': 'gauge', [SUBTRANS_ID]: 'languages', [NV_INTERP_ID]: 'film' };
+const EXT_ICON: Record<string, IconName> = { [BDJ_ID]: 'disc', [ENHANCE_ID]: 'wand', 'ext-hdr-falsecolor': 'gauge', [SUBTRANS_ID]: 'languages', [NV_INTERP_ID]: 'film', 'ext-cloud-drives': 'cloud' };
 const extIcon = (e: ExtensionItem): IconName => EXT_ICON[e.id] ?? CATEGORY_ICON[e.category] ?? 'sparkles';
 
 /** The round icon of an extension (rows and dialogs). */

@@ -4,7 +4,7 @@ import { useContextMenu } from '../components/ui/ContextMenu';
 import { useItemMenus } from '../components/menus';
 import { Button, EmptyState, IconButton } from '../components/ui/Primitives';
 import { Glyph, Icon } from '../components/icons/Icon';
-import { PROTOCOLS, protocolMeta } from '../lib/servers';
+import { PROTOCOLS, driveKind, protocolMeta, serverType } from '../lib/servers';
 import { ServerLogo, ServerLogoTile } from '../components/ServerLogo';
 import type { MountServer } from '../types/app';
 import { desktopBridge, type MSCounts } from '../lib/bridge';
@@ -83,7 +83,8 @@ const ServerCard: React.FC<{ server: MountServer; index: number; onEdit: () => v
   const { setNav, refreshServer, toggleServerPin, deleteServer, openSpeedTest } = useApp();
   const menu = useContextMenu();
   const menus = useItemMenus();
-  const meta = protocolMeta(server.protocol);
+  const meta = protocolMeta(serverType(server));
+  const drive = driveKind(server);
   const [confirmDelete, setConfirmDelete] = useState(false);
   useEffect(() => {
     if (!confirmDelete) return;
@@ -110,7 +111,7 @@ const ServerCard: React.FC<{ server: MountServer; index: number; onEdit: () => v
     >
       <button type="button" className="absolute inset-0 rounded-[inherit]" aria-label={tr('servers.browseAria', { name: server.name })} onClick={() => setNav(`server:${server.id}`)} />
       <div className="pointer-events-none relative flex items-start gap-3">
-        <ServerLogoTile protocol={server.protocol} size={44} />
+        <ServerLogoTile protocol={serverType(server)} size={44} />
 
         <div className="min-w-0 flex-1 pt-0.5">
           <div className="flex items-center gap-2">
@@ -122,7 +123,7 @@ const ServerCard: React.FC<{ server: MountServer; index: number; onEdit: () => v
             )}
           </div>
           <div className="t-xs mt-0.5 truncate" style={{ color: 'var(--ink-3)' }}>
-            {server.remark || meta.label}
+            {server.remark || (drive ? tr('drives.extName') : meta.label)}
           </div>
         </div>
         <StatusDot server={server} />
@@ -133,14 +134,19 @@ const ServerCard: React.FC<{ server: MountServer; index: number; onEdit: () => v
           {meta.label}
         </span>
         <span className="t-xs t-mono min-w-0 flex-1 truncate" style={{ color: 'var(--ink-2)' }} {...hide}>
-          {server.address.replace(/^\w+:\/\//, '')}
+          {drive ? tr('drives.viaExt') : server.address.replace(/^\w+:\/\//, '')}
         </span>
       </div>
 
       {server.status === 'error' && server.lastError && (
         <div className="pointer-events-none relative t-xs flex items-center gap-1.5" style={{ color: 'var(--err)' }}>
           <Icon name="circle-alert" size={13} still />
-          <span className="truncate" {...hide}>{server.lastError}</span>
+          <span className="min-w-0 flex-1 truncate" {...hide}>{server.lastError}</span>
+          {drive && server.needsLogin && (
+            <button type="button" className="btn pointer-events-auto" data-size="sm" data-variant="primary" onClick={onEdit}>
+              {tr('drives.signIn')}
+            </button>
+          )}
         </div>
       )}
 

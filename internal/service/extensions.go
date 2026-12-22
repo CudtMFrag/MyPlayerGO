@@ -23,6 +23,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/buildinfo"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/drives"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/extcat"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
@@ -160,6 +161,13 @@ var extSources = map[string]extSource{
 		More:      []func(root string) string{mpv.NvidiaVfxDir},
 		Program:   mpv.NvidiaWorker,
 	},
+	extDrives: {
+		ID:        extDrives,
+		Version:   "1.0",
+		Dir:       drives.ProgramDir,
+		Installed: func(root string) bool { return drives.ProgramValid(drives.ProgramDir(root)) },
+		Valid:     drives.ProgramValid,
+	},
 }
 
 // ExtensionProgress is a download's state. Phase: "download", "verify",
@@ -290,8 +298,11 @@ func (a *AppAPI) ExtensionUninstall(id string) ([]store.ExtensionItem, error) {
 	if err := a.store.Update(func(st *store.State) { setExtInstalled(st.Extensions, id, false) }); err != nil {
 		return nil, err
 	}
-	// mpv lets go of the shaders first.
+	// mpv lets go of the shaders first, and OpenList ends.
 	a.reapplyEnhance()
+	if id == extDrives {
+		stopDrives()
+	}
 	if src.Program != nil {
 		_ = winx.StopProgram(src.Program(a.store.DataDir))
 	}
@@ -779,6 +790,9 @@ func installExtension(ctx context.Context, hc *http.Client, src extSource, root 
 
 // swapDir puts the folder next in final's place, and what was there in aside.
 func swapDir(next, final, aside string) error {
+	if filepath.Base(final) == "cloud-drives" {
+		stopDrives() // a running program's folder can't be moved
+	}
 	had := false
 	if _, err := os.Stat(final); err == nil {
 		if err := os.Rename(final, aside); err != nil {

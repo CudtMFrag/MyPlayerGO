@@ -618,6 +618,7 @@ func DefaultState() State {
 			},
 			EnhanceExtension(),
 			NvidiaInterpExtension(),
+			CloudDrivesExtension(),
 			SubTransExtension(),
 		},
 		Profiles: []LocalProfile{
@@ -720,11 +721,17 @@ func DefaultState() State {
 //	    downloads too (installed when their files are in the data folder).
 //	16: 字幕翻译 joins the extensions; 画面增强 has 插帧, switched on.
 //	17: NVIDIA AI 插帧 joins the extensions.
-const currentSchema = 17
+//	18: 网盘 joins them.
+const currentSchema = 18
 
 // NvidiaInterpExtension is NVIDIA AI 插帧's entry.
 func NvidiaInterpExtension() ExtensionItem {
 	return ExtensionItem{ID: "ext-nvidia-interp", Name: "NVIDIA AI 插帧", Category: "quality", Version: "1.0", Size: "7.8 MB", Author: "MyPlayerGO / VapourSynth", Enabled: true, Tag: "RTX 40 / 50", Kind: "download"}
+}
+
+// CloudDrivesExtension is 网盘's entry.
+func CloudDrivesExtension() ExtensionItem {
+	return ExtensionItem{ID: "ext-cloud-drives", Name: "网盘", Category: "interact", Version: "1.0", Size: "60 MB", Author: "OpenList", Enabled: true, Kind: "download"}
 }
 
 // SubTransExtension is 字幕翻译's entry.
@@ -899,6 +906,9 @@ func migrateState(st *State) {
 	}
 	if st.SchemaVersion < 17 && !slices.ContainsFunc(st.Extensions, func(e ExtensionItem) bool { return e.ID == "ext-nvidia-interp" }) {
 		st.Extensions = append(st.Extensions, NvidiaInterpExtension())
+	}
+	if st.SchemaVersion < 18 && !slices.ContainsFunc(st.Extensions, func(e ExtensionItem) bool { return e.ID == "ext-cloud-drives" }) {
+		st.Extensions = append(st.Extensions, CloudDrivesExtension())
 	}
 	if !slices.Contains(UpdateCheckDayChoices, st.Settings.UpdateCheckDays) {
 		st.Settings.UpdateCheckDays = DefaultUpdateCheckDays

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/iptv"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/scrape"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
@@ -256,8 +255,9 @@ func applyServers(c *syncCtx, ch syncChanges) map[string]bool {
 					ID: newLocalID("srv-", i), Name: r.Name, Remark: r.Remark, Protocol: r.Protocol, Scheme: r.Scheme, Host: r.Host, Port: r.Port, Path: r.Path,
 					SkipTLSVerify: r.SkipTLSVerify, UserAgent: r.UserAgent, Pinned: r.Pinned, LibraryPaths: r.LibraryPaths,
 					UID: r.UID, GID: r.GID, MountPort: r.MountPort,
-					NeedsLogin: true, Status: "error", LastError: i18n.T("svc.err.needsLogin"),
+					NeedsLogin: true, Status: "error",
 				})
+				s.LastError = needsLoginText(s)
 				out = append(out, s)
 			}
 		}

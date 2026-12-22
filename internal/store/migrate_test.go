@@ -58,8 +58,8 @@ func TestMigrate11To13(t *testing.T) {
 		t.Fatalf("schema %d", st.SchemaVersion)
 	}
 	ids := extByID(t, st.Extensions)
-	if len(st.Extensions) != 5 {
-		t.Fatalf("want 5 entries, got %d: %+v", len(st.Extensions), st.Extensions)
+	if len(st.Extensions) != 6 {
+		t.Fatalf("want 6 entries, got %d: %+v", len(st.Extensions), st.Extensions)
 	}
 	if ids["ext-bdj-menu"].Enabled {
 		t.Fatal("existing entries must stay as they were")
@@ -94,7 +94,7 @@ func TestMigrate13MergesEnhanceExtensions(t *testing.T) {
 		got = append(got, e.ID)
 	}
 	// 画面增强 takes the place of the first old entry.
-	if strings.Join(got, ",") != "ext-bdj-menu,ext-enhance,ext-oled-preset,ext-subtitle-translate,ext-nvidia-interp" {
+	if strings.Join(got, ",") != "ext-bdj-menu,ext-enhance,ext-oled-preset,ext-subtitle-translate,ext-nvidia-interp,ext-cloud-drives" {
 		t.Fatalf("order: %v", got)
 	}
 	f := st.Extensions[1].Enhance
@@ -104,14 +104,14 @@ func TestMigrate13MergesEnhanceExtensions(t *testing.T) {
 	// Running it again (a 13 state) changes nothing.
 	before := *f
 	migrateState(&st)
-	if len(st.Extensions) != 5 || *st.Extensions[1].Enhance != before {
+	if len(st.Extensions) != 6 || *st.Extensions[1].Enhance != before {
 		t.Fatal("13 state should not change")
 	}
 	// Forced through 13 again, an ext-enhance already there is kept.
 	st.SchemaVersion = 12
 	st.Extensions[1].Enhance.RTX = false
 	migrateState(&st)
-	if len(st.Extensions) != 5 || st.Extensions[1].Enhance.RTX {
+	if len(st.Extensions) != 6 || st.Extensions[1].Enhance.RTX {
 		t.Fatalf("existing ext-enhance replaced: %+v", st.Extensions)
 	}
 }

@@ -41,7 +41,7 @@ const PlexMark: React.FC<{ size: number }> = ({ size }) => (
   </svg>
 );
 
-/** A server type's mark: Jellyfin's, Emby's and Plex's own logos, else MyPlayerGO's icon. */
+/** A server type's mark (serverType): Jellyfin's, Emby's and Plex's own logos, else MyPlayerGO's icon. */
 export const ServerLogo: React.FC<{ protocol: ProtocolType | string; size?: number; still?: boolean }> = ({ protocol, size = 18, still }) => {
   if (protocol === 'Jellyfin') return <JellyfinMark size={size} />;
   if (protocol === 'Emby') return <EmbyMark size={size} />;

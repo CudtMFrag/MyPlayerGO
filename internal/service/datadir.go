@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/buildinfo"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/drives"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 )
@@ -136,6 +137,7 @@ func (a *AppAPI) copyThenRestart(src, dst string, skip func(string) bool, p stor
 		dataBusy.Store(false)
 		DataDirEvent.Broadcast(DataDirProgress{Phase: "failed", Error: err.Error()})
 	}
+	stopDrives() // its database is copied at rest
 	err := store.CopyTree(src, dst, skip, func(done, total int64) {
 		DataDirEvent.Broadcast(DataDirProgress{Phase: "copying", Bytes: done, Total: total})
 	})
@@ -158,6 +160,9 @@ func (a *AppAPI) copyThenRestart(src, dst string, skip func(string) bool, p stor
 	time.Sleep(400 * time.Millisecond)
 	noApplyOnQuit.Store(true)
 	a.mpv.Stop()
+	if m := drives.Default.Load(); m != nil {
+		m.Close() // the old folder is deleted next
+	}
 	mygo.App.Relaunch()
 }
 

@@ -10,7 +10,7 @@ import { isMacOS, isMyGoDesktop } from '../lib/bridge';
 import { Art } from '../components/MediaCard';
 import { ServerLogo } from '../components/ServerLogo';
 import { Icon } from '../components/icons/Icon';
-import { REMOTE_FS, relativeTime } from '../lib/servers';
+import { REMOTE_FS, relativeTime, serverType } from '../lib/servers';
 import { isLocalPath, useItemMenus, type MediaPlayOpts } from '../components/menus';
 import { showsScrapedTitle, useMeta, withMeta } from '../lib/meta';
 import { mediaFromHistory } from './HomeView';
@@ -58,7 +58,7 @@ const Source: React.FC<{ server?: MountServer; serverId?: string; path: string }
   if (server)
     return (
       <span className="flex min-w-0 items-center gap-1.5">
-        <ServerLogo protocol={server.protocol} size={13} still />
+        <ServerLogo protocol={serverType(server)} size={13} still />
         <span className="truncate">{server.name}</span>
       </span>
     );

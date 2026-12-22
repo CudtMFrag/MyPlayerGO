@@ -418,6 +418,16 @@ export interface ItemDetail {
 
 /* ---------- Jellyfin / Emby / Plex ---------- */
 
+/** A cloud drive's sign-in under way (service/drives.go). */
+export interface DriveSignInState {
+  id: number;
+  kind: string;
+  phase: 'loading' | 'qr' | 'scanned' | 'opening' | 'done' | 'error' | 'cancelled';
+  qr?: string;
+  error?: string;
+  server?: MountServer;
+}
+
 /** A Plex sign-in in progress: the user confirms the code on authUrl. */
 export interface PlexPin {
   id: number;

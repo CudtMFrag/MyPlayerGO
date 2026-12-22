@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppStore';
 import { desktopBridge, errorMessage } from '../lib/bridge';
-import { formatBytes, mockListDirectory, relativeTime, dateTime } from '../lib/servers';
+import { driveKind, formatBytes, mockListDirectory, relativeTime, dateTime, serverType } from '../lib/servers';
 import { ServerLogo } from '../components/ServerLogo';
 import { Button, EmptyState, IconButton, Segmented } from '../components/ui/Primitives';
 import { Glyph, Icon, type IconName } from '../components/icons/Icon';
@@ -508,6 +508,13 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
   useEffect(() => {
     void load(path);
   }, [path, load]);
+  // A drive was signed in to: what couldn't be opened is asked for again.
+  const waiting = Boolean(server?.needsLogin);
+  const waited = useRef(waiting);
+  useEffect(() => {
+    if (waited.current && !waiting && error) void load(path, true);
+    waited.current = waiting;
+  }, [waiting, error, path, load]);
   const refresh = () => {
     refreshCovers();
     void load(path, true);
@@ -774,7 +781,7 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
         onGo={go}
         rootIcon={
           server ? (
-            <ServerLogo protocol={server.protocol} size={15} still />
+            <ServerLogo protocol={serverType(server)} size={15} still />
           ) : (
             <span style={{ color: 'var(--ink-3)' }}>
               <Icon name="folder" size={15} still />
@@ -831,6 +838,13 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
       {/* Body */}
       <div key={bodyKey} className={`${bodyAnim.current.dir === 'forward' ? 'anim-dir-forward' : 'anim-dir-back'} browse-body`}>
         {error && !listing && !switching ? (
+          server?.needsLogin && driveKind(server) ? (
+          <EmptyState icon="password" title={tr('drives.signInTitle', { name: server.name })} description={tr('drives.signInDesc')}>
+            <Button variant="primary" onClick={() => onEditServer(server)}>
+              {tr('drives.signIn')}
+            </Button>
+          </EmptyState>
+          ) : (
           <EmptyState icon="circle-alert" title={tr('browser.openError')} description={error}>
             <Button variant="primary" icon="rotate-cw" onClick={() => void load(path, true)}>
               {tr('common.retry')}
@@ -841,6 +855,7 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
               </Button>
             )}
           </EmptyState>
+          )
         ) : (loading && !listing) || switching ? (
           firstSlow || switching ? <BrowseSkeleton view={view} shape={loadShapes()[`${kind}:${targetId}:${path}`]} /> : <div className="min-h-[240px]" />
         ) : folders.length === 0 && files.length === 0 ? (

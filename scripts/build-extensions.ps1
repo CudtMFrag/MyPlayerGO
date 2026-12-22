@@ -9,6 +9,9 @@ param(
     # NVIDIA AI 插帧's folder. Default: dist\nvidia-interp, which
     # build-nvidia-interp.ps1 makes.
     [string]$NvidiaSource = '',
+    # 网盘's folder. Default: dist\cloud-drives, which build-cloud-drives.ps1
+    # makes.
+    [string]$CloudSource = '',
     # Build only these packages (ids such as ext-bdj-menu); the others keep
     # their entry in the existing manifest.
     [string[]]$Only = @(),
@@ -19,7 +22,7 @@ param(
     [string]$Out = ''
 )
 # Builds the extension catalogue into dist\extensions: one zip per package
-# (蓝光菜单, 画面增强, HDR 分析, NVIDIA AI 插帧) and extensions.json, the
+# (蓝光菜单, 画面增强, HDR 分析, NVIDIA AI 插帧, 网盘) and extensions.json, the
 # assets of the "extensions" release (see scripts\README.md). Nothing is
 # uploaded.
 $ErrorActionPreference = 'Stop'
@@ -39,9 +42,10 @@ if (-not $Anime4KSource) {
     if (-not (Test-Path -LiteralPath (Join-Path $Anime4KSource 'Anime4K_Clamp_Highlights.glsl'))) { $Anime4KSource = 'download' }
 }
 
+if (-not $CloudSource) { $CloudSource = Join-Path $Root 'dist\cloud-drives' }
 if (-not $NvidiaSource) { $NvidiaSource = Join-Path $Root 'dist\nvidia-interp' }
 
-$ArgsList = @('run', './build/tools/extpack', '-out', $Out, '-anime4k', $Anime4KSource, '-nvidia', $NvidiaSource)
+$ArgsList = @('run', './build/tools/extpack', '-out', $Out, '-anime4k', $Anime4KSource, '-nvidia', $NvidiaSource, '-cloud', $CloudSource)
 if ($BdjSource) { $ArgsList += @('-bdj', $BdjSource) }
 if ($Only.Count -gt 0) { $ArgsList += @('-only', ($Only -join ',')) }
 foreach ($v in $SetVersion) { $ArgsList += @('-v', $v) }

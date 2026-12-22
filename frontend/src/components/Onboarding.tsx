@@ -12,6 +12,7 @@ import { AccountEditor } from './AccountEditor';
 import { SignInSheet } from './AccountCloud';
 import { ServerEditor } from './ServerEditor';
 import { ServerLogo, ServerLogoTile } from './ServerLogo';
+import { driveKind, protocolMeta, serverType } from '../lib/servers';
 import type { LocalProfile, SoftwareSettings } from '../types/app';
 import { isCloudAccount } from '../lib/syncLocation';
 
@@ -199,10 +200,10 @@ const Onboarding: React.FC<{ open: boolean; onFinish: () => void }> = ({ open, o
           <div className="onb-card mt-7 max-h-[188px] overflow-y-auto text-left">
             {servers.map((s, i) => (
               <div key={s.id} className={`flex items-center gap-3 px-4 py-2.5 ${i < servers.length - 1 ? 'hairline-b' : ''}`}>
-                <ServerLogo protocol={s.protocol} size={18} still />
+                <ServerLogo protocol={serverType(s)} size={18} still />
                 <span className="t-base min-w-0 flex-1 truncate font-medium">{s.name}</span>
                 <span className="t-xs t-mono min-w-0 truncate" style={{ color: 'var(--ink-3)' }}>
-                  {s.host}
+                  {driveKind(s) ? protocolMeta(serverType(s)).label : s.host}
                 </span>
               </div>
             ))}

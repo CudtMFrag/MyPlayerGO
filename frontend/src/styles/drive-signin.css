@@ -1,0 +1,95 @@
+/* Signing in to a cloud drive (DriveSignIn.tsx): one column of fixed heights,
+   so the sheet stays still while the code turns into its result. */
+.drive-signin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 0 6px;
+}
+.drive-qr {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 216px;
+  height: 216px;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: inset 0 0 0 0.5px var(--line), 0 14px 34px -20px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+.drive-qr[data-plain] {
+  background: var(--ctl-base);
+  color: var(--ink-2);
+  box-shadow: none;
+}
+.drive-qr img {
+  width: 184px;
+  height: 184px;
+  image-rendering: pixelated;
+  user-select: none;
+  animation: fade-in var(--dur-3) var(--ease-out) backwards;
+  transition: opacity var(--dur-3) var(--ease-out), filter var(--dur-3) var(--ease-out);
+}
+.drive-qr img[data-dim] {
+  opacity: 0.12;
+  filter: blur(3px);
+}
+.drive-qr-wait {
+  width: 184px;
+  height: 184px;
+  border-radius: 12px;
+  background: linear-gradient(100deg, #eef0f3 30%, #f8f9fa 50%, #eef0f3 70%) 0 0 / 220% 100%;
+  animation: drive-wait 1.4s linear infinite;
+}
+@keyframes drive-wait {
+  from { background-position: 160% 0; }
+  to { background-position: -60% 0; }
+}
+.drive-qr-mark {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.drive-qr-mark[data-tone='ok'] { background: #1f9d55; color: #fff; }
+.drive-qr-mark[data-tone='err'] { background: #d64545; color: #fff; }
+.drive-qr-mark[data-tone='idle'] { background: #6b7280; color: #fff; }
+.drive-spin {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: spin 0.8s linear infinite;
+}
+.drive-say {
+  min-height: 46px;
+  max-width: 380px;
+  text-align: center;
+}
+.drive-act {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+}
+.drive-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ctl-base);
+  overflow: hidden;
+}
+.drive-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 160ms linear;
+}

@@ -16,7 +16,7 @@ import { MSHero, MSRow, renderMSRoute } from '../components/ms/MSPages';
 import { MSLibraryCard, MSPosterCard, MSThumbCard } from '../components/ms/MSCards';
 import { homeCache } from './MediaServerView';
 import { formatDuration } from '../data/mockData';
-import { prettyTitle } from '../lib/servers';
+import { prettyTitle, serverType } from '../lib/servers';
 import { metaKey, metaToDetail, useMetaList, withMeta } from '../lib/meta';
 import { openLocalDetail } from '../lib/detail';
 import { workKey } from '../lib/workKey';
@@ -706,7 +706,7 @@ const WelcomeHome: React.FC<{ onOpenAddServer: () => void; empty?: boolean }> = 
         <div className="anim-item mt-6 flex flex-wrap gap-2" style={{ '--i': 4 } as React.CSSProperties}>
           {servers.map((s) => (
             <button key={s.id} type="button" onClick={() => setNav(`server:${s.id}`)} className="btn" data-kubai-trigger>
-              <ServerLogo protocol={s.protocol} size={15} still />
+              <ServerLogo protocol={serverType(s)} size={15} still />
               {s.name}
               <span className="h-[7px] w-[7px] rounded-full" style={{ background: s.status === 'online' ? 'var(--ok)' : s.status === 'error' ? 'var(--err)' : 'var(--ink-4)' }} />
             </button>

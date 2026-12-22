@@ -5,6 +5,7 @@ import type {
   AnalysisOverlays,
   BDJStatus,
   DirListing,
+  DriveSignInState,
   EnhanceCaps,
   EnhanceSettings,
   NvidiaInterpStatus,
@@ -337,6 +338,10 @@ export const desktopBridge = {
   msPerson: (serverId: string, id: string) => rpc<MSPerson>('MSPerson', serverId, id),
   msCounts: (serverId: string) => rpc<MSCounts>('MSCounts', serverId),
   // Plex: signing in with a Plex account, then picking one of its servers
+  driveSignInStart: (kind: string, serverId: string) => rpc<DriveSignInState>('DriveSignInStart', kind, serverId),
+  driveSignInCancel: (id: number) => rpc<void>('DriveSignInCancel', id),
+  /** Shows the drive's own page, for its other ways to sign in. */
+  driveSignInPage: (id: number) => rpc<void>('DriveSignInPage', id),
   plexSignInStart: () => rpc<PlexPin>('PlexSignInStart'),
   plexSignInCheck: (id: number) => rpc<PlexAccount>('PlexSignInCheck', id),
   plexServers: (token: string) => rpc<PlexServer[]>('PlexServers', token),

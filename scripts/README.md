@@ -124,6 +124,7 @@ gh release create "v$v" --repo WhiteBr1ck/MyPlayerGO --target main --title "v$v"
 | 蓝光菜单 | `ext-bdj-menu` | `bdj-menu-<版本>.zip` | libbluray 的 jar 和 Temurin 17 JRE（约 45 MB） | `bdj` | 交互 |
 | 画面增强 | `ext-enhance` | `enhance-<版本>.zip` | Anime4K 着色器和 LICENSE.txt；装上后 Anime4K、SDR 转 HDR、HDR 转 SDR 调整、RTX 才可用 | `anime4k` | 画质 |
 | 字幕翻译 | `ext-subtitle-translate` | `subtitle-translate-<版本>.zip` | `translate.json`：微软翻译的地址和给 AI 模型的提示词（微软改地址时只更新扩展就行） | `subtitle-translate` | 交互 |
+| 网盘 | `ext-cloud-drives` | `cloud-drives-<版本>.zip`（每个平台一个） | 官方的 OpenList 程序，未改动，附许可证和源码地址（AGPL-3.0） | `cloud-drives` | 交互 |
 | NVIDIA AI 插帧 | `ext-nvidia-interp` | `nvidia-interp-<版本>.zip` | VapourSynth、它需要的 Python，和我们的滤镜 `vsvfx.dll`、`vfg-worker.exe`（`build/tools/vsvfx`，MIT）。NVIDIA 的组件不在里面 | `nvidia-interp` | 画质 |
 | HDR 分析 | `ext-hdr-falsecolor` | `hdr-analysis-<版本>.zip` | 由 `internal/shaders` 生成的 `hdr-analysis.glsl`、ABI 标记 `hdr-analysis.json` 和 LICENSE.txt | `hdr-analysis` | 专业 |
 
@@ -161,6 +162,22 @@ HDR 分析的着色器和应用代码互相依赖：`internal/shaders/hdr_analys
 第一个脚本编译滤镜和 worker，下载 Python、VapourSynth 和 C++ 运行库（SHA-256 写在脚本里），只留用得到的文件，放进 `dist\nvidia-interp` 并打印文件清单；许可证在 `licenses\` 和 `NOTICE.txt`。
 
 NVIDIA 的组件不能随扩展分发：用户在扩展的设置里同意 NVIDIA 的协议后，应用从 `pypi.nvidia.com` 下载 `nvidia_vfx`，校验 SHA-256，完整解压到数据目录的 `extensions\nvidia-vfx`，再检查每个 DLL 的 NVIDIA 签名。版本和校验值在 `internal/mpv/nvidia_vfg.go`。只有 `vfg-worker.exe` 加载它们，mpv 不加载。NVIDIA 的协议不允许公开性能测试结果，代码、说明和提交信息里都不要写。
+
+### 网盘
+
+```powershell
+./scripts/build-cloud-drives.ps1
+./scripts/build-extensions.ps1 -Only ext-cloud-drives
+```
+
+应用只在用到网盘时启动 OpenList（`internal/drives`），只监听本机，随应用结束。用户拿到的是我们测过的版本，不会自己追上游最新版。
+
+升级 OpenList：
+1. 改 `build-cloud-drives.ps1` 里的版本号和三个 SHA-256（GitHub Release 页面上有）。
+2. 跑 `go test ./internal/drives`，再用真实账号登录一次网盘，播放一个文件。
+3. 以新的扩展版本号发布，不需要发布新版应用。
+
+网盘自己的登录页改了，要改 `internal/drives` 里的 `Kinds`，或 `internal/service/drives.go` 里找二维码的脚本，这要发布新版应用。
 
 ### 发布扩展
 

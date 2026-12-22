@@ -13,6 +13,7 @@ import (
 
 	"github.com/hirochachacha/go-smb2"
 
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/drives"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 )
 
@@ -24,6 +25,15 @@ type UserError struct {
 	// missing: it words a "no such file or folder" error (IsNotFound
 	// still recognises it after the rewording).
 	missing bool
+	// signIn: a cloud drive that has to be signed in to (NeedsSignIn).
+	signIn bool
+}
+
+// NeedsSignIn says err is a cloud drive that isn't signed in on this
+// computer, reworded or not.
+func NeedsSignIn(err error) bool {
+	var ue *UserError
+	return errors.Is(err, drives.ErrSignIn) || errors.As(err, &ue) && ue.signIn
 }
 
 func (e *UserError) Error() string {
@@ -75,6 +85,12 @@ func humanize(err error, port int) *UserError {
 	}
 	if ue := humanizeRemote(err); ue != nil {
 		return ue
+	}
+	if errors.Is(err, drives.ErrSignIn) {
+		return &UserError{Message: i18n.T("drive.err.signIn"), signIn: true}
+	}
+	if errors.Is(err, drives.ErrNoProgram) {
+		return &UserError{Message: i18n.T("drive.err.noProgram")}
 	}
 
 	var re *smb2.ResponseError

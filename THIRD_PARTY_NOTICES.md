@@ -12,6 +12,7 @@ These run as separate programs that MyPlayerGO starts. They are shipped unmodifi
 
 The GNU GPL and LGPL require that the corresponding source code of these binaries be available. It is at the source addresses above; for the exact mpv build, use the mpv-winbuild-cmake revision of the date shown by `mpv --version`.
 Downloaded on request (not bundled): Anime4K GLSL shaders v4.0.1, MIT License, https://github.com/bloc97/Anime4K (the app writes their license beside them).
+网盘, also downloaded on request, is the official OpenList program (GNU AGPL v3.0, https://github.com/OpenListTeam/OpenList), unchanged, which MyPlayerGO runs as a program of its own; its license and the address of its source are in its folder.
 NVIDIA AI 插帧, also downloaded on request, holds Python 3.15.2 (PSF License), VapourSynth R82 (LGPL-2.1-or-later) and the Microsoft C++ runtime, with their licenses and sources in its `NOTICE.txt` and `licenses\`. NVIDIA's Video Effects libraries are not part of MyPlayerGO or of that extension: the app downloads them from NVIDIA after the user accepts NVIDIA's license, and they run in a program of their own.
 
 ## Go modules compiled into MyPlayerGO.exe

@@ -26,6 +26,7 @@ import { GlidePill, useGlideActive, useGlideHover } from './ui/Glide';
 import { IconButton } from './ui/Primitives';
 import { MenuItem, Popover } from './ui/Overlay';
 import { ServerLogo } from './ServerLogo';
+import { serverType } from '../lib/servers';
 import { AccountAvatar } from './Avatar';
 import { NowPlayingCard } from './NowPlayingCard';
 import { useContextMenu, type MenuEntry } from './ui/ContextMenu';
@@ -323,7 +324,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
                     {item(
                     `server:${srv.id}`,
                     srv.name,
-                    <ServerLogo protocol={srv.protocol} size={collapsed ? 20 : 19} />,
+                    <ServerLogo protocol={serverType(srv)} size={collapsed ? 20 : 19} />,
                     <span
                       className="h-[7px] w-[7px] shrink-0 rounded-full"
                       title={srv.status === 'error' ? srv.lastError : undefined}

@@ -111,6 +111,36 @@ export const PROTOCOLS: ProtocolMeta[] = [
   },
 ];
 
+/** Cloud drives (网盘 extension): WebDAV servers of the app's own making, at addresses that mean nothing to people (Go: package drives). */
+export type DriveKind = 'quark';
+
+export const DRIVES: (Omit<ProtocolMeta, 'id'> & { id: DriveKind })[] = [
+  {
+    id: 'quark',
+    get label() { return t('drives.quark'); },
+    icon: 'cloud',
+    hue: '#1f6bff',
+    get blurb() { return t('drives.quarkBlurb'); },
+    usesHttp: true,
+    pathLabel: '',
+    pathPlaceholder: '',
+    hostPlaceholder: '',
+  },
+];
+
+const DRIVE_HOST = /^([a-z0-9]+)-[a-z0-9]+\.drive\.invalid$/i;
+
+/** The cloud drive a server is, null for a server of any other kind. */
+export function driveKind(s?: Pick<MountServer, 'host'> | null): DriveKind | null {
+  const k = s?.host?.match(DRIVE_HOST)?.[1].toLowerCase();
+  return DRIVES.find((d) => d.id === k)?.id ?? null;
+}
+
+/** What a server is to people, for its logo and name: its drive, else its protocol. */
+export function serverType(s?: Pick<MountServer, 'host' | 'protocol'> | null): ProtocolType | DriveKind {
+  return driveKind(s) ?? s?.protocol ?? 'WebDAV';
+}
+
 /** Media servers are browsed through their own API (home rows, libraries, user data), not as folders. */
 export function isMediaServerProtocol(p: ProtocolType | string | undefined | null): boolean {
   return p === 'Jellyfin' || p === 'Emby' || p === 'Plex';
@@ -119,7 +149,9 @@ export function isMediaServerProtocol(p: ProtocolType | string | undefined | nul
 /** Protocols read as plain files by the app's own NFS, SFTP and FTP clients. */
 export const REMOTE_FS = new Set<ProtocolType>(['NFS', 'SFTP', 'FTP']);
 
-export function protocolMeta(p: ProtocolType): ProtocolMeta {
+export function protocolMeta(p: ProtocolType | DriveKind): ProtocolMeta {
+  const drive = DRIVES.find((d) => d.id === p);
+  if (drive) return drive as unknown as ProtocolMeta;
   return PROTOCOLS.find((m) => m.id === p) ?? { ...PROTOCOLS[0], id: 'SMB', label: p, icon: 'folder', hue: '#6b7280', blurb: '' };
 }
 
@@ -374,7 +406,16 @@ export function readablePath(p: string): string {
   const w = p.match(/\/stream\/webdav\/[^?]+\?target=([^&]+)/);
   if (w) {
     try {
-      return decodeURIComponent(w[1]);
+      return readablePath(decodeURIComponent(w[1]));
+    } catch {
+      return p;
+    }
+  }
+  const d = p.match(/^http:\/\/([^/]+\.drive\.invalid)\/dav\/[^/]+(\/.*)?$/i);
+  if (d) {
+    const kind = driveKind({ host: d[1] });
+    try {
+      return `${kind ? protocolMeta(kind).label : ''}${decodeURIComponent(d[2] ?? '/')}`;
     } catch {
       return p;
     }

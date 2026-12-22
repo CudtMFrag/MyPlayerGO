@@ -1,10 +1,10 @@
 import type { LocalProfile, MountServer } from '../types/app';
-import type { ServerProtocol } from './servers';
+import { driveKind, type ServerProtocol } from './servers';
 
 /** The kinds of server that can hold an account's sync files. */
 export const SYNC_PROTOCOLS: ServerProtocol[] = ['WebDAV', 'SMB', 'SFTP', 'NFS', 'FTP'];
 
-export const canHoldSync = (s: MountServer) => SYNC_PROTOCOLS.includes(s.protocol as ServerProtocol);
+export const canHoldSync = (s: MountServer) => !driveKind(s) && SYNC_PROTOCOLS.includes(s.protocol as ServerProtocol);
 
 /** A sync folder in one line: "<server> › /<folder>", or the WebDAV address of an older location. */
 export function syncLocationLabel(p: Partial<LocalProfile>, servers: MountServer[]): string {

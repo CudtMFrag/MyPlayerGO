@@ -312,6 +312,7 @@ func (a *AppAPI) rememberHostKey(id, fingerprint string) {
 // DeleteServer removes a server. The one the account syncs through takes
 // the account's cloud sync with it (the page asks first).
 func (a *AppAPI) DeleteServer(id string) error {
+	gone, _ := a.serverByID(id)
 	err := a.store.Update(func(st *store.State) {
 		out := st.Servers[:0]
 		for _, s := range st.Servers {
@@ -322,6 +323,9 @@ func (a *AppAPI) DeleteServer(id string) error {
 		st.Servers = out
 	})
 	a.syncServerGone()
+	if err == nil && vfs.IsDrive(gone) {
+		forgetDrive(gone)
+	}
 	return err
 }
 
@@ -356,7 +360,7 @@ func (a *AppAPI) ListDirectory(serverID, path string) (vfs.Listing, error) {
 	l, err := vfs.ListDir(srv, a.gateway.BaseURL, path)
 	a.markServer(serverID, err, int(time.Since(start).Milliseconds()), -1)
 	if err != nil {
-		if srv.NeedsLogin {
+		if srv.NeedsLogin && !vfs.IsDrive(srv) {
 			return vfs.Listing{}, errors.New(i18n.T("svc.err.needsLogin"))
 		}
 		return vfs.Listing{}, err
@@ -392,8 +396,10 @@ func (a *AppAPI) markServer(id string, err error, latency int, items int) {
 			if err != nil {
 				st.Servers[i].Status = "error"
 				st.Servers[i].LastError = vfs.Humanize(err, 0).Message
-				if st.Servers[i].NeedsLogin {
-					st.Servers[i].LastError = i18n.T("svc.err.needsLogin")
+				if vfs.NeedsSignIn(err) {
+					st.Servers[i].NeedsLogin = true
+				} else if st.Servers[i].NeedsLogin {
+					st.Servers[i].LastError = needsLoginText(st.Servers[i])
 				}
 			} else {
 				st.Servers[i].Status = "online"

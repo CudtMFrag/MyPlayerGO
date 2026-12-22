@@ -15,6 +15,7 @@ import (
 
 	"github.com/WhiteBr1ck/MyPlayerGO/frontend"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/buildinfo"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/drives"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/fonts"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/service"
@@ -94,6 +95,11 @@ func main() {
 	if st.MigrateErr != nil {
 		log.Printf("moving the data into accounts failed (still using state.json): %v", st.MigrateErr)
 	}
+	// 网盘: OpenList starts when a drive is asked for, and ends with the app.
+	cloud := drives.New(st.DataDir)
+	drives.Default.Store(cloud)
+	defer cloud.Close()
+
 	fontIndexer := fonts.NewIndexer(filepath.Join(st.DataDir, "font-stage"))
 	go fontIndexer.RebuildAll(st.Snapshot().FontFolders)
 

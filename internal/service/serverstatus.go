@@ -6,7 +6,6 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 )
 
@@ -63,7 +62,7 @@ func resetServerStatus(st *store.State) {
 	for i := range st.Servers {
 		s := &st.Servers[i]
 		if s.NeedsLogin {
-			s.Status, s.LastError = "error", i18n.T("svc.err.needsLogin")
+			s.Status, s.LastError = "error", needsLoginText(*s)
 			continue
 		}
 		s.Status, s.LastError = "idle", ""

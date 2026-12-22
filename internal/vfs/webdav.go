@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/drives"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
@@ -71,8 +72,24 @@ func streamClientFor(srv store.MountServer) *http.Client {
 	return asUA(streamStrict, srv)
 }
 
-// asUA is c asking under srv's own User-Agent (same connections).
+// driveTimeout is how long a cloud drive's answer may take: OpenList may
+// have to start first, and the drive itself is slow at times.
+const driveTimeout = 60 * time.Second
+
+// IsDrive says srv is a cloud drive (package drives).
+func IsDrive(srv store.MountServer) bool { return srv.Protocol == "WebDAV" && drives.IsHost(EndpointOf(srv).Host) }
+
+// asUA is c asking under srv's own User-Agent (same connections); for a
+// cloud drive it is one that reaches it.
 func asUA(c *http.Client, srv store.MountServer) *http.Client {
+	if IsDrive(srv) {
+		own := *c
+		own.Transport = drives.Transport{Base: c.Transport}
+		if own.Timeout > 0 {
+			own.Timeout = driveTimeout
+		}
+		return &own
+	}
 	ua := streamua.Clean(srv.UserAgent)
 	if ua == "" {
 		return c
@@ -227,7 +244,8 @@ func listWebDAV(srv store.MountServer, gatewayBase, p string) ([]Entry, error) {
 		var wg sync.WaitGroup
 		sem := make(chan struct{}, 6)
 		for _, d := range dirs {
-			if len(dirs) > 16 && !looksLikeDiscFolder(d.name) {
+			// Each look is a request to the drive's own service.
+			if (len(dirs) > 16 || IsDrive(srv)) && !looksLikeDiscFolder(d.name) {
 				continue
 			}
 			wg.Add(1)
