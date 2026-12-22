@@ -229,7 +229,8 @@ const tokenCatch = `if (location.origin === '` + drives.TokenSite + `' && locati
 func signInPage(ctx context.Context, j *driveJob) (map[string]any, error) {
 	win, _ := j.open(ctx, drives.TokenSite+"/", tokenCatch)
 	ask := fmt.Sprintf(`(() => {
-	if (location.origin !== '%s') return JSON.stringify({ away: true });
+	// A page that hasn't begun to load has no origin yet.
+	if (location.origin !== '%s') return JSON.stringify({ away: /^https?:/.test(location.origin) });
 	const t = sessionStorage.getItem('mpg-token');
 	if (t) return JSON.stringify({ token: t });
 	if (!window.__mpg && document.readyState !== 'loading') {

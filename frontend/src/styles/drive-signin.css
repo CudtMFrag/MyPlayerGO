@@ -24,7 +24,7 @@
   color: var(--ink-2);
   box-shadow: none;
 }
-.drive-qr img {
+.drive-qr > img {
   width: 184px;
   height: 184px;
   image-rendering: pixelated;
@@ -32,7 +32,7 @@
   animation: fade-in var(--dur-3) var(--ease-out) backwards;
   transition: opacity var(--dur-3) var(--ease-out), filter var(--dur-3) var(--ease-out);
 }
-.drive-qr img[data-dim] {
+.drive-qr > img[data-dim] {
   opacity: 0.12;
   filter: blur(3px);
 }
