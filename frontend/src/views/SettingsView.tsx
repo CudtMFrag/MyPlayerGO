@@ -494,6 +494,7 @@ const ScrapeSettings: React.FC = () => {
         icon="password"
         label="TMDB API Key"
         meta={tr('common.optional')}
+        words={KEY_WORDS}
         description={settings.tmdbKey ? tr('settings.scrape.tmdbSavedDesc') : tmdb?.builtinKey ? tr('settings.scrape.tmdbBuiltinDesc') : tr('settings.scrape.tmdbNeedDesc')}
         control={
           <div className="flex items-center gap-2">
@@ -1098,6 +1099,9 @@ const SUBTRANS_PROTOCOLS = [
   { value: 'gemini', label: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta' },
 ];
 
+/** What people call an API key, whichever word the row uses. */
+const KEY_WORDS = '密钥 秘钥 API Key Token';
+
 /** 在线字幕: the keys of the sources that need one. */
 const OnlineSubKeys: React.FC = () => {
   const tr = useT();
@@ -1108,6 +1112,7 @@ const OnlineSubKeys: React.FC = () => {
       icon="password"
       label={label}
       last={last}
+      words={KEY_WORDS}
       description={
         <button type="button" className="underline-offset-2 hover:underline" onClick={() => void desktopBridge.openExternal(page).catch(() => {})}>
           {tr('onlineSubs.getKey')}

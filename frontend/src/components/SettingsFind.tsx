@@ -10,7 +10,7 @@ import '../styles/settings-find.css';
  * 设置搜索. Nothing is listed by hand: every section of the settings is
  * rendered once, hidden, while the search is in use, and the index is read
  * from that markup: SettingRow (data-setting = its label, data-setting-desc,
- * data-setting-icon), SettingGroup (data-setting-group = its title), and any
+ * data-setting-words, data-setting-icon), SettingGroup (data-setting-group = its title), and any
  * custom row that carries data-setting. A row added later is found as soon
  * as it renders; a row hidden by another setting is (rightly) not.
  */
@@ -55,6 +55,7 @@ export function harvestSettings(root: HTMLElement, sections: FindSection[]): Fin
       const label = g.getAttribute('data-setting') || '';
       if (!label) continue;
       const desc = g.getAttribute('data-setting-desc') || '';
+      const words = g.getAttribute('data-setting-words') || '';
       const group = g.parentElement?.closest('[data-setting-group]')?.getAttribute('data-setting-group') || '';
       out.push({
         section: s.id,
@@ -64,7 +65,7 @@ export function harvestSettings(root: HTMLElement, sections: FindSection[]): Fin
         group,
         icon: (g.getAttribute('data-setting-icon') as IconName | null) || undefined,
         nth: nth(`r:${label}`),
-        doc: prepare({ fields: [{ text: label, w: 1, py: true, fuzzy: true }, { text: desc, w: 0.55, py: true, fuzzy: true }] }),
+        doc: prepare({ fields: [{ text: label, w: 1, py: true, fuzzy: true }, { text: desc, w: 0.55, py: true, fuzzy: true }, { text: words, w: 0.5, py: true }] }),
       });
     }
   }
@@ -156,7 +157,7 @@ export function useHarvest(root: React.RefObject<HTMLDivElement | null>, active:
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => setEntries(harvestSettings(el, sectionsRef.current)));
     });
-    mo.observe(el, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-setting', 'data-setting-desc', 'data-setting-group'] });
+    mo.observe(el, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-setting', 'data-setting-desc', 'data-setting-words', 'data-setting-group'] });
     return () => {
       mo.disconnect();
       cancelAnimationFrame(raf);
