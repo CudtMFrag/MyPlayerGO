@@ -292,17 +292,15 @@ All settings are organized into 10 live-updating categories with cross-category 
 
 ## Changelog
 
-### v0.0.18
+### v0.0.19
 
 **Features**
-- **Folders** Libraries that keep each film in its own folder show as a poster wall in the poster view: click a poster for the film's details, hover to play, right-click to open the folder; the icon and list views show small covers too
-- **Metadata** New setting Fill Gaps in Local Metadata Online, off by default
+- **Watched** Videos played to the end are marked as watched, with a check on their posters; mark them by hand from the menu or the details page, or a whole series at once. Marks stay when the play history is cleared, and sync with the account
+- **Subtitle translation** New extension: translates external subtitles and text subtitles inside MKV files into 13 languages, with the original shown too if you like; uses Microsoft or your own AI service (OpenAI, Anthropic or Gemini format)
+- **Frame interpolation** New in the Picture Enhancement extension, off by default: Any GPU works on every graphics card, and on AMD cards the driver can double the frame rate
 
 **Improvements & Fixes**
-- **Metadata** A video with an NFO next to it (from tinyMediaManager, Kodi and others) uses it without going online; with Automatic Scraping off, local NFOs and posters are still read; actors' photos can come from the `.actors` folder
-- **Metadata** Fixed scraping a series kept in season folders such as "Season 1" closing the app
-- **Metadata** Fixed a trailer next to a film hiding its local poster, and files with accented names missing their NFO and poster on macOS
-- **About** Added feedback, third-party notices and privacy
+- **Files** Show in Explorer opened the Documents folder when the path had spaces
 
 ---
 
