@@ -67,8 +67,10 @@ type MediaItem struct {
 	Library     string `json:"library,omitempty"`
 	LibraryPath string `json:"libraryPath,omitempty"`
 	// BackdropURL is a wide image (Jellyfin/Emby backdrop) when known.
-	BackdropURL    string         `json:"backdropUrl,omitempty"`
-	ModTime        int64          `json:"modTime,omitempty"`
+	BackdropURL string `json:"backdropUrl,omitempty"`
+	ModTime     int64  `json:"modTime,omitempty"`
+	// Watched is a media server's own mark.
+	Watched        bool           `json:"watched,omitempty"`
 	AudioTracks    []MediaTrack   `json:"audioTracks"`
 	SubtitleTracks []MediaTrack   `json:"subtitleTracks"`
 	Chapters       []ChapterInfo  `json:"chapters"`
@@ -120,7 +122,7 @@ var paletteThemes = []PosterTheme{
 }
 
 // MediaIDForPath is the ID BuildMediaItemFromPath gives a file at p.
-func MediaIDForPath(p string) string { return stableID("media", p) }
+func MediaIDForPath(p string) string { return store.MediaID(p) }
 
 func stableID(prefix, s string) string {
 	sum := sha1.Sum([]byte(s))

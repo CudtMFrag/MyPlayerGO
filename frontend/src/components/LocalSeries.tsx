@@ -15,6 +15,7 @@ import { showsScrapedTitle, useMeta, withMeta } from '../lib/meta';
 import { openLocalDetail, useLocalDetail } from '../lib/detail';
 import { workKey } from '../lib/workKey';
 import { DownloadButton, SeasonDownloads } from './DownloadControls';
+import { useWatchedMarks } from './watched';
 import { canDownload, requestFromItem } from '../lib/downloads';
 import { INITIAL_MEDIA } from '../data/mockData';
 import type { HistoryEntry, MediaItem, MetaView } from '../types/app';
@@ -74,9 +75,10 @@ export function episodeCode(m: MetaView): string {
   return `S${String(m.season ?? 0).padStart(2, '0')}E${String(m.episode ?? 0).padStart(2, '0')}`;
 }
 
-/** How far each file was watched, from the history (0..1). */
+/** How far each file was watched (0..1): marked, else from the history. */
 function useWatched(): (item: MediaItem) => number {
   const { history } = useApp();
+  const { isWatched } = useWatchedMarks();
   const byPath = useMemo(() => {
     const m = new Map<string, HistoryEntry>();
     for (const h of history) if (!m.has(h.path)) m.set(h.path, h);
@@ -84,12 +86,13 @@ function useWatched(): (item: MediaItem) => number {
   }, [history]);
   return useCallback(
     (item: MediaItem) => {
+      if (isWatched(item)) return 1;
       const h = byPath.get(item.path);
       if (h && h.durationSec > 0) return Math.min(1, h.positionSec / h.durationSec);
       if (h) return 0.01;
       return item.progress || 0;
     },
-    [byPath],
+    [byPath, isWatched],
   );
 }
 
@@ -126,6 +129,14 @@ function useSeriesState(g: LocalSeriesGroup) {
   }, [g, history, watched]);
 }
 
+/** 全部标记为已看 / 未看: every episode of the show here. */
+function useMarkAll(g: LocalSeriesGroup, done: number) {
+  const t = useT();
+  const { setWatched } = useWatchedMarks();
+  const all = done >= g.episodes.length;
+  return { all, label: all ? t('detail.series.markAllUnwatched') : t('detail.series.markAllWatched'), run: () => setWatched(g.episodes.map((e) => e.item), !all) };
+}
+
 /** A show's own title, or the folder's files' when 显示刮削后的片名 is off. */
 function showTitle(g: LocalSeriesGroup): string {
   return (showsScrapedTitle() && g.meta.title) || g.episodes[0].item.title;
@@ -158,6 +169,7 @@ export const SeriesCard: React.FC<{ group: LocalSeriesGroup; index?: number; wid
   const { playItem } = useApp();
   const menu = useContextMenu();
   const st = useSeriesState(group);
+  const mark = useMarkAll(group, st.done);
   const show = useMemo(() => showItem(group), [group]);
   const n = group.episodes.length;
   const nextEp = group.episodes[st.next];
@@ -169,6 +181,8 @@ export const SeriesCard: React.FC<{ group: LocalSeriesGroup; index?: number; wid
     const items: MenuEntry[] = [
       { label: t('detail.series.viewAllEpisodes'), icon: 'tv', onSelect: onOpen },
       { label: nextLabel, icon: 'play', onSelect: playNext },
+      { type: 'sep' },
+      { label: mark.label, icon: mark.all ? 'eye-off' : 'circle-check', onSelect: mark.run },
     ];
     menu.open(e, items);
   };
@@ -254,6 +268,7 @@ export const SeriesRow: React.FC<{ group: LocalSeriesGroup; index?: number; onOp
   const { playItem } = useApp();
   const menu = useContextMenu();
   const st = useSeriesState(group);
+  const mark = useMarkAll(group, st.done);
   const show = useMemo(() => showItem(group), [group]);
   const n = group.episodes.length;
   const nextEp = group.episodes[st.next];
@@ -266,6 +281,8 @@ export const SeriesRow: React.FC<{ group: LocalSeriesGroup; index?: number; onOp
     menu.open(e, [
       { label: t('detail.series.viewAllEpisodes'), icon: 'tv', onSelect: onOpen },
       { label: nextLabel, icon: 'play', onSelect: playNext },
+      { type: 'sep' },
+      { label: mark.label, icon: mark.all ? 'eye-off' : 'circle-check', onSelect: mark.run },
     ]);
   const art = group.meta.backdropUrl;
   return (
@@ -320,6 +337,7 @@ export const LocalSeriesPage: React.FC<{ group: LocalSeriesGroup; onBack: () => 
   useImmersive(!episodeOpen);
   const { playItem } = useApp();
   const st = useSeriesState(group);
+  const mark = useMarkAll(group, st.done);
   const show = useMemo(() => showItem(group), [group]);
   const m = group.meta;
   const [heroLoaded, setHeroLoaded] = useState(false);
@@ -417,6 +435,7 @@ export const LocalSeriesPage: React.FC<{ group: LocalSeriesGroup; onBack: () => 
               </span>
             </button>
             {st.resume > 0 && <IconButton icon="rewind" label={t('detail.series.fromStartEp')} size="lg" className="detail-glass" onClick={() => playItem(withMeta(nextEp.item, nextEp.meta), { fromStart: true })} />}
+            <IconButton icon="circle-check" label={mark.label} size="lg" className="detail-glass" on={mark.all} onClick={mark.run} />
             <IconButton icon="info" label={t('detail.series.epDetail')} size="lg" className="detail-glass" onClick={() => openLocalDetail(nextEp.item)} />
           </div>
         </div>

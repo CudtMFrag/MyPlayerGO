@@ -698,6 +698,8 @@ export const zhCN = {
       episodesHeading: '剧集',
       watchedOf: '{done} / {total} 集已看',
       watched: '已看',
+      markAllWatched: '全部标记为已看',
+      markAllUnwatched: '全部标记为未看',
     },
   },
 

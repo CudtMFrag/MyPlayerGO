@@ -46,6 +46,7 @@ var syncSections = []syncSectionDef{
 	{name: "shortcuts", collect: collectShortcuts, apply: applyShortcuts},
 	{name: "history", collect: collectHistory, vanishOK: historyVanishOK, apply: applyHistory},
 	{name: "favorites", collect: collectFavorites, apply: applyFavorites},
+	{name: "watched", collect: collectWatched, apply: applyWatched},
 	{name: "pins", collect: collectPins, apply: applyPins},
 	{name: "settings", collect: collectSettings, apply: applySettings},
 	{name: "tickets", collect: collectTickets, apply: applyTickets},
@@ -397,6 +398,28 @@ func collectFavorites(c *syncCtx) (map[string]localItem, bool) {
 }
 
 func applyFavorites(c *syncCtx, ch syncChanges) map[string]bool {
+	_ = c.a.store.Update(func(st *store.State) { st.FavoriteIDs = mergeIDs(st.FavoriteIDs, ch) })
+	return nil
+}
+
+/* ---------- 已看 (media IDs, like the favourites) ---------- */
+
+func collectWatched(c *syncCtx) (map[string]localItem, bool) {
+	out := map[string]localItem{}
+	for _, id := range c.st.Watched {
+		out[id] = localItem{V: json.RawMessage("true")}
+	}
+	return out, true
+}
+
+func applyWatched(c *syncCtx, ch syncChanges) map[string]bool {
+	_ = c.a.store.Update(func(st *store.State) { st.Watched = mergeIDs(st.Watched, ch) })
+	broadcastHistory(c.a, c.a.store.Snapshot().History)
+	return nil
+}
+
+// mergeIDs is a list of IDs with a sync's changes, as a new list.
+func mergeIDs(list []string, ch syncChanges) []string {
 	gone := map[string]bool{}
 	for _, k := range ch.Del {
 		gone[k] = true
@@ -406,24 +429,21 @@ func applyFavorites(c *syncCtx, ch syncChanges) map[string]bool {
 		add = append(add, k)
 	}
 	sort.Strings(add)
-	_ = c.a.store.Update(func(st *store.State) {
-		out := []string{}
-		have := map[string]bool{}
-		for _, id := range st.FavoriteIDs {
-			if !gone[id] && !have[id] {
-				have[id] = true
-				out = append(out, id)
-			}
+	out := []string{}
+	have := map[string]bool{}
+	for _, id := range list {
+		if !gone[id] && !have[id] {
+			have[id] = true
+			out = append(out, id)
 		}
-		for _, id := range add {
-			if !have[id] {
-				have[id] = true
-				out = append(out, id)
-			}
+	}
+	for _, id := range add {
+		if !have[id] {
+			have[id] = true
+			out = append(out, id)
 		}
-		st.FavoriteIDs = out
-	})
-	return nil
+	}
+	return out
 }
 
 /* ---------- Folders pinned to the sidebar (servers' folders only) ---------- */

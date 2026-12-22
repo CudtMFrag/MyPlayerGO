@@ -59,6 +59,7 @@ type playerShell struct {
 	hasWinState     bool
 	showVideo       bool
 	lastSaved       time.Time
+	doneSaved       string // the file noted as watched, once it played far enough
 	// popup is how the overlay window serves the windowed player as its
 	// popup layer over the picture: "off", "passive" (shows tooltips and
 	// the scrub preview, lets the mouse through) or "interactive" (a card).
@@ -778,12 +779,26 @@ func (a *AppAPI) onMpvState(s mpv.LiveSnapshot, fast bool) {
 
 	ps.mu.Lock()
 	due := s.Playing && s.TimePos > 5 && time.Since(ps.lastSaved) > 15*time.Second
+	// Watched far enough: noted at once, not when the player closes.
+	done := !s.Loading && !s.Live && s.Path != "" && s.Duration > 0 && s.TimePos >= s.Duration*store.WatchedShare
+	finished := done && ps.doneSaved != s.Path
+	if finished {
+		ps.doneSaved = s.Path
+	} else if !done && ps.doneSaved == s.Path {
+		ps.doneSaved = "" // played again from earlier
+	}
+	due = due || finished
 	if due {
 		ps.lastSaved = time.Now()
 	}
 	ps.mu.Unlock()
 	if due {
-		go a.saveProgress(false)
+		go func() {
+			a.saveProgress(false)
+			if finished {
+				broadcastHistory(a, a.store.Snapshot().History)
+			}
+		}()
 	}
 }
 

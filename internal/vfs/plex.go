@@ -689,6 +689,7 @@ func plexToMedia(srv store.MountServer, gw string, m pxMeta) MediaItem {
 			mi.Progress = float64(m.ViewOffset) / float64(dur)
 		}
 	}
+	mi.Watched = m.ViewCount > 0
 	if md.Bitrate > 0 {
 		mi.BitrateMbps = float64(md.Bitrate) / 1000
 	}

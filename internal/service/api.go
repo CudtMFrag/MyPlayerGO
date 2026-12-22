@@ -36,6 +36,7 @@ type BackendStatePayload struct {
 	DefaultHdrMap        store.HdrToneMappingSettings `json:"defaultHdrMap"`
 	Pins                 []store.SidebarPin           `json:"pins"`
 	SidebarOrder         []string                     `json:"sidebarOrder"`
+	Watched              []string                     `json:"watched"`
 	GatewayBase          string                       `json:"gatewayBase"`
 	MpvVersion           string                       `json:"mpvVersion"`
 	MpvAvailable         bool                         `json:"mpvAvailable"`
@@ -119,6 +120,7 @@ func NewAppAPI(st *store.Manager, fi *fonts.Indexer, gw *vfs.Gateway, mc *mpv.Co
 var (
 	FileDroppedEvent    = mygo.NewEvent[map[string]string]("myplayergo:file-dropped")
 	HistoryUpdatedEvent = mygo.NewEvent[[]store.HistoryEntry]("myplayergo:history-updated")
+	WatchedUpdatedEvent = mygo.NewEvent[[]string]("myplayergo:watched-updated")
 )
 
 func (a *AppAPI) SetMainWindow(w *mygo.Window) {
@@ -143,6 +145,7 @@ func (a *AppAPI) GetState() BackendStatePayload {
 		DefaultHdrMap:        st.DefaultHdrMap,
 		Pins:                 visiblePins(st),
 		SidebarOrder:         st.SidebarOrder,
+		Watched:              st.Watched,
 		GatewayBase:          a.gateway.BaseURL,
 		MpvVersion:           a.mpv.Version(),
 		MpvAvailable:         a.mpv.Available(),
@@ -683,8 +686,17 @@ func (a *AppAPI) SaveFavorites(ids []string) error {
 func (a *AppAPI) SaveHistory(entries []store.HistoryEntry) error {
 	return a.store.Update(func(st *store.State) {
 		servers := serverIDs(*st)
+		st.KeepWatched(st.History) // finished files stay watched without their entry
 		st.History = withHidden(entries, st.History, func(h store.HistoryEntry) bool { return !historyHere(h, servers) }, func(h store.HistoryEntry) string { return h.MediaID })
 	})
+}
+
+// SetWatched marks files watched or not (标记为已看 / 标记为未看). A media
+// server's items are marked on the server instead (MSSetPlayed).
+func (a *AppAPI) SetWatched(items []store.WatchedItem, on bool) error {
+	err := a.store.Update(func(st *store.State) { st.SetWatched(items, on) })
+	broadcastHistory(a, a.store.Snapshot().History)
+	return err
 }
 
 func (a *AppAPI) SaveProfiles(profiles []store.LocalProfile, activeID string) error {

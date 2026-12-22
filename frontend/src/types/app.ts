@@ -33,6 +33,8 @@ export interface MediaTrack {
 }
 
 export interface MediaItem {
+  /** A media server's own watched mark. */
+  watched?: boolean;
   id: string;
   title: string;
   originalTitle: string;
@@ -94,6 +96,14 @@ export interface MediaItem {
     secondary: string;
     assSign: string;
   };
+}
+
+/** A file marked watched or not (Go: store.WatchedItem). */
+export interface WatchedItem {
+  id: string;
+  path: string;
+  /** A media server's item: the server keeps the mark. */
+  remote?: boolean;
 }
 
 export interface HistoryEntry {

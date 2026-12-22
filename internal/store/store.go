@@ -455,6 +455,8 @@ type State struct {
 	// MSFavorites are the favourites of media servers that keep none
 	// themselves (Plex), as "<serverID>|<item id>".
 	MSFavorites []string `json:"msFavorites,omitempty"`
+	// Watched are the media IDs of the files watched (watched.go).
+	Watched []string `json:"watched"`
 }
 
 // SidebarPin is a folder of a server (or local shortcut) in the sidebar.
@@ -1099,6 +1101,9 @@ func normalizeState(st *State) {
 	if st.SidebarOrder == nil {
 		st.SidebarOrder = []string{}
 	}
+	if st.Watched == nil {
+		st.Watched = []string{}
+	}
 	migrateState(st)
 	dropRetiredExtensions(st)
 }
@@ -1193,6 +1198,7 @@ func (m *Manager) UpsertHistory(entry HistoryEntry) []HistoryEntry {
 			break
 		}
 	}
+	m.state.KeepWatched(append([]HistoryEntry{entry}, m.state.History...))
 	m.state.History = out
 	_ = m.saveLocked()
 	return out

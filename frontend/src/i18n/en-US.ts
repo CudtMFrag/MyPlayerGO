@@ -699,6 +699,8 @@ export const enUS = {
       episodesHeading: 'Episodes',
       watchedOf: '{done} / {total} watched',
       watched: 'Watched',
+      markAllWatched: 'Mark All as Watched',
+      markAllUnwatched: 'Mark All as Unwatched',
     },
   },
 

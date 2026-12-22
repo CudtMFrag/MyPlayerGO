@@ -18,6 +18,7 @@ import { metaToDetail, useMeta, withMeta } from '../lib/meta';
 import { ticketable, useMakeTicket } from './ticket/TicketSheet';
 import { sourceFromItem } from './ticket/ticketModel';
 import { DownloadButton } from './DownloadControls';
+import { markable, useWatchedMarks } from './watched';
 import { canDownload, requestFromItem } from '../lib/downloads';
 
 function runtime(sec: number): string {
@@ -138,6 +139,8 @@ export const MediaDetail: React.FC<{ item: MediaItem; onBack: () => void }> = ({
   const progress = item.progress > 0.02 && item.progress < 0.95 ? item.progress : 0;
   const resumeAt = progress > 0 ? Math.round(item.durationSec * progress) : 0;
   const fav = favoriteIds.has(item.id);
+  const { isWatched, setWatched } = useWatchedMarks();
+  const watched = isWatched(rawItem);
   const chips = qualityChips(item);
   const isEp = d?.type === 'Episode';
   const title = (isEp ? d?.seriesName : d?.name) || item.title;
@@ -240,6 +243,7 @@ export const MediaDetail: React.FC<{ item: MediaItem; onBack: () => void }> = ({
               <IconButton icon="disc" label={t('detail.openBlurayMenu')} size="lg" className="detail-glass" onClick={() => playItem(item, { blurayMenu: true })} />
             )}
             <IconButton icon="heart" label={fav ? t('detail.unfavorite') : t('detail.favorite')} size="lg" className="detail-glass" on={fav} onClick={() => toggleFavorite(item.id)} />
+            {markable(rawItem) && <IconButton icon="circle-check" label={watched ? t('ms.markUnplayed') : t('ms.markPlayed')} size="lg" className="detail-glass" on={watched} onClick={() => setWatched([rawItem], !watched)} />}
             <IconButton icon="info" label={t('detail.mediaInfo')} size="lg" className="detail-glass" onClick={() => openMediaInfo({ title: item.title, serverId: item.serverId, path: playablePath(item), display: item.path })} />
             {ticketable(rawItem.path) && <IconButton icon="ticket" label={t('ticket.make')} size="lg" className="detail-glass" onClick={() => makeTicket(sourceFromItem(rawItem, history))} />}
             {canDownload(rawItem, servers) && <DownloadButton k={rawItem} request={() => requestFromItem(item)} className="detail-glass" />}

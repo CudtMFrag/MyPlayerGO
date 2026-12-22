@@ -1,5 +1,6 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppStore';
+import { useWatchedMarks } from '../components/watched';
 import { EmptyState } from '../components/ui/Primitives';
 import { Select } from '../components/ui/Select';
 import { Glyph, Icon } from '../components/icons/Icon';
@@ -60,11 +61,12 @@ const SearchResults: React.FC<{ onSeries: (g: LocalSeriesGroup) => void }> = ({ 
   const q = useMemo(() => parseQuery(query), [query]);
   const empty = isEmptyQuery(q);
   const filtering = hasFilters(filters);
+  const { isWatched } = useWatchedMarks();
   const watch = useMemo(() => {
     const progress = new Map<string, number>();
     for (const h of history) if (h.durationSec > 0) progress.set(h.path, h.positionSec / h.durationSec);
-    return { progress };
-  }, [history]);
+    return { progress, watched: isWatched };
+  }, [history, isWatched]);
   const local = useMemo(() => runQuery(corpus.docs, q, scope, 600, filters, watch), [corpus.docs, q, scope, filters, watch]);
   const remote = useRemoteSearch(query, !empty && !filtering && (scope === 'all' || scope === 'servers'), !empty && !filtering && (scope === 'all' || scope === 'online'));
   const groups = useMemo(() => withRemote(local, filtering ? { ...remote, servers: [], online: [] } : remote, scope, () => 600), [local, remote, scope, filtering]);

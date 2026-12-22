@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { useApp } from '../context/AppStore';
 import { t, useT } from '../i18n';
 import { PosterArt } from './PosterArt';
-import { Icon } from './icons/Icon';
+import { Glyph, Icon } from './icons/Icon';
 import { formatDuration } from '../data/mockData';
 import { formatBytes } from '../lib/servers';
 import { useContextMenu, type MenuEntry } from './ui/ContextMenu';
@@ -11,6 +11,7 @@ import { useMeta, withMeta } from '../lib/meta';
 import { openLocalDetail } from '../lib/detail';
 import { useVerifiedHdr } from '../lib/facts';
 import { DownloadMark } from './DownloadControls';
+import { useWatchedMarks } from './watched';
 import type { MediaItem } from '../types/app';
 
 export function qualityChips(m: MediaItem): string[] {
@@ -125,6 +126,13 @@ const FrameArt: React.FC<{ item: MediaItem; bare?: boolean }> = ({ item, bare })
   );
 };
 
+/** The check in the corner of a watched film's card. */
+const WatchedMark: React.FC = () => (
+  <span className="ms-corner ms-corner-done" aria-label={t('detail.series.watched')}>
+    <Glyph name="check" size={11} strokeWidth={3} />
+  </span>
+);
+
 interface CardProps {
   item: MediaItem;
   index?: number;
@@ -156,6 +164,7 @@ export const PosterCard: React.FC<CardProps> = ({ item: rawItem, index = 0, onPl
   const [item, onOpen] = useCardItem(rawItem, openGiven);
   const { playItem, favoriteIds, toggleFavorite } = useApp();
   const fav = favoriteIds.has(item.id);
+  const watched = useWatchedMarks().isWatched(rawItem);
   const chips = useChips(item);
   const play = onPlay ?? (() => playItem(item));
   const primary = onOpen ?? play;
@@ -187,14 +196,15 @@ export const PosterCard: React.FC<CardProps> = ({ item: rawItem, index = 0, onPl
             e.stopPropagation();
             toggleFavorite(item.id);
           }}
-          className={`fav-btn absolute top-2 right-2 flex h-8 w-8 items-center justify-center rounded-full ${fav ? 'is-on' : ''}`}
+          className={`fav-btn absolute top-2 ${watched ? 'right-[38px]' : 'right-2'} flex h-8 w-8 items-center justify-center rounded-full ${fav ? 'is-on' : ''}`}
         >
           <Icon name="heart" size={15} color={fav ? '#ff4d6d' : '#fff'} />
         </button>
+        {watched && <WatchedMark />}
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <PlayOrb onPlay={onOpen ? play : undefined} />
         </div>
-        {item.progress > 0 && item.progress < 0.98 && (
+        {!watched && item.progress > 0 && item.progress < 0.98 && (
           <div className="absolute inset-x-2.5 bottom-2.5 h-[3px] overflow-hidden rounded-full bg-white/25">
             <div className="h-full rounded-full" style={{ width: `${Math.round(item.progress * 100)}%`, background: 'var(--accent)' }} />
           </div>
@@ -218,10 +228,11 @@ export const WideCard: React.FC<CardProps & { remaining?: number }> = ({ item: r
   const t = useT();
   const [item, onOpen] = useCardItem(rawItem, openGiven);
   const { playItem } = useApp();
+  const watched = useWatchedMarks().isWatched(rawItem) && remaining === undefined;
   const play = onPlay ?? (() => playItem(item));
   const primary = onOpen ?? play;
   const onContextMenu = useCardMenu(item, menuExtra);
-  const showProgress = remaining !== undefined || (item.progress > 0.02 && item.progress < 0.98);
+  const showProgress = remaining !== undefined || (!watched && item.progress > 0.02 && item.progress < 0.98);
   return (
     <div className="media-card anim-item group" style={{ '--i': index } as React.CSSProperties} onContextMenu={onContextMenu}>
       <div role="button" tabIndex={0} onClick={primary} onKeyDown={(e) => e.key === 'Enter' && primary()} className="media-frame relative aspect-video w-full overflow-hidden">
@@ -230,6 +241,7 @@ export const WideCard: React.FC<CardProps & { remaining?: number }> = ({ item: r
         <div className="absolute top-2.5 left-2.5 flex">
           <DownloadMark k={item} />
         </div>
+        {watched && <WatchedMark />}
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <PlayOrb size={48} onPlay={onOpen ? play : undefined} />
         </div>
@@ -259,6 +271,7 @@ export const MediaRow: React.FC<CardProps & { size?: number; meta?: React.ReactN
   const t = useT();
   const [item, onOpen] = useCardItem(rawItem, openGiven);
   const { playItem } = useApp();
+  const watched = useWatchedMarks().isWatched(rawItem);
   const play = onPlay ?? (() => playItem(item));
   const primary = onOpen ?? play;
   const chips = useChips(item);
@@ -278,9 +291,16 @@ export const MediaRow: React.FC<CardProps & { size?: number; meta?: React.ReactN
         <Art item={item} aspect="wide" bare />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="t-base truncate font-medium">
-          {item.title}
-          {item.episodeLabel ? <span style={{ color: 'var(--ink-3)' }}>{' '}{item.episodeLabel}</span> : null}
+        <div className="flex items-center gap-2">
+          <span className="t-base min-w-0 truncate font-medium">
+            {item.title}
+            {item.episodeLabel ? <span style={{ color: 'var(--ink-3)' }}>{' '}{item.episodeLabel}</span> : null}
+          </span>
+          {watched && (
+            <span className="shrink-0" style={{ color: 'var(--ok)' }} data-tip={t('detail.series.watched')}>
+              <Glyph name="check" size={14} strokeWidth={2.6} />
+            </span>
+          )}
         </div>
         <div className="t-xs truncate" style={{ color: 'var(--ink-3)' }}>
           {meta ?? item.path}

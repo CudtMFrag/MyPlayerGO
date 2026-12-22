@@ -112,7 +112,10 @@ func withHidden[T any](saved, old []T, hidden func(T) bool, key func(T) string) 
 	return out
 }
 
-// broadcastHistory tells the pages the history changed (what they may see of it).
+// broadcastHistory tells the pages the history changed (what they may see
+// of it), and the watched files with it.
 func broadcastHistory(a *AppAPI, hist []store.HistoryEntry) {
-	HistoryUpdatedEvent.Broadcast(visibleHistory(hist, a.store.Snapshot()))
+	st := a.store.Snapshot()
+	HistoryUpdatedEvent.Broadcast(visibleHistory(hist, st))
+	WatchedUpdatedEvent.Broadcast(st.Watched)
 }

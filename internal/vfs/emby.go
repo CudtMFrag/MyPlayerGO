@@ -293,6 +293,7 @@ func mbToMedia(srv store.MountServer, gatewayBase string, s mbSession, it mbItem
 		m.ModTime = t.UnixMilli()
 	}
 	m.RemoteID = it.ID
+	m.Watched = it.UserData.Played
 	return m
 }
 

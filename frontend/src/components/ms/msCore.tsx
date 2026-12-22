@@ -171,6 +171,11 @@ export function setMSOverride(serverId: string, id: string, patch: Override) {
   listeners.forEach((f) => f());
 }
 
+/** What the user changed of an item since it was fetched. */
+export function msOverride(serverId: string, id: string): Override | undefined {
+  return overrides.get(keyOf(serverId, id));
+}
+
 /** The item with what the user changed since it was fetched. */
 export function useMSItem<T extends MSItem | null | undefined>(item: T): T {
   const [, force] = useReducer((x: number) => x + 1, 0);

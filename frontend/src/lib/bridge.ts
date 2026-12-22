@@ -42,6 +42,7 @@ import type {
   ServerTestResult,
   SoftwareSettings,
   SubtitleStyleSettings,
+  WatchedItem,
 } from '../types/app';
 
 declare global {
@@ -117,6 +118,7 @@ export interface BackendStatePayload {
   pins: SidebarPin[];
   /** The sidebar's order of pinned servers and folders ("server:<id>", "pin:<id>", "shortcut:<id>"). */
   sidebarOrder?: string[];
+  watched?: string[];
   gatewayBase: string;
   mpvVersion: string;
   mpvAvailable: boolean;
@@ -321,6 +323,7 @@ export const desktopBridge = {
   saveFontFolders: (folders: FontFolder[]) => rpc<void>('SaveFontFolders', folders),
 
   saveFavorites: (ids: string[]) => rpc<void>('SaveFavorites', ids),
+  setWatched: (items: WatchedItem[], on: boolean) => rpc<void>('SetWatched', items, on),
   saveHistory: (entries: HistoryEntry[]) => rpc<void>('SaveHistory', entries),
   saveProfiles: (profiles: LocalProfile[], activeId: string) => rpc<void>('SaveProfiles', profiles, activeId),
   accountTestSync: (p: LocalProfile) => rpc<ServerTestResult>('AccountTestSync', p),

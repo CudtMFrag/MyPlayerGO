@@ -41,6 +41,7 @@ import type {
   SidebarPin,
   SoftwareSettings,
   SubtitleStyleSettings,
+  WatchedItem,
 } from '../types/app';
 
 interface AppContextValue {
@@ -108,6 +109,9 @@ interface AppContextValue {
 
   history: HistoryEntry[];
   removeHistory: (mediaId: string) => void;
+  /** Media IDs of the files watched to the end or marked so (components/watched.ts). */
+  watchedIds: Set<string>;
+  markWatched: (items: WatchedItem[], on: boolean) => void;
   clearHistory: () => void;
 
   fontFolders: FontFolder[];
@@ -297,6 +301,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [infoTarget, setInfoTarget] = useState<InfoTarget | null>(null);
   const [speedTarget, setSpeedTarget] = useState<SpeedTarget | null>(null);
   const [favoriteIdList, setFavoriteIdList] = useState<string[]>(() => (isDesktop || freshPreview ? [] : INITIAL_FAVORITE_IDS));
+  const [watchedIds, setWatchedIds] = useState<Set<string>>(() => new Set());
   const [history, setHistory] = useState<HistoryEntry[]>(() => (isDesktop || freshPreview ? [] : INITIAL_HISTORY));
   const [fontFolders, setFontFolders] = useState<FontFolder[]>(() => (isDesktop ? [] : INITIAL_FONT_FOLDERS));
   const [extensions, setExtensions] = useState<ExtensionItem[]>(INITIAL_EXTENSIONS);
@@ -345,6 +350,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       setFavoriteIdList(st.favoriteIds || []);
       setHistory(st.history || []);
+      setWatchedIds(new Set(st.watched || []));
       if (st.settings) {
         const next = { ...INITIAL_SOFTWARE_SETTINGS, ...st.settings, windowFrameMode: 'fullscreen' as const };
         setLocale(next.language);
@@ -415,6 +421,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const offHist = onDesktopEvent<HistoryEntry[]>('myplayergo:history-updated', (list) => {
       if (Array.isArray(list)) setHistory(list);
     });
+    const offWatched = onDesktopEvent<string[]>('myplayergo:watched-updated', (list) => {
+      if (Array.isArray(list)) setWatchedIds((prev) => (prev.size === list.length && list.every((id) => prev.has(id)) ? prev : new Set(list)));
+    });
     // Servers' statuses as this run learns them (the launch check, a
     // listing that worked or failed): only those fields, so a server being
     // edited keeps the rest.
@@ -454,6 +463,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setSidebarOrder(st.sidebarOrder || []);
           setFavoriteIdList(st.favoriteIds || []);
           setHistory(st.history || []);
+          setWatchedIds(new Set(st.watched || []));
         })
         .catch(() => {});
     });
@@ -462,6 +472,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       offDrop();
       offSkip();
       offHist();
+      offWatched();
       offStatus();
       offSettings();
       offSynced();
@@ -808,6 +819,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  // Go sends the list and the history back as they became.
+  const markWatched = (items: WatchedItem[], on: boolean) => {
+    const before = watchedIds;
+    const own = items.filter((x) => !x.remote);
+    setWatchedIds((prev) => {
+      const next = new Set(prev);
+      own.forEach((x) => (on ? next.add(x.id) : next.delete(x.id)));
+      return next;
+    });
+    if (!isDesktop) {
+      const hit = new Set(own.map((x) => x.path));
+      setHistory((prev) => prev.map((h) => (hit.has(h.path) ? { ...h, positionSec: on ? h.durationSec : h.positionSec >= h.durationSec * 0.95 ? 0 : h.positionSec } : h)));
+      return;
+    }
+    desktopBridge.setWatched(items, on).catch((e) => {
+      setWatchedIds(before);
+      showToast(errorMessage(e));
+    });
+  };
+
   const clearHistory = () => {
     setHistory([]);
     if (isDesktop) void desktopBridge.saveHistory([]).catch(() => {});
@@ -1136,6 +1167,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSidebarOrder(st.sidebarOrder || []);
         setFavoriteIdList(st.favoriteIds || []);
         setHistory(st.history || []);
+        setWatchedIds(new Set(st.watched || []));
         const p = st.profiles.find((x) => x.id === st.activeProfileId);
         if (p) showToast(t('toast.signedIn', { name: profileNameLabel(p.name) }));
       },
@@ -1491,6 +1523,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     favoriteIds,
     toggleFavorite,
     history,
+    watchedIds,
+    markWatched,
     removeHistory,
     clearHistory,
     fontFolders,

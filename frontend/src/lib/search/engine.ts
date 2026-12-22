@@ -467,6 +467,8 @@ export interface Result {
 export interface WatchInfo {
   /** Progress (0-1) of files by path, from the history. */
   progress: Map<string, number>;
+  /** Whether a file is marked watched. */
+  watched?: (item: MediaItem) => boolean;
 }
 
 function passes(d: Doc, f: Filters, w: WatchInfo | undefined): boolean {
@@ -478,7 +480,7 @@ function passes(d: Doc, f: Filters, w: WatchInfo | undefined): boolean {
   if (f.source && facts.source !== f.source) return false;
   if (f.unwatched || f.watching) {
     const items = d.hit.episodes ?? (d.hit.item ? [d.hit.item] : []);
-    const prog = (it: MediaItem) => w?.progress.get(it.path) ?? it.progress ?? 0;
+    const prog = (it: MediaItem) => (w?.watched?.(it) ? 1 : undefined) ?? w?.progress.get(it.path) ?? it.progress ?? 0;
     if (!items.length) return !f.watching && Boolean(f.unwatched) && !(w?.progress.get(facts.path));
     const ps = items.map(prog);
     if (f.unwatched && ps.some((p) => p > 0.02)) return false;
