@@ -524,7 +524,7 @@ func (sc *Scraper) local(key string, g Guess, since time.Time) localInfo {
 			}
 			pick(showDir, showNames.image("season"+sn+"-poster"), &poster, &posterAt)
 		}
-		if inSeason && showDir != dir {
+		if inSeason && showDir.ID() != dir.ID() {
 			pick(dir, n.image("poster", "folder", "cover"), &poster, &posterAt) // the season's own
 		}
 		pick(showDir, showNames.image("poster", "folder", "cover"), &poster, &posterAt)
