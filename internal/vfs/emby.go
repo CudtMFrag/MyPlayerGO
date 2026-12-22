@@ -214,6 +214,7 @@ type mbItem struct {
 		Bitrate   int64  `json:"Bitrate"`
 		Path      string `json:"Path"`
 		VideoType string `json:"VideoType"`
+		Protocol  string `json:"Protocol"`
 	} `json:"MediaSources"`
 }
 
@@ -241,6 +242,9 @@ func mbToMedia(srv store.MountServer, gatewayBase string, s mbSession, it mbItem
 		sourceID = it.MediaSources[0].ID
 	}
 	stream := mbStreamURL(srv, s, it.ID, sourceID)
+	for _, ms := range it.MediaSources {
+		noteSource(srv, it.ID, ms.ID, it.Path, ms.Path, ms.Container, ms.Protocol)
+	}
 	src := it.Path
 	if src == "" {
 		src = it.Name + "." + container

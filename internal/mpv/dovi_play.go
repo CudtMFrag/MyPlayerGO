@@ -166,6 +166,8 @@ func sniffDoviSource(path string) (DoviInfo, error) {
 			return DoviInfo{}, err
 		}
 		req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", doviScanBytes-1))
+		// As mpv asks: some drives tie a link to the client it was given to.
+		req.Header.Set("User-Agent", "libmpv")
 		resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
 		if err != nil {
 			return DoviInfo{}, err

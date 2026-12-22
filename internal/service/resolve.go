@@ -1,10 +1,12 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
@@ -121,4 +123,24 @@ func (a *AppAPI) isRemoteFSPath(serverID, p string) bool {
 	}
 	_, ok = vfs.RemoteConnPath(srv, p)
 	return ok
+}
+
+// resolveStrm finds what a .strm item of an Emby or Jellyfin server plays
+// from. The history keeps the item's own address (DisplayPath).
+func (a *AppAPI) resolveStrm(req mpv.PlayRequest) (mpv.PlayRequest, error) {
+	srv, ok := a.serverByID(req.ServerID)
+	if !ok || !store.IsMediaStream(req.Path) {
+		return req, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	t, ok, err := vfs.ResolveStrm(ctx, srv, req.Path)
+	if !ok || err != nil {
+		return req, err
+	}
+	if req.DisplayPath == "" {
+		req.DisplayPath = store.StripMediaToken(req.Path)
+	}
+	req.Path, req.UserAgent, req.Referrer = t.URL, t.UserAgent, t.Referrer
+	return req, nil
 }

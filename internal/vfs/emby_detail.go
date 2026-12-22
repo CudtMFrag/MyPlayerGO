@@ -145,6 +145,7 @@ type mbSource struct {
 	Size         int64      `json:"Size"`
 	Bitrate      int64      `json:"Bitrate"`
 	VideoType    string     `json:"VideoType"`
+	Protocol     string     `json:"Protocol"`
 	MediaStreams []mbStream `json:"MediaStreams"`
 }
 
@@ -266,6 +267,9 @@ func MediaServerDetail(srv store.MountServer, gatewayBase, itemID string) (ItemD
 			Rating: it.CommunityRating, CriticRating: it.CriticRating, OfficialRate: it.OfficialRating, SeriesName: it.SeriesName,
 			Status: it.Status, Played: it.UserData.Played, PositionSec: int(it.UserData.PlaybackPositionTicks / 10_000_000),
 			Sources: convertSources(it.MediaSources),
+		}
+		for _, src := range it.MediaSources {
+			noteSource(srv, it.ID, src.ID, "", src.Path, src.Container, src.Protocol)
 		}
 		for i := range d.Sources {
 			d.Sources[i].StreamURL = mbStreamURL(srv, s, it.ID, d.Sources[i].ID)
