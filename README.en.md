@@ -292,14 +292,17 @@ All settings are organized into 10 live-updating categories with cross-category 
 
 ## Changelog
 
-### v0.0.17
+### v0.0.18
 
 **Features**
-- **Sidebar** Pinned servers and folders can be dragged into another order, or moved with Move to Top / Move Up / Move Down in their menus; the order syncs with the account and leaves the Media Servers page as it is
+- **Folders** Libraries that keep each film in its own folder show as a poster wall in the poster view: click a poster for the film's details, hover to play, right-click to open the folder; the icon and list views show small covers too
+- **Metadata** New setting Fill Gaps in Local Metadata Online, off by default
 
 **Improvements & Fixes**
-- **Sidebar** Network folders and local folders can be mixed in Folder Favorites
-- **Home** Libraries of the same name say which server or folder they are on; fixed two same-named libraries showing only once or twice over
+- **Metadata** A video with an NFO next to it (from tinyMediaManager, Kodi and others) uses it without going online; with Automatic Scraping off, local NFOs and posters are still read; actors' photos can come from the `.actors` folder
+- **Metadata** Fixed scraping a series kept in season folders such as "Season 1" closing the app
+- **Metadata** Fixed a trailer next to a film hiding its local poster, and files with accented names missing their NFO and poster on macOS
+- **About** Added feedback, third-party notices and privacy
 
 ---
 

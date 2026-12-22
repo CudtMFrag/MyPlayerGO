@@ -201,13 +201,13 @@ func TestDecomposedFilenames(t *testing.T) {
 	nfdCafe := "Cafe\u0301 Noir (2020)"
 	nfcCafe := "Caf\u00e9 Noir (2020)"
 	fs := &memFS{files: map[string]string{
-		"/m/" + nfdAmelie + "/" + nfdAmelie + ".mkv":        "v",
-		"/m/" + nfdAmelie + "/" + nfdAmelie + ".nfo":        `<movie><title>Amélie</title><year>2001</year><plot>Paris</plot><actor><name>Zoë Laurent</name><role>Lead</role></actor></movie>`,
-		"/m/" + nfdAmelie + "/.actors/" + nfdZoe:            "ZOE",
-		"/m/" + nfdCafe + "/" + nfdCafe + ".mkv":            "v",
-		"/m/" + nfdCafe + "/" + nfcCafe + ".nfo":            `<movie><title>Café Noir</title><year>2020</year><plot>Noir</plot><actor><name>Zoë Laurent</name><role>Det</role></actor></movie>`,
-		"/m/" + nfdCafe + "/" + nfcCafe + "-poster.jpg":     "CAFEPOSTER",
-		"/m/" + nfdCafe + "/.actors/" + nfdZoe:              "ZOE2",
+		"/m/" + nfdAmelie + "/" + nfdAmelie + ".mkv":    "v",
+		"/m/" + nfdAmelie + "/" + nfdAmelie + ".nfo":    `<movie><title>Amélie</title><year>2001</year><plot>Paris</plot><actor><name>Zoë Laurent</name><role>Lead</role></actor></movie>`,
+		"/m/" + nfdAmelie + "/.actors/" + nfdZoe:        "ZOE",
+		"/m/" + nfdCafe + "/" + nfdCafe + ".mkv":        "v",
+		"/m/" + nfdCafe + "/" + nfcCafe + ".nfo":        `<movie><title>Café Noir</title><year>2020</year><plot>Noir</plot><actor><name>Zoë Laurent</name><role>Det</role></actor></movie>`,
+		"/m/" + nfdCafe + "/" + nfcCafe + "-poster.jpg": "CAFEPOSTER",
+		"/m/" + nfdCafe + "/.actors/" + nfdZoe:          "ZOE2",
 	}}
 	f := newFake(t, keyV3)
 	sc := newTestScraper(f, t.TempDir(), keyV3)
