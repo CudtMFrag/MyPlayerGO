@@ -292,15 +292,15 @@ All settings are organized into 10 live-updating categories with cross-category 
 
 ## Changelog
 
-### v0.0.19
+### v0.0.20
 
 **Features**
-- **Watched** Videos played to the end are marked as watched, with a check on their posters; mark them by hand from the menu or the details page, or a whole series at once. Marks stay when the play history is cleared, and sync with the account
-- **Subtitle translation** New extension: translates external subtitles and text subtitles inside MKV files into 13 languages, with the original shown too if you like; uses Microsoft or your own AI service (OpenAI, Anthropic or Gemini format)
-- **Frame interpolation** New in the Picture Enhance extension, off by default: Any GPU works on every graphics card, and on AMD cards the driver can double the frame rate
+- **Folders** In the poster view a series shows as one poster that opens a page with all its seasons and episodes; right-click and choose Open Folder for the season folders themselves
 
 **Improvements & Fixes**
-- **Files** Fixed Reveal in Explorer opening the Documents folder when the path had spaces
+- **Subtitles** Fixed Dialogue Only not applying your style to ASS subtitles; the choices are now Keep Original and Use My Style, and positioned signs always stay as they are
+- **Accounts** When you sign in to a cloud account for the first time and the folder has no accounts yet, you can create one there and start syncing right away
+- **Accounts** Fixed Account & Sync in the avatar menu doing nothing when Settings was already open
 
 ---
 
