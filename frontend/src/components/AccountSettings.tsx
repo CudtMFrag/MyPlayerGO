@@ -48,6 +48,8 @@ export const AccountSettings: React.FC = () => {
   const { settings, profiles, servers, activeProfile, setActiveProfileId, removeProfile, updateProfile, accountSyncNow, syncing, switchingAccount, accountSheet, setAccountSheet } = useApp();
   const [removing, setRemoving] = useState<LocalProfile | null>(null);
   const [removeCloud, setRemoveCloud] = useState(false);
+  // The empty sync folder an account is being created in.
+  const [cloudAt, setCloudAt] = useState<LocalProfile | null>(null);
   const [password, setPassword] = useState<PasswordMode | null>(null);
   const [cloudSheet, setCloudSheet] = useState(false);
   const cloud = isCloud(activeProfile);
@@ -85,8 +87,27 @@ export const AccountSettings: React.FC = () => {
         </div>
       )}
 
-      <AccountEditor mode={editorMode ?? 'edit'} open={Boolean(editorMode)} onClose={() => setAccountSheet(null)} />
-      <SignInSheet open={accountSheet === 'signin'} onClose={() => setAccountSheet(null)} />
+      <AccountEditor
+        mode={editorMode ?? 'edit'}
+        open={Boolean(editorMode)}
+        cloudAt={cloudAt}
+        onClose={() => {
+          setAccountSheet(null);
+          setCloudAt(null);
+        }}
+      />
+      <SignInSheet
+        open={accountSheet === 'signin'}
+        onClose={() => setAccountSheet(null)}
+        onCreate={
+          settings.accountEnabled
+            ? undefined
+            : (loc) => {
+                setCloudAt(loc);
+                setAccountSheet('create');
+              }
+        }
+      />
       <Sheet
         open={Boolean(removing)}
         onClose={() => setRemoving(null)}

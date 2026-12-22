@@ -12,7 +12,7 @@ import { AccountEditor } from './AccountEditor';
 import { SignInSheet } from './AccountCloud';
 import { ServerEditor } from './ServerEditor';
 import { ServerLogo, ServerLogoTile } from './ServerLogo';
-import type { SoftwareSettings } from '../types/app';
+import type { LocalProfile, SoftwareSettings } from '../types/app';
 import { isCloudAccount } from '../lib/syncLocation';
 
 /*
@@ -68,6 +68,8 @@ const Onboarding: React.FC<{ open: boolean; onFinish: () => void }> = ({ open, o
   const [index, setIndex] = useState(() => Math.min(STEPS.length - 1, Math.max(0, Number(preview.get('onbstep')) || 0)));
   const [dir, setDir] = useState<1 | -1>(1);
   const [sheet, setSheet] = useState<'' | 'signin' | 'create' | 'server'>('');
+  // The empty sync folder an account is being created in.
+  const [cloudAt, setCloudAt] = useState<LocalProfile | null>(null);
   // After signing in: servers from the cloud skip 添加媒体服务器.
   const [afterAccount, setAfterAccount] = useState<'' | 'signin' | 'create'>('');
   const primary = useRef<HTMLButtonElement | null>(null);
@@ -170,7 +172,11 @@ const Onboarding: React.FC<{ open: boolean; onFinish: () => void }> = ({ open, o
         ) : (
           <div className="mt-8 space-y-2.5">
             <Choice icon="cloud" title={t('account.signIn')} desc={t('onboarding.signInDesc')} onClick={() => setSheet('signin')} />
-            <Choice icon="user" title={t('onboarding.createLocal')} desc={t('onboarding.createLocalDesc')} onClick={() => setSheet('create')} />
+            <Choice icon="user" title={t('onboarding.createLocal')} desc={t('onboarding.createLocalDesc')} onClick={() => {
+                setCloudAt(null);
+                setSheet('create');
+              }}
+            />
           </div>
         )}
       </>
@@ -266,10 +272,19 @@ const Onboarding: React.FC<{ open: boolean; onFinish: () => void }> = ({ open, o
         </div>
       </div>
 
-      <SignInSheet open={sheet === 'signin'} onClose={() => setSheet('')} onDone={() => setAfterAccount('signin')} />
+      <SignInSheet
+        open={sheet === 'signin'}
+        onClose={() => setSheet('')}
+        onDone={() => setAfterAccount('signin')}
+        onCreate={(loc) => {
+          setCloudAt(loc);
+          setSheet('create');
+        }}
+      />
       <AccountEditor
         mode="create"
         open={sheet === 'create'}
+        cloudAt={cloudAt}
         onClose={() => setSheet('')}
         onDone={() => setAfterAccount('create')}
       />

@@ -113,9 +113,9 @@ const AvatarPicker: React.FC<{ draft: LocalProfile; onChange: (p: Partial<LocalP
  * a cloud account where it syncs (更改位置, 停止云同步); a local one can
  * 开启云同步.
  */
-export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; onClose: () => void; onDone?: () => void }> = ({ mode, open, onClose, onDone }) => {
+export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; onClose: () => void; onDone?: () => void; cloudAt?: LocalProfile | null }> = ({ mode, open, onClose, onDone, cloudAt }) => {
   const t = useT();
-  const { activeProfile, profiles, servers, updateProfile, nameDefaultAccount, createProfile, switchingAccount, accountAddFromCloud, accountCloudDisable, showToast } = useApp();
+  const { accountCloudEnable, activeProfile, profiles, servers, updateProfile, nameDefaultAccount, createProfile, switchingAccount, accountAddFromCloud, accountCloudDisable, showToast } = useApp();
   const [draft, setDraft] = useState<LocalProfile>(activeProfile);
   // The username follows the display name until it is typed in.
   const [userTyped, setUserTyped] = useState(false);
@@ -187,6 +187,12 @@ export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; on
     } else if (!(mode === 'create' ? await nameDefaultAccount(next) : await createProfile(next, startFrom === 'copy'))) {
       return;
     }
+    // Created from an empty sync folder (登录云端账户): it syncs there at
+    // once. Should that fail, the account stays, a local one for now.
+    if (mode === 'create' && cloudAt) {
+      const err = await accountCloudEnable(cloudAt, 'new', '');
+      if (err) showToast(t('account.createdNoSync', { reason: err }));
+    }
     onClose();
     onDone?.();
   };
@@ -208,7 +214,7 @@ export const AccountEditor: React.FC<{ mode: AccountSheetMode; open: boolean; on
               {t('common.cancel')}
             </Button>
             <Button variant="primary" loading={switchingAccount} disabled={!canSave} onClick={() => void save()}>
-              {mode === 'edit' ? t('common.save') : fromCloud ? t('account.addBtn') : t('account.create')}
+              {mode === 'edit' ? t('common.save') : fromCloud ? t('account.addBtn') : mode === 'create' && cloudAt ? t('account.createAndSync') : t('account.create')}
             </Button>
           </>
         }

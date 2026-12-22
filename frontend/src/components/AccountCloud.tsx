@@ -149,9 +149,10 @@ export const RemoteAccountRow: React.FC<{ r: RemoteAccount; selected?: boolean; 
  * 登录云端账户: the WebDAV folder, 查找账户, an account picked (its 账户密码
  * when it has one), 登录. On a fresh install this PC's empty account becomes
  * it; when this PC already has records, Go changes nothing and the sheet
- * asks: 合并到这个账户 or 添加为新账户. onDone follows a sign-in.
+ * asks: 合并到这个账户 or 添加为新账户. onDone follows a sign-in. A folder
+ * without accounts offers to create one there (onCreate gets the folder).
  */
-export const SignInSheet: React.FC<{ open: boolean; onClose: () => void; onDone?: () => void }> = ({ open, onClose, onDone }) => {
+export const SignInSheet: React.FC<{ open: boolean; onClose: () => void; onDone?: () => void; onCreate?: (loc: LocalProfile) => void }> = ({ open, onClose, onDone, onCreate }) => {
   const t = useT();
   const { activeProfile, profiles, accountSignIn, switchingAccount } = useApp();
   const finder = useCloudFinder(open, activeProfile);
@@ -203,7 +204,7 @@ export const SignInSheet: React.FC<{ open: boolean; onClose: () => void; onDone?
           <Button variant="ghost" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          {!ask && (
+          {!ask && !(onCreate && finder.result?.ok && finder.remote.length === 0) && (
             <Button variant="primary" loading={busy === 'sign'} disabled={!ready || switchingAccount} onClick={() => void run('')}>
               {t('account.signInBtn')}
             </Button>
@@ -219,8 +220,15 @@ export const SignInSheet: React.FC<{ open: boolean; onClose: () => void; onDone?
               {t('account.pickAccount')}
             </span>
             {finder.remote.length === 0 ? (
-              <div className="t-sm" style={{ color: 'var(--ink-3)' }}>
-                {t('account.noRemoteAccounts')}
+              <div className="flex items-center justify-between gap-3">
+                <span className="t-sm" style={{ color: 'var(--ink-3)' }}>
+                  {t('account.noRemoteAccounts')}
+                </span>
+                {onCreate && (
+                  <Button variant="primary" onClick={() => onCreate(finder.loc)}>
+                    {t('account.createHere')}
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="space-y-1.5">
