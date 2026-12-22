@@ -582,11 +582,12 @@ export interface EnhanceFeatures {
   anime4kInstalled: boolean;
   sdrToHdr: boolean;
   hdrToSdr: boolean;
+  interp: boolean;
   rtx: boolean;
 }
 
 /** A switchable part of 画面增强. */
-export type EnhanceFeatureKey = 'anime4k' | 'sdrToHdr' | 'hdrToSdr' | 'rtx';
+export type EnhanceFeatureKey = 'anime4k' | 'sdrToHdr' | 'hdrToSdr' | 'interp' | 'rtx';
 
 /** An extension download's state (phase '' when none runs). */
 /** The extension catalogue (ExtensionCatalog): state ok | none (not published) | unavailable. */
@@ -1124,6 +1125,8 @@ export interface EnhanceSettings {
   nvidiaVsr: boolean;
   nvidiaHdr: boolean;
   intelVsr: boolean;
+  /** 插帧: off, mpv's own up to the display's rate, or AMD's driver (twice the film's rate). */
+  interp: '' | 'motion' | 'amd';
 }
 
 export interface GpuAdapter {
@@ -1142,6 +1145,8 @@ export interface EnhanceCaps {
   anime4k: boolean;
   nvidiaVsr: boolean;
   nvidiaHdr: boolean;
+  /** An AMD GPU renders: its driver can interpolate. */
+  amdFrc?: boolean;
   intelVsr: boolean;
   /** Why the hardware features are off, when they are. */
   hwNote: string;

@@ -28,6 +28,8 @@ type EnhanceCaps struct {
 	NvidiaVSR bool `json:"nvidiaVsr"`
 	NvidiaHDR bool `json:"nvidiaHdr"`
 	IntelVSR  bool `json:"intelVsr"`
+	// AmdFRC: an AMD GPU renders, whose driver can interpolate frames.
+	AmdFRC bool `json:"amdFrc"`
 	// HwNote says why the hardware features are off, when they are.
 	HwNote string `json:"hwNote"`
 	// Current is the setup in use.
@@ -64,6 +66,9 @@ func enhanceCapsFor(ads []winx.GPUAdapter) EnhanceCaps {
 		} else {
 			c.HwNote = i18n.T("enhance.needRtx")
 		}
+	case "amd":
+		c.AmdFRC = true
+		c.HwNote = i18n.T("enhance.needRtx")
 	case "intel":
 		c.IntelVSR = true
 		c.HwNote = i18n.T("enhance.needRtx")
@@ -116,6 +121,9 @@ func (a *AppAPI) gatedEnhance(e mpv.Enhance) mpv.Enhance {
 	}
 	if !c.IntelVSR {
 		e.IntelVSR = false
+	}
+	if !c.AmdFRC && e.Interp == "amd" {
+		e.Interp = "motion"
 	}
 	return gateEnhance(e, a.store.Snapshot().Extensions, a.store.DataDir)
 }

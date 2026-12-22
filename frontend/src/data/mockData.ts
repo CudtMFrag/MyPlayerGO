@@ -197,7 +197,7 @@ export const INITIAL_EXTENSIONS: ExtensionItem[] = [
     enabled: true,
     tag: '超分 / HDR',
     kind: 'download',
-    enhance: { anime4k: true, anime4kInstalled: false, sdrToHdr: true, hdrToSdr: true, rtx: true },
+    enhance: { anime4k: true, anime4kInstalled: false, sdrToHdr: true, hdrToSdr: true, interp: true, rtx: true },
   },
   {
     id: 'ext-subtitle-translate',

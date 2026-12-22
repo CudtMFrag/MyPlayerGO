@@ -101,6 +101,7 @@ type EnhanceFeatures struct {
 	Anime4KInstalled bool `json:"anime4kInstalled"`
 	SdrToHdr         bool `json:"sdrToHdr"`
 	HdrToSdr         bool `json:"hdrToSdr"`
+	Interp           bool `json:"interp"` // 插帧
 	RTX              bool `json:"rtx"`
 }
 
@@ -113,7 +114,7 @@ const EnhanceExtensionID = "ext-enhance"
 func EnhanceExtension() ExtensionItem {
 	return ExtensionItem{
 		ID: EnhanceExtensionID, Name: "画面增强", Category: "quality", Version: "1.0", Size: "0.3 MB", Author: "Anime4K / libplacebo / NVIDIA", Installed: false, Enabled: true, Tag: "超分 / HDR", Kind: "download",
-		Enhance: &EnhanceFeatures{Anime4K: true, SdrToHdr: true, HdrToSdr: true, RTX: true},
+		Enhance: &EnhanceFeatures{Anime4K: true, SdrToHdr: true, HdrToSdr: true, Interp: true, RTX: true},
 	}
 }
 
@@ -664,7 +665,7 @@ func DefaultState() State {
 //	    蓝光菜单 (a download), HDR 分析 is built in; 检查频率 of updates.
 //	15: nothing is built in: 画面增强, HDR 分析 and the OLED preset are
 //	    downloads too (installed when their files are in the data folder).
-//	16: 字幕翻译 joins the extensions.
+//	16: 字幕翻译 joins the extensions; 画面增强 has 插帧, switched on.
 const currentSchema = 16
 
 // SubTransExtension is 字幕翻译's entry.
@@ -829,6 +830,13 @@ func migrateState(st *State) {
 	}
 	if st.SchemaVersion < 16 && !slices.ContainsFunc(st.Extensions, func(e ExtensionItem) bool { return e.ID == "ext-subtitle-translate" }) {
 		st.Extensions = append(st.Extensions, SubTransExtension())
+	}
+	if st.SchemaVersion < 16 {
+		for i := range st.Extensions {
+			if f := st.Extensions[i].Enhance; f != nil {
+				f.Interp = true
+			}
+		}
 	}
 	if !slices.Contains(UpdateCheckDayChoices, st.Settings.UpdateCheckDays) {
 		st.Settings.UpdateCheckDays = DefaultUpdateCheckDays

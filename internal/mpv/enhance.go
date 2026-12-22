@@ -57,6 +57,10 @@ type Enhance struct {
 	NvidiaVSR bool `json:"nvidiaVsr"`
 	NvidiaHDR bool `json:"nvidiaHdr"`
 	IntelVSR  bool `json:"intelVsr"`
+	// Interp makes frames between the film's own: "" (off), "motion"
+	// (mpv's motion-compensated interpolation up to the display's rate, any
+	// GPU) or "amd" (AMD's driver, twice the film's rate).
+	Interp string `json:"interp"`
 }
 
 // Normalized drops unknown choices and clamps the numbers.
@@ -94,6 +98,9 @@ func (e Enhance) Normalized() Enhance {
 	e.HdrSaturation = min(max(e.HdrSaturation, 0), 30)
 	if e.NvidiaVSR {
 		e.IntelVSR = false
+	}
+	if e.Interp != "motion" && e.Interp != "amd" {
+		e.Interp = ""
 	}
 	return e
 }
@@ -384,6 +391,60 @@ func vppFilter(e Enhance, scale float64, sdrOnHDR bool) string {
 	return "@mpgvpp:d3d11vpp=" + strings.Join(parts, ":")
 }
 
+/* ---------- 插帧 ---------- */
+
+// interpMode is the interpolation for a film: AMD's drops Dolby Vision's
+// metadata, and doubles a rate that is high already for nothing.
+func interpMode(e Enhance, dovi bool, fps float64) string {
+	if e.Interp == "amd" && (dovi || fps > 45) {
+		return ""
+	}
+	return e.Interp
+}
+
+// interpChanges says whether mpv has to be told: off always goes through,
+// a mode it refused isn't tried over and over.
+func interpChanges(r *enhRun, in string, passthrough bool) bool {
+	if in != "" && in == r.interpBad {
+		return false
+	}
+	return in != r.interp || in == "motion" && passthrough != r.passed
+}
+
+// frcFilter is AMD's interpolation, searching at half size: integrated
+// GPUs keep up, and the frames it makes hardly differ.
+const frcFilter = "@mpgfrc:amf_frc=mv-search=performance"
+
+// applyInterp moves mpv from one interpolation to another. Following the
+// display needs mpv's display-synced timing, which nudges the audio's
+// speed; bitstreamed audio can't be, so the video gives way then.
+func applyInterp(call func(...any) error, from, to string, passthrough bool) bool {
+	switch from {
+	case "motion":
+		_ = call("set_property", "interpolation", "no")
+		_ = call("set_property", "video-sync", "audio")
+	case "amd":
+		_ = call("vf", "remove", "@mpgfrc")
+	}
+	switch to {
+	case "motion":
+		sync := "display-resample"
+		if passthrough {
+			sync = "display-vdrop"
+		}
+		if call("set_property", "video-sync", sync) != nil {
+			return false
+		}
+		if call("set_property", "interpolation", "motion") != nil {
+			_ = call("set_property", "video-sync", "audio")
+			return false
+		}
+	case "amd":
+		return call("vf", "add", frcFilter) == nil
+	}
+	return true
+}
+
 /* ---------- Applying and keeping it applied ---------- */
 
 // enhRun is a controller's enhancement and what of it mpv has now.
@@ -403,9 +464,14 @@ type enhRun struct {
 	toneSeen string
 	hdrSeen  string
 	// vpp is the filter in place; vppNext a size change waiting a tick.
-	vpp      string
-	vppNext  string
-	watching bool
+	vpp     string
+	vppNext string
+	// interp is the interpolation in place, passed whether it was set for
+	// bitstreamed audio; interpBad one mpv refused (not asked again).
+	interp    string
+	passed    bool
+	interpBad string
+	watching  bool
 }
 
 var enhRuns sync.Map // *Controller → *enhRun
@@ -452,6 +518,7 @@ func (c *Controller) syncEnhance(r *enhRun, force bool) bool {
 	toneKey := c.toneSent
 	hdrKey := fmt.Sprintf("%+v", c.hdr)
 	basePeak := c.hdr.TargetPeak
+	passthrough := c.passthrough
 	transfer := strings.ToLower(c.snap.Transfer)
 	dovi := c.snap.DoviProfile > 0
 	gamma := c.targetGamma
@@ -468,6 +535,7 @@ func (c *Controller) syncEnhance(r *enhRun, force bool) bool {
 		// A new mpv: it has none of it.
 		r.cc = cc
 		r.a4k, r.shaderSeen, r.vpp, r.vppNext = "", "", "", ""
+		r.interp, r.passed, r.interpBad = "", false, ""
 		r.sent = map[string]string{}
 		r.toneSeen, r.hdrSeen = "", ""
 		force = true
@@ -536,6 +604,25 @@ func (c *Controller) syncEnhance(r *enhRun, force bool) bool {
 		c.mu.Unlock()
 		r.hdrSeen = hdrKey
 
+		fps := 0.0
+		if r.want.Interp == "amd" {
+			// The film's own rate: the one the player shows doubles too.
+			if raw, err := cc.call(time.Second, "get_property", "container-fps"); err == nil {
+				fps = rawFloat(raw)
+			}
+		}
+		in := interpMode(r.want, dovi, fps)
+		if force {
+			r.interpBad = ""
+		}
+		if interpChanges(r, in, passthrough) {
+			if applyInterp(call, r.interp, in, passthrough) {
+				r.interp, r.passed = in, passthrough
+			} else {
+				r.interp, r.interpBad = "", in
+			}
+		}
+
 		// The video processor (left out for Dolby Vision, whose metadata it
 		// would drop).
 		scale := vsrScale(videoH, shownH)
@@ -569,7 +656,7 @@ func (c *Controller) syncEnhance(r *enhRun, force bool) bool {
 			}
 		}
 	}
-	return !r.want.isDefault() || r.a4k != "" || r.vpp != "" || len(r.sent) > 0
+	return !r.want.isDefault() || r.a4k != "" || r.vpp != "" || r.interp != "" || len(r.sent) > 0
 }
 
 // watchEnhance keeps the setup applied while anything of it is on.

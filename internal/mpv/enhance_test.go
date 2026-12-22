@@ -1,6 +1,8 @@
 package mpv
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -179,4 +181,65 @@ func TestVsrScaleAndFilter(t *testing.T) {
 	if f := vppFilter(Enhance{NvidiaVSR: true}, 1, false); f != "" {
 		t.Fatal("no enlargement should need no filter:", f)
 	}
+}
+
+func TestInterp(t *testing.T) {
+	for _, c := range []struct {
+		want string
+		dovi bool
+		fps  float64
+		got  string
+	}{{"", false, 24, ""}, {"motion", true, 60, "motion"}, {"amd", false, 23.976, "amd"}, {"amd", true, 23.976, ""}, {"amd", false, 59.94, ""}} {
+		if g := interpMode(Enhance{Interp: c.want}, c.dovi, c.fps); g != c.got {
+			t.Errorf("%+v: %q", c, g)
+		}
+	}
+	if (Enhance{Interp: "x"}).Normalized().Interp != "" {
+		t.Error("an unknown mode was kept")
+	}
+
+	r := &enhRun{}
+	var sent []string
+	refuse := false
+	call := func(a ...any) error {
+		sent = append(sent, fmt.Sprint(a...))
+		if refuse {
+			return errors.New("no")
+		}
+		return nil
+	}
+	step := func(in string, pass bool) string {
+		sent = nil
+		if interpChanges(r, in, pass) {
+			if applyInterp(call, r.interp, in, pass) {
+				r.interp, r.passed = in, pass
+			} else {
+				r.interp, r.interpBad = "", in
+			}
+		}
+		return strings.Join(sent, "; ")
+	}
+	has := func(s string, parts ...string) {
+		t.Helper()
+		for _, p := range parts {
+			if !strings.Contains(s, p) {
+				t.Errorf("%q lacks %q", s, p)
+			}
+		}
+	}
+	has(step("motion", false), "display-resample", "motion")
+	if s := step("motion", false); s != "" {
+		t.Errorf("sent again: %s", s)
+	}
+	has(step("motion", true), "display-vdrop")
+	has(step("amd", true), "interpolation", "amf_frc")
+	has(step("", true), "remove")
+	refuse = true
+	has(step("amd", false), "amf_frc")
+	if s := step("amd", false); s != "" {
+		t.Errorf("a refused mode was tried again: %s", s)
+	}
+	refuse = false
+	has(step("motion", false), "motion")
+	has(step("", false), "interpolation", "audio")
 }

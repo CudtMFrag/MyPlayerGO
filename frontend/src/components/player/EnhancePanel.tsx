@@ -29,6 +29,7 @@ export const DEFAULT_ENHANCE: EnhanceSettings = {
   nvidiaVsr: false,
   nvidiaHdr: false,
   intelVsr: false,
+  interp: '',
 };
 
 function load(): EnhanceSettings {
@@ -90,6 +91,7 @@ export function enhanceActive(e: EnhanceSettings): boolean {
     (on('anime4k') && e.anime4k) ||
     (on('sdrToHdr') && e.sdrToHdr) ||
     (on('hdrToSdr') && (e.hdrCurve || e.hdrContrast || e.hdrHighlights || e.hdrSaturation)) ||
+    (on('interp') && e.interp) ||
     (!isMacOS() && on('rtx') && (e.nvidiaVsr || e.nvidiaHdr)),
   );
 }
@@ -285,7 +287,7 @@ export const EnhancePanel: React.FC<{ ctl: Pick<PlayerController, 'snap'>; maxH:
             <ExtDownload id={ENHANCE_ID} text={tr('player.enhance.needDownload')} />
           </Plate>
         )}
-        {!missing && !(isMacOS() ? (['anime4k', 'sdrToHdr', 'hdrToSdr'] as EnhanceFeatureKey[]) : (['anime4k', 'sdrToHdr', 'hdrToSdr', 'rtx'] as EnhanceFeatureKey[])).some(shown) && (
+        {!missing && !(isMacOS() ? (['anime4k', 'interp', 'sdrToHdr', 'hdrToSdr'] as EnhanceFeatureKey[]) : (['anime4k', 'interp', 'sdrToHdr', 'hdrToSdr', 'rtx'] as EnhanceFeatureKey[])).some(shown) && (
           <Plate>
             <Hint>{enh && !enh.enabled ? tr('player.enhance.disabledHint') : tr('player.enhance.allPartsOffHint')}</Hint>
           </Plate>
@@ -314,6 +316,27 @@ export const EnhancePanel: React.FC<{ ctl: Pick<PlayerController, 'snap'>; maxH:
                   <Hint>{e.anime4kHq ? tr('player.enhance.tierHqHint') : tr('player.enhance.tierFastHint')}</Hint>
                 </>
               )}
+            </Plate>
+          </Group>
+        )}
+
+        {shown('interp') && (
+          <Group title={tr('player.enhance.groupInterp')}>
+            <Plate>
+              <Segmented<EnhanceSettings['interp']>
+                darkSurface
+                stretch
+                size="sm"
+                value={e.interp === 'amd' && !caps?.amdFrc ? 'motion' : e.interp}
+                onChange={(interp) => patchEnhance({ interp })}
+                options={[
+                  { value: '', label: tr('player.enhance.modeOff') },
+                  { value: 'motion', label: tr('player.enhance.interpMotion') },
+                  ...(caps?.amdFrc ? [{ value: 'amd' as const, label: 'AMD' }] : []),
+                ]}
+              />
+              <Hint>{tr(e.interp === 'amd' && caps?.amdFrc ? 'player.enhance.interpAmdHint' : e.interp ? 'player.enhance.interpMotionHint' : 'player.enhance.interpOffHint')}</Hint>
+              {e.interp === 'amd' && caps?.amdFrc && (s.doviProfile ?? 0) > 0 && <Hint tone="warn">{tr('player.enhance.interpNoDovi')}</Hint>}
             </Plate>
           </Group>
         )}
