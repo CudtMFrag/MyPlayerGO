@@ -11,7 +11,7 @@
     <a href="https://github.com/WhiteBr1ck/MyPlayerGO/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/MyPlayerGO?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/MyPlayerGO?label=License&color=16a34a" height="20" alt="GPL-3.0 License" /></a>
     <img src="https://img.shields.io/badge/Core-mpv%20%2B%20libplacebo-0f172a" height="20" alt="mpv + libplacebo" />
-    <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS%20(Apple%20Silicon)-475569" height="20" alt="Windows 10/11 & macOS Apple Silicon" />
+    <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS-475569" height="20" alt="Windows 10/11 & macOS" />
   </p>
 
   <p><strong>简体中文</strong> | <a href="README.en.md">English</a></p>
@@ -43,7 +43,8 @@
 - **网络协议**：支持本地文件夹、SMB、WebDAV、NFS（内置 NFSv3 客户端，Windows 家庭版免配置）、SFTP（支持密钥登录）、FTP / FTPS，以及 Jellyfin、Emby 与 Plex 媒体服务器（支持多版本切换与记录进度）。
 - **海报墙媒体库与刮削**：支持 TMDB、Bangumi、TVmaze、iTunes 与本地 NFO 自动刮削海报与简介（罗马音番剧也可直匹 TMDB），可手动修正匹配并锁定；全局搜索支持拼音、繁简、错字容错、年份、`SxxExx` 与 TMDB 在线检索。
 - **增强功能**：专业的 HDR 色调映射；支持实时查看 HDR 画面亮度统计（最亮 / 最暗点直接标注尼特值）、CIE 1976 色域分布、亮度示波器、亮度伪色图与色域伪色图；按需开启 Anime4K、SDR 转 HDR、NVIDIA RTX 超分 / RTX HDR。
-- **字幕支持**：支持 ASS、SSA、SRT、VTT、PGS（SUP）、SUB+IDX 内封与外挂字幕，SMB / WebDAV / NFS / SFTP / FTP 共享上的同名字幕也会自动加载；支持双字幕、样式调节、水平垂直缩放、图形字幕位置保护及 HDR 字幕压暗；可加载本地字体文件夹 `.ttf / .otf / .ttc / .otc` 匹配 ASS 字体，无需安装到系统。
+- **字幕支持**：支持 ASS、SSA、SRT、VTT、PGS（SUP）、SUB+IDX 内封与外挂字幕，SMB / WebDAV / NFS / SFTP / FTP 共享上的同名字幕也会自动加载；支持双字幕、样式调节、水平垂直缩放、图形字幕位置保护及 HDR 字幕压暗；可加载本地字体文件夹 `.ttf / .otf / .ttc / .otc` 匹配 ASS 字体，无需安装到系统；可在详情页或播放器里在线查找字幕（迅雷字幕、射手网(伪)、OpenSubtitles）。
+- **弹幕**：填写自己的弹幕服务器（兼容 danmu_api）后自动匹配，也可加载本地 XML 文件，支持样式、显示区域、屏蔽词与延迟调节。
 - **片头片尾跳过**：依据媒体服务器标记与章节信息自动识别剧集片头、前情提要、片尾与下集预告，支持一键跳过、自动跳过或播完自动下一集。
 - **离线下载**：支持从 SMB、WebDAV、NFS、SFTP、FTP 与 Jellyfin、Emby、Plex 下载原文件、同名外挂字幕及整个文件夹（含蓝光原盘），支持断点续传、限速与并发控制；播已下载影片时自动使用本地文件并保留原条目进度，可选播时暂停下载及看完自动删除。
 - **电视直播（IPTV）**：支持远程或本地 M3U / M3U8 直播源与 XMLTV 电子节目单（EPG），提供分组浏览、收藏、最近观看、正在播出与下个节目预告、自定义 User-Agent 与定时刷新。
@@ -198,15 +199,15 @@
 
 ## 安装与更新
 
-> 平台支持：提供 **Windows 10 / 11（64 位）** 与 **macOS（Apple Silicon）** 版本。Windows 端依赖系统自带的 WebView2 运行时（Windows 11 默认内置）。
+> 平台支持：提供 **Windows 10 / 11（64 位）** 与 **macOS（Apple 芯片与 Intel）** 版本。Windows 端依赖系统自带的 WebView2 运行时（Windows 11 默认内置）。
 
 ### Windows 安装
 
 从 [Releases](https://github.com/WhiteBr1ck/MyPlayerGO/releases) 下载 `MyPlayerGO-<版本>-windows-x64-setup.exe` 运行，三步即可完成安装（选项、安装、完成），默认安装到当前用户目录，无需管理员权限。安装时可选关联视频与音频文件，首次启动会有引导帮你配好外观、账户与媒体服务器。
 
-### macOS 安装（Apple Silicon）
+### macOS 安装
 
-从 [Releases](https://github.com/WhiteBr1ck/MyPlayerGO/releases) 下载 `MyPlayerGO-<版本>-macos-arm64.dmg`，拖入「应用程序」文件夹即可。
+从 [Releases](https://github.com/WhiteBr1ck/MyPlayerGO/releases) 下载 `MyPlayerGO-<版本>-macos-arm64.dmg`（Apple 芯片）或 `MyPlayerGO-<版本>-macos-x64.dmg`（Intel），拖入「应用程序」文件夹即可。
 
 ### 在线更新
 
@@ -253,6 +254,7 @@
 | 快进 / 快退步长 | `10 秒` / `10 秒` | 可自定义步长及是否按关键帧跳转 |
 | 首选音轨 / 字幕语言 | 原声 / 简中→繁中→英 | 按顺序自动匹配音轨与字幕，自动加载外挂字幕 |
 | 字幕样式与 HDR 防刺眼 | 底部 / 开启 | 支持双字幕、ASS 样式覆写、图形字幕保护与 HDR 亮度压暗 |
+| 在线字幕来源 | 全部 | 射手网(伪) 与 OpenSubtitles 需填写自己的密钥，没有密钥的来源会跳过 |
 | 字幕字体目录 | 空 | 添加本地字体文件夹，直接供字幕加载使用 |
 | HDR 色调映射 | 标准 | 支持 4 种观感、峰值调节、色域模式与实时分屏对比 |
 | 蓝光交互菜单 / 选片交接直放 | 关闭 / 开启 | 需安装「蓝光菜单」扩展；选片后默认切回直放保留增强层 |
@@ -286,16 +288,20 @@
 
 ## 更新日志
 
-### v0.0.21
+### v0.0.22
 
 **新功能**
-- **媒体服务器** 支持播放 Emby、Jellyfin 里的 STRM 影片，包括经过反向代理的；播放不了时会显示是哪个服务器、返回了什么错误
+- **弹幕** 播放器内置弹幕，填写自己的弹幕服务器（兼容 danmu_api）后自动匹配，也可以加载本地 XML 文件；字号、不透明度、速度、显示区域和屏蔽词都能调
+- **在线字幕** 同时搜索迅雷字幕、射手网(伪) 和 OpenSubtitles，在影片详情页或播放器里选用，可以只用这一次，也可以保存
+- **媒体服务器** WebDAV、Emby、Jellyfin、Plex 可以分别设置 User-Agent
+- **macOS** 新增 Intel 版本
 
 **改进与修复**
-- **首页** 一部剧只显示一张海报，点开是包含所有季和集的剧集页；整理视频的上限从 300 个左右提高到 3000 个
-- **首页** 打开剧集或影片时从页面顶部开始显示，返回后回到原来的位置
-- **详情页** 背景图改用 TMDB 原图，大屏幕上更清晰
-- **详情页** 修复「继续播放」显示 00:00 的问题，重启后也能显示上次看到的位置
+- **播放器** 媒体信息新增文件本身的视频、音频码率；开启插帧后分别显示插帧前后的帧率
+- **播放器** 视频统计信息里的「输出」改为「显示器」和「输出方式」
+- **媒体服务器** 修复部分 STRM 链接要求的 User-Agent 没有生效，导致无法播放的问题
+- **设置** 字幕单独成为一页，语言、在线字幕和字体都在这里
+- **性能** 播放时降低片库首页在后台的占用
 
 ---
 

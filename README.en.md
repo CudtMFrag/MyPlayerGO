@@ -11,7 +11,7 @@
     <a href="https://github.com/WhiteBr1ck/MyPlayerGO/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/MyPlayerGO?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/MyPlayerGO?label=License&color=16a34a" height="20" alt="GPL-3.0 License" /></a>
     <img src="https://img.shields.io/badge/Core-mpv%20%2B%20libplacebo-0f172a" height="20" alt="mpv + libplacebo" />
-    <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS%20(Apple%20Silicon)-475569" height="20" alt="Windows 10/11 & macOS Apple Silicon" />
+    <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS-475569" height="20" alt="Windows 10/11 & macOS" />
   </p>
 
   <p><a href="README.md">简体中文</a> | <strong>English</strong></p>
@@ -43,7 +43,8 @@
 - **Network Protocols**: Local folders, SMB, WebDAV, NFS (built-in NFSv3 client—works on Windows Home with no OS setup), SFTP (password or private key), FTP / FTPS, and Jellyfin, Emby, and Plex media servers (with multi-version selection and progress sync).
 - **Poster Wall & Scraping**: Automatic artwork and metadata from TMDB, Bangumi, TVmaze, iTunes, and local NFO files (including romaji anime matching on TMDB), with manual rematch and lock. Global search supports Pinyin, Simplified/Traditional Chinese, typo tolerance, year, `SxxExx`, and online TMDB lookup.
 - **Picture Enhancement**: Tunable HDR tone mapping; live HDR luminance stats with nit readouts right beside peak/min markers, CIE 1976 chromaticity scatter plot, luminance waveform, luminance false color, and gamut false color; optional Anime4K, SDR-to-HDR, and NVIDIA RTX Video Super Resolution / RTX HDR.
-- **Subtitles**: Internal and external ASS, SSA, SRT, VTT, PGS (SUP), and SUB+IDX, with automatic loading of sidecar subtitles next to videos on SMB, WebDAV, NFS, SFTP, and FTP shares; dual subtitles, style overrides, horizontal/vertical scaling, bitmap subtitle position protection, and HDR subtitle dimming. Load local `.ttf / .otf / .ttc / .otc` font folders directly for ASS rendering without installing fonts to the OS.
+- **Subtitles**: Internal and external ASS, SSA, SRT, VTT, PGS (SUP), and SUB+IDX, with automatic loading of sidecar subtitles next to videos on SMB, WebDAV, NFS, SFTP, and FTP shares; dual subtitles, style overrides, horizontal/vertical scaling, bitmap subtitle position protection, and HDR subtitle dimming. Load local `.ttf / .otf / .ttc / .otc` font folders directly for ASS rendering without installing fonts to the OS. Find subtitles online (Xunlei, ASSRT, OpenSubtitles) from a title's page or in the player.
+- **Live Comments (Danmaku)**: Matched automatically from your own danmu_api-compatible server, or loaded from a local XML file, with style, area, blocked words, and delay settings.
 - **Intro & Credits Skip**: Reads media server markers and chapter names to detect intros, recaps, credits, and previews, with one-click skip, auto-skip, and auto-play next episode.
 - **Offline Downloads**: Download files, matching external subtitles, whole seasons, or entire folders (including Blu-ray discs) from SMB, WebDAV, NFS, SFTP, FTP, Jellyfin, Emby, and Plex, with resume, speed limits, and concurrency control. Downloaded titles play from disk while keeping original library progress, with optional pause-while-playing and delete-after-watching.
 - **Live TV (IPTV)**: Remote or local M3U / M3U8 playlists and XMLTV EPG guides with channel groups, favorites, watch history, live Now / Up Next bars, custom User-Agent, and scheduled refresh.
@@ -198,15 +199,15 @@ The API listens on localhost only, never exposes server passwords or secrets by 
 
 ## Installation and Updates
 
-> Platform support: Available for **Windows 10 / 11 (64-bit)** and **macOS (Apple Silicon)**. Windows builds use the system WebView2 runtime (built into Windows 11).
+> Platform support: Available for **Windows 10 / 11 (64-bit)** and **macOS (Apple silicon and Intel)**. Windows builds use the system WebView2 runtime (built into Windows 11).
 
 ### Windows
 
 Download `MyPlayerGO-<version>-windows-x64-setup.exe` from [Releases](https://github.com/WhiteBr1ck/MyPlayerGO/releases) and finish the three-step installer (Options, Installing, Done). It installs per-user by default with no admin prompt, offers optional video/audio file associations, and launches a short first-run setup guide for appearance, account, and media servers.
 
-### macOS (Apple Silicon)
+### macOS
 
-Download `MyPlayerGO-<version>-macos-arm64.dmg` from [Releases](https://github.com/WhiteBr1ck/MyPlayerGO/releases) and drag **MyPlayerGO.app** into **Applications**.
+Download `MyPlayerGO-<version>-macos-arm64.dmg` (Apple silicon) or `MyPlayerGO-<version>-macos-x64.dmg` (Intel) from [Releases](https://github.com/WhiteBr1ck/MyPlayerGO/releases) and drag **MyPlayerGO.app** into **Applications**.
 
 > macOS builds are not Apple-notarized yet: if first launch is blocked, open **System Settings › Privacy & Security** and click **Open Anyway**. If macOS reports the app as damaged, run:
 > ```bash
@@ -259,6 +260,7 @@ All settings are organized into 10 live-updating categories with cross-category 
 | Seek Forward / Back Step | `10 s` / `10 s` | Custom step duration and optional keyframe seeking |
 | Preferred Audio / Subtitles | Original / zh-Hans→zh-Hant→en | Matches track languages in order and auto-loads external subtitles |
 | Subtitle Styling & HDR Dimming | Bottom / On | Dual subtitles, ASS overrides, bitmap position protection, and HDR glare reduction |
+| Online Subtitle Sources | All | ASSRT and OpenSubtitles need your own key; sources without one are skipped |
 | Subtitle Font Folders | Empty | Add local font directories for direct ASS font matching |
 | HDR Tone Mapping | Standard | 4 looks, peak brightness, gamut mode, and live split comparison |
 | Blu-ray Menus / Direct Handoff | Off / On | Requires Blu-ray Menu extension; hands back to direct playback after menu selection to keep enhancement layers |
@@ -292,16 +294,20 @@ All settings are organized into 10 live-updating categories with cross-category 
 
 ## Changelog
 
-### v0.0.21
+### v0.0.22
 
 **Features**
-- **Media servers** STRM items on Emby and Jellyfin now play, including behind a reverse proxy; when one can't, the message says which server answered and with what error
+- **Live comments** The player shows live comments (danmaku) from your own server (danmu_api compatible), matched automatically, or from a local XML file; size, opacity, speed, area and blocked words can be set
+- **Online subtitles** Searches Xunlei, ASSRT and OpenSubtitles together, from a title's page or in the player; use one just this time or save it
+- **Media servers** WebDAV, Emby, Jellyfin and Plex servers can each have their own User-Agent
+- **macOS** An Intel version
 
 **Improvements & Fixes**
-- **Home** A series is one poster that opens a page with all its seasons and episodes; the limit on videos read rises from about 300 to 3000
-- **Home** A series or film opens at the top of its page, and going back returns to where you were
-- **Details page** Backdrops use TMDB's original images, sharper on large screens
-- **Details page** Fixed Resume showing 00:00; the last position is also shown after a restart
+- **Player** Media info shows the file's own video and audio bitrates; with interpolation on, the frame rate before and after it
+- **Player** In the video stats, Output is now Display and Output Driver
+- **Media servers** Fixed STRM links that need a certain User-Agent not playing
+- **Settings** Subtitles have a page of their own: languages, online subtitles and fonts
+- **Performance** The library's home page uses less while a video plays
 
 ---
 
