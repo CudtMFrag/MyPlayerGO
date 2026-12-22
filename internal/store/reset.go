@@ -21,7 +21,7 @@ var resetScopes = map[string][]string{
 		"seekForwardSec", "seekBackSec", "seekShortSec", "seekLongSec", "keyframeSeek",
 		"skipAutoIntro", "skipAutoOutro", "skipNext",
 		"hwdecMode", "rememberProgress", "hideHdrSplash", "ticketPromptOff", "multiInstance", "endAction", "scrubPreview", "showNetSpeed", "fullscreenHideChrome",
-		"subFindSource", "danmakuOff", "danmaku",
+		"subFindOff", "danmakuOff", "danmaku",
 		"screenshotButton", "screenshotMode", "screenshotFolder", "screenshotCopy",
 	},
 	"fonts": {"fallbackFont"},

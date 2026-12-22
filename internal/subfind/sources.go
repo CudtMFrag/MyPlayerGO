@@ -19,6 +19,12 @@ import (
 )
 
 // The sources. The last two need the user's own key.
+// Sources is every source, in the order shown.
+var Sources = []string{Xunlei, Assrt, OpenSub}
+
+// NeedsKey: the source works only with a key of the user's.
+func NeedsKey(source string) bool { return source != Xunlei }
+
 const (
 	Xunlei  = "xunlei"
 	Assrt   = "assrt"         // 射手网(伪), https://assrt.net/api/doc
@@ -68,11 +74,12 @@ func Search(ctx context.Context, source, key string, q Query, f Film) ([]Result,
 	}
 	out := []Result{}
 	for _, r := range l {
+		r.ID, r.Source = source+":"+r.ID, source
 		if rank(&r, f) {
 			out = append(out, r)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].score > out[j].score })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Score > out[j].Score })
 	return out, nil
 }
 
@@ -197,7 +204,7 @@ func assrtFile(ctx context.Context, key string, id int64, f Film) ([]byte, strin
 		if !rank(&r, f) {
 			return
 		}
-		if s := r.score + 100; s > score {
+		if s := r.Score + 100; s > score {
 			best, score, ext = addr, s, e
 		}
 	}

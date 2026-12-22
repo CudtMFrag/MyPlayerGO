@@ -11,6 +11,7 @@ import { EnhancePanel } from './EnhancePanel';
 import { ChannelsCard } from './LiveBar';
 import { DanmakuCard } from './DanmakuCard';
 import { SubTranslatePanel } from './SubTranslatePanel';
+import { OnlineSubsPanel } from './OnlineSubsPanel';
 import { AspectPanel, AudioOutputPanel, ChaptersPanel, ChoiceRow, InfoPanel, PicturePanel, SubtitleStylePanel } from './PlayerPanels';
 import { useT, type MessageKey } from '../../i18n';
 
@@ -18,7 +19,7 @@ export const SPEED_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const SPEED_MIN = 0.25;
 const SPEED_MAX = 3;
 /** Each menu's width: the small cards, and the wider panels. */
-const CARD_W: Record<CardKind, number> = { speed: 300, subtitle: 344, audio: 344, picture: 364, aspect: 300, chapters: 336, info: 356, enhance: 364, channels: 372, danmaku: 344 };
+const CARD_W: Record<CardKind, number> = { speed: 300, subtitle: 356, audio: 344, picture: 364, aspect: 300, chapters: 336, info: 356, enhance: 364, channels: 372, danmaku: 344 };
 const LABEL_KEY: Record<CardKind, MessageKey> = {
   speed: 'player.cards.speed',
   subtitle: 'player.cards.subtitle',
@@ -214,10 +215,17 @@ const TrackCard: React.FC<{ ctl: PlayerController; kind: 'sub' | 'audio'; maxH: 
   const tr = useT();
   const [more, setMore] = useState(false);
   const [translate, setTranslate] = useState(false);
+  const [online, setOnline] = useState(false);
   const s = ctl.snap;
   const tracks: MpvTrack[] = s.tracks.filter((t) => t.type === kind);
   const current = kind === 'sub' ? s.subId : s.audioId;
   const isSub = kind === 'sub';
+  if (online)
+    return (
+      <div key="online" className="card-page" data-dir="in">
+        <OnlineSubsPanel maxH={maxH} onBack={() => setOnline(false)} />
+      </div>
+    );
   if (translate)
     return (
       <div key="translate" className="card-page" data-dir="in">
@@ -246,8 +254,18 @@ const TrackCard: React.FC<{ ctl: PlayerController; kind: 'sub' | 'audio'; maxH: 
         ))}
         {tracks.length === 0 && <div className="t-xs px-3 py-3 text-white/45">{isSub ? tr('player.tracksCard.noEmbeddedSub') : tr('player.tracksCard.noAudio')}</div>}
       </div>
-      {isSub && ctl.kind === 'mpv' && tracks.some((t) => !t.image) && (
+      {isSub && ctl.kind === 'mpv' && !s.live && !s.discMenuMode && (
         <div className="shrink-0 px-1.5 pt-1">
+          <button type="button" className="card-row" onClick={() => setOnline(true)}>
+            <span className="t-base min-w-0 flex-1 truncate font-medium text-white">{tr('onlineSubs.title')}</span>
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center text-white/55">
+              <Glyph name="chevron-right" size={13} strokeWidth={2} />
+            </span>
+          </button>
+        </div>
+      )}
+      {isSub && ctl.kind === 'mpv' && tracks.some((t) => !t.image) && (
+        <div className="shrink-0 px-1.5">
           <button type="button" className="card-row" onClick={() => setTranslate(true)}>
             <span className="t-base min-w-0 flex-1 truncate font-medium text-white">{tr('subTrans.title')}</span>
             <span className="flex h-5 w-5 shrink-0 items-center justify-center text-white/55">

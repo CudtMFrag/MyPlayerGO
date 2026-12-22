@@ -1772,6 +1772,21 @@ func (c *Controller) SetTrack(kind string, id int) error {
 	return c.send("set_property", prop, id)
 }
 
+// RemoveSubtitlesIn takes away the external subtitles whose files are in dir.
+func (c *Controller) RemoveSubtitlesIn(dir string) {
+	c.mu.Lock()
+	var ids []int
+	for _, t := range c.snap.Tracks {
+		if rel, err := filepath.Rel(dir, filepath.FromSlash(t.ExternalFile)); t.Type == "sub" && t.External && t.ExternalFile != "" && err == nil && filepath.IsLocal(rel) {
+			ids = append(ids, t.ID)
+		}
+	}
+	c.mu.Unlock()
+	for _, id := range ids {
+		_ = c.send("sub-remove", id)
+	}
+}
+
 func (c *Controller) AddSubtitle(subPath string) error {
 	ext := strings.ToLower(filepath.Ext(subPath))
 	if ext == ".ass" || ext == ".ssa" {

@@ -258,7 +258,7 @@ export const Badge: React.FC<BadgeProps> = ({ children, tone = 'neutral', darkSu
 interface SettingRowProps {
   label: string;
   meta?: string;
-  description?: string;
+  description?: React.ReactNode;
   icon?: IconName;
   control: React.ReactNode;
   last?: boolean;

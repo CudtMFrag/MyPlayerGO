@@ -33,9 +33,10 @@ var ErrNotSubtitle = errors.New("not a subtitle file")
 
 // Result is one subtitle found.
 type Result struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Ext  string `json:"ext"`
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	Name   string `json:"name"`
+	Ext    string `json:"ext"`
 	// Lang is "zh-Hans", "zh-Hant", "en", or "" when it isn't said.
 	Lang string `json:"lang"`
 	// DurationSec is when its last line ends, 0 unknown.
@@ -43,8 +44,10 @@ type Result struct {
 	// Best: its length and episode fit the film.
 	Best bool `json:"best"`
 
-	score float64
-	get   func(ctx context.Context) (data []byte, ext string, err error)
+	// Score sorts the results of several sources together.
+	Score float64 `json:"score"`
+
+	get func(ctx context.Context) (data []byte, ext string, err error)
 }
 
 // Film is what the subtitle is for.
@@ -96,6 +99,9 @@ func searchXunlei(ctx context.Context, q string) ([]Result, error) {
 		seen[d.GCID] = true
 		r := Result{ID: d.GCID, Name: strings.TrimSpace(d.Name), Ext: ext, DurationSec: math.Round(d.Duration / 1000)}
 		r.Lang = langOf(d.Languages, r.Name)
+		if r.DurationSec == 0 {
+			r.Score = -15 // the service couldn't read it: often a broken file
+		}
 		r.get = func(ctx context.Context) ([]byte, string, error) {
 			b, err := download(ctx, d.URL)
 			return b, ext, err
@@ -149,12 +155,12 @@ func rank(r *Result, f Film) bool {
 		g := scrape.ParseName(r.Name + ".mkv")
 		switch {
 		case inRange(r.Name, f.Episode) && (g.Season == 0 || f.Season == 0 || g.Season == f.Season):
-			r.score += 20 // a pack it is in
+			r.Score += 20 // a pack it is in
 			fits = false
 		case g.Episode > 0 && (g.Episode != f.Episode || g.Season > 0 && f.Season > 0 && g.Season != f.Season):
 			return false
 		case g.Episode == f.Episode:
-			r.score += 40
+			r.Score += 40
 		default:
 			fits = false // it doesn't say
 		}
@@ -165,9 +171,9 @@ func rank(r *Result, f Film) bool {
 		off := f.DurationSec - r.DurationSec
 		switch {
 		case off >= -5 && off <= math.Max(120, f.DurationSec*0.08):
-			r.score += 30
+			r.Score += 30
 		case off < -60 || off > f.DurationSec*0.35:
-			r.score -= 30
+			r.Score -= 30
 			fits = false
 		default:
 			fits = false
@@ -175,12 +181,12 @@ func rank(r *Result, f Film) bool {
 	} else {
 		fits = false
 	}
-	r.score += 30 * overlap(f.File, r.Name)
+	r.Score += 30 * overlap(f.File, r.Name)
 	switch r.Lang {
 	case "zh-Hans":
-		r.score += 6
+		r.Score += 6
 	case "zh-Hant":
-		r.score += 4
+		r.Score += 4
 	}
 	r.Best = fits
 	return true

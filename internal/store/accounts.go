@@ -57,7 +57,7 @@ var settingScopes = map[string]Scope{
 	"scrubPreview": ScopeAccount, "frameThumbs": ScopeAccount, "showNetSpeed": ScopeAccount, "hideHdrSplash": ScopeAccount, "ticketPromptOff": ScopeAccount,
 	"screenshotButton": ScopeAccount, "fullscreenHideChrome": ScopeAccount, "screenshotMode": ScopeAccount, "screenshotCopy": ScopeAccount,
 	"subTransLang": ScopeAccount, "subTransBoth": ScopeAccount,
-	"subFindSource": ScopeAccount, "danmakuOff": ScopeAccount, "danmaku": ScopeAccount,
+	"subFindOff": ScopeAccount, "danmakuOff": ScopeAccount, "danmaku": ScopeAccount,
 	"blurayMenuEnabled": ScopeAccount, "discMenuKeep": ScopeAccount,
 	// Scraping and search preferences (their caches are this PC's).
 	"scrapeEnabled": ScopeAccount, "scrapeAuto": ScopeAccount, "scrapeNfoOnline": ScopeAccount, "scrapeProviders": ScopeAccount, "scrapeLanguage": ScopeAccount, "scrapeRegion": ScopeAccount,

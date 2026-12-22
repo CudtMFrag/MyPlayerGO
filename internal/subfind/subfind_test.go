@@ -41,7 +41,7 @@ func TestSearch(t *testing.T) {
 	}
 	var ids []string
 	for _, r := range list {
-		ids = append(ids, r.ID)
+		ids = append(ids, strings.TrimPrefix(r.ID, "xunlei:"))
 	}
 	if len(ids) != 3 || ids[0] != "good" || ids[1] != "html" || ids[2] != "far" {
 		t.Fatalf("order %v", ids)

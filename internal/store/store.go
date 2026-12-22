@@ -401,11 +401,11 @@ type SoftwareSettings struct {
 	SubTransKey      string `json:"subTransKey"`
 	SubTransLang     string `json:"subTransLang"`
 	SubTransBoth     bool   `json:"subTransBoth"`
-	// 在线字幕 (service/onlinesubs.go): where to look ("" or "xunlei",
-	// "assrt", "opensubtitles") and the user's keys for the last two.
-	SubFindSource string `json:"subFindSource,omitempty"`
-	AssrtKey      string `json:"assrtKey,omitempty"`
-	OpenSubKey    string `json:"openSubKey,omitempty"`
+	// 在线字幕 (service/onlinesubs.go): the sources not looked in (all are,
+	// by default, those with a key once it is set) and the user's keys.
+	SubFindOff []string `json:"subFindOff,omitempty"`
+	AssrtKey   string   `json:"assrtKey,omitempty"`
+	OpenSubKey string   `json:"openSubKey,omitempty"`
 	// 弹幕 (service/danmaku.go): the server's address (its token is part of
 	// it), whether it is switched off, and how the comments look.
 	DanmakuServer string       `json:"danmakuServer,omitempty"`

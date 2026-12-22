@@ -230,9 +230,12 @@ export interface OnlineSubState {
   name: string;
   temp: boolean;
 }
-export type OnlineSubSource = 'xunlei' | 'assrt' | 'opensubtitles';
+export type OnlineSubSourceId = 'xunlei' | 'assrt' | 'opensubtitles';
 export interface OnlineSub {
   id: string;
+  source: OnlineSubSourceId;
+  /** Orders the results of all sources together. */
+  score: number;
   name: string;
   ext: string;
   lang: string;
@@ -309,10 +312,13 @@ export const desktopBridge = {
   mediaFacts: (serverId: string, paths: string[]) => rpc<Record<string, import('./facts').VideoFacts>>('MediaFacts', serverId, paths),
   revealInExplorer: (path: string) => rpc<void>('RevealInExplorer', path),
   onlineSubState: (f: OnlineSubFilm) => rpc<OnlineSubState>('OnlineSubState', f),
-  onlineSubSearch: (f: OnlineSubFilm, query: string) => rpc<{ source: OnlineSubSource; needKey: boolean; query: string; list: OnlineSub[] }>('OnlineSubSearch', f, query),
-  onlineSubSources: () => rpc<{ source: OnlineSubSource; assrt: boolean; opensubtitles: boolean }>('OnlineSubSources'),
-  onlineSubSetSource: (src: OnlineSubSource) => rpc<void>('OnlineSubSetSource', src),
-  onlineSubSetKey: (src: OnlineSubSource, key: string) => rpc<void>('OnlineSubSetKey', src, key),
+  onlineSubSearch: (f: OnlineSubFilm, query: string, src: OnlineSubSourceId) => rpc<{ query: string; list: OnlineSub[] }>('OnlineSubSearch', f, query, src),
+  onlineSubSources: () => rpc<{ id: OnlineSubSourceId; ready: boolean; on: boolean }[]>('OnlineSubSources'),
+  onlineSubSetSource: (src: OnlineSubSourceId, on: boolean) => rpc<void>('OnlineSubSetSource', src, on),
+  /** The playing film (no path: it takes no subtitles from outside). */
+  onlineSubPlaying: () => rpc<OnlineSubFilm>('OnlineSubPlaying'),
+  /** Shows one over the playing film at once. */
+  onlineSubApply: (id: string, save: boolean) => rpc<{ place: '' | 'beside' | 'app'; name: string }>('OnlineSubApply', id, save),
   onlineSubUse: (f: OnlineSubFilm, id: string) => rpc<void>('OnlineSubUse', f, id),
   onlineSubSave: (f: OnlineSubFilm, id: string) => rpc<{ place: 'beside' | 'app'; name: string }>('OnlineSubSave', f, id),
   onlineSubForget: (f: OnlineSubFilm) => rpc<void>('OnlineSubForget', f),

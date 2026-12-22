@@ -1098,6 +1098,46 @@ const SUBTRANS_PROTOCOLS = [
   { value: 'gemini', label: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta' },
 ];
 
+/** 在线字幕: the keys of the sources that need one. */
+const OnlineSubKeys: React.FC = () => {
+  const tr = useT();
+  const { settings, updateSettings } = useApp();
+  const [shown, setShown] = useState<string | null>(null);
+  const row = (key: 'assrtKey' | 'openSubKey', label: string, page: string, last = false) => (
+    <SettingRow
+      icon="password"
+      label={label}
+      last={last}
+      description={
+        <button type="button" className="underline-offset-2 hover:underline" onClick={() => void desktopBridge.openExternal(page).catch(() => {})}>
+          {tr('onlineSubs.getKey')}
+        </button>
+      }
+      control={
+        <TextField
+          mono
+          containerClassName="w-[280px]"
+          aria-label={label}
+          type={shown === key ? 'text' : 'password'}
+          value={settings[key] ?? ''}
+          onChange={(e) => updateSettings({ [key]: e.target.value.trim() })}
+          trailing={
+            <button type="button" aria-label={shown === key ? tr('common.hide') : tr('common.show')} onClick={() => setShown((v) => (v === key ? null : key))} style={{ color: 'var(--ink-3)' }}>
+              <Glyph name={shown === key ? 'eye-off' : 'eye'} size={14} />
+            </button>
+          }
+        />
+      }
+    />
+  );
+  return (
+    <SettingGroup title={tr('onlineSubs.title')}>
+      {row('assrtKey', tr('onlineSubs.assrtKey'), 'https://assrt.net/usercp.php')}
+      {row('openSubKey', tr('onlineSubs.openSubKey'), 'https://www.opensubtitles.com/consumers', true)}
+    </SettingGroup>
+  );
+};
+
 /** 字幕翻译: who translates, into what, and 卸载. */
 const SubTransSheet: React.FC<{ open: boolean; onClose: () => void; ext?: ExtensionItem }> = ({ open, onClose, ext }) => {
   const tr = useT();
@@ -1832,6 +1872,7 @@ export const SettingsView: React.FC = () => {
               />
               <SettingRow icon="folder-open" label={tr('settings.playback.autoExternalSubLabel')} last control={<Switch checked={settings.autoLoadExternalSub} onChange={(autoLoadExternalSub) => updateSettings({ autoLoadExternalSub })} ariaLabel={tr('settings.playback.autoExternalSubAria')} />} />
             </SettingGroup>
+            <OnlineSubKeys />
             <SettingGroup title={tr('settings.playback.groupSeek')}>
               <SettingRow
                 icon="fast-forward"

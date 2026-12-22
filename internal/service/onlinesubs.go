@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -77,6 +78,12 @@ type onlineSub struct {
 var onlineSubs struct {
 	sync.Mutex
 	found map[string]subfind.Result
+	got   map[string]gotSub // the last ones downloaded
+}
+
+type gotSub struct {
+	r subfind.Result
+	b []byte
 }
 
 func (a *AppAPI) onlineSubDir() string { return filepath.Join(a.store.DataDir, "onlinesubs") }
@@ -128,6 +135,13 @@ func (a *AppAPI) dropTempSubs() {
 	}
 	if len(m) != n {
 		_ = a.writeOnlineSubIndex(m)
+	}
+	// Folders nothing points at: mpv still had the file open when it went.
+	es, _ := os.ReadDir(a.onlineSubDir())
+	for _, e := range es {
+		if _, ok := m[e.Name()]; e.IsDir() && !ok {
+			_ = os.RemoveAll(filepath.Join(a.onlineSubDir(), e.Name()))
+		}
 	}
 }
 
@@ -208,13 +222,11 @@ func onlineSubQuery(f OnlineSubFilm) string {
 	return title
 }
 
-// OnlineSubSearch looks for f's subtitles: under query, or under its title
-// (then its original title, when the first finds nothing).
-func (a *AppAPI) OnlineSubSearch(f OnlineSubFilm, query string) (OnlineSubFound, error) {
-	src, key := a.onlineSubSource()
-	if key == "" && src != subfind.Xunlei {
-		return OnlineSubFound{Source: src, NeedKey: true, List: []subfind.Result{}}, nil
-	}
+// OnlineSubSearch looks for f's subtitles in one source (the page asks
+// them all at once and shows each answer as it comes): under query, or
+// under its title, then its original title when the first finds nothing.
+func (a *AppAPI) OnlineSubSearch(f OnlineSubFilm, query, src string) (OnlineSubFound, error) {
+	key := a.onlineSubKeyOf(src)
 	query = strings.TrimSpace(query)
 	if f.Episode == 0 && f.File != "" {
 		if g := scrape.ParseName(f.File); g.Episode > 0 {
@@ -235,7 +247,7 @@ func (a *AppAPI) OnlineSubSearch(f OnlineSubFilm, query string) (OnlineSubFound,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	out := OnlineSubFound{Source: src, Query: tries[0].Text, List: []subfind.Result{}}
+	out := OnlineSubFound{Query: tries[0].Text, List: []subfind.Result{}}
 	for _, q := range tries {
 		l, err := subfind.Search(ctx, src, key, q, film)
 		if err != nil {
@@ -247,7 +259,9 @@ func (a *AppAPI) OnlineSubSearch(f OnlineSubFilm, query string) (OnlineSubFound,
 		}
 	}
 	onlineSubs.Lock()
-	onlineSubs.found = map[string]subfind.Result{}
+	if onlineSubs.found == nil || len(onlineSubs.found) > 2000 {
+		onlineSubs.found = map[string]subfind.Result{}
+	}
 	for _, r := range out.List {
 		onlineSubs.found[r.ID] = r
 	}
@@ -255,16 +269,16 @@ func (a *AppAPI) OnlineSubSearch(f OnlineSubFilm, query string) (OnlineSubFound,
 	return out, nil
 }
 
-// onlineSubSource is where to look, with the user's key for it.
-func (a *AppAPI) onlineSubSource() (src, key string) {
+// onlineSubKeyOf is the user's key for a source.
+func (a *AppAPI) onlineSubKeyOf(src string) string {
 	s := a.store.Snapshot().Settings
-	switch s.SubFindSource {
+	switch src {
 	case subfind.Assrt:
-		return subfind.Assrt, strings.TrimSpace(s.AssrtKey)
+		return strings.TrimSpace(s.AssrtKey)
 	case subfind.OpenSub:
-		return subfind.OpenSub, strings.TrimSpace(s.OpenSubKey)
+		return strings.TrimSpace(s.OpenSubKey)
 	}
-	return subfind.Xunlei, ""
+	return ""
 }
 
 func onlineSubErr(err error, other string) error {
@@ -281,47 +295,52 @@ func onlineSubErr(err error, other string) error {
 	return &vfs.UserError{Message: i18n.T(other), Detail: err.Error()}
 }
 
-// OnlineSubSources is the choice of sources: the one in use, and which of
-// those that need a key have one (never the keys themselves).
-type OnlineSubSources struct {
-	Source  string `json:"source"`
-	Assrt   bool   `json:"assrt"`
-	OpenSub bool   `json:"opensubtitles"`
+// OnlineSubSource is one place to look in. Ready: it needs no key, or has
+// one. On: the user hasn't switched it off.
+type OnlineSubSource struct {
+	ID    string `json:"id"`
+	Ready bool   `json:"ready"`
+	On    bool   `json:"on"`
 }
 
-func (a *AppAPI) OnlineSubSources() OnlineSubSources {
-	src, _ := a.onlineSubSource()
-	s := a.store.Snapshot().Settings
-	return OnlineSubSources{Source: src, Assrt: strings.TrimSpace(s.AssrtKey) != "", OpenSub: strings.TrimSpace(s.OpenSubKey) != ""}
+// OnlineSubSources lists the sources.
+func (a *AppAPI) OnlineSubSources() []OnlineSubSource {
+	off := a.store.Snapshot().Settings.SubFindOff
+	out := []OnlineSubSource{}
+	for _, s := range subfind.Sources {
+		out = append(out, OnlineSubSource{ID: s, Ready: !subfind.NeedsKey(s) || a.onlineSubKeyOf(s) != "", On: !slices.Contains(off, s)})
+	}
+	return out
 }
 
-// OnlineSubSetSource picks the source to look in.
-func (a *AppAPI) OnlineSubSetSource(src string) error {
-	if src != subfind.Assrt && src != subfind.OpenSub {
-		src = ""
+// OnlineSubSetSource switches a source on or off.
+func (a *AppAPI) OnlineSubSetSource(src string, on bool) error {
+	if !slices.Contains(subfind.Sources, src) {
+		return nil
 	}
 	defer a.settingsChanged("")
-	return a.store.Update(func(st *store.State) { st.Settings.SubFindSource = src })
-}
-
-// OnlineSubSetKey keeps the user's key for a source ("" removes it).
-func (a *AppAPI) OnlineSubSetKey(src, key string) error {
-	key = strings.TrimSpace(key)
-	defer a.settingsChanged("")
 	return a.store.Update(func(st *store.State) {
-		switch src {
-		case subfind.Assrt:
-			st.Settings.AssrtKey = key
-		case subfind.OpenSub:
-			st.Settings.OpenSubKey = key
+		off := []string{} // a new list: snapshots share the old one
+		for _, s := range st.Settings.SubFindOff {
+			if s != src {
+				off = append(off, s)
+			}
 		}
+		if !on {
+			off = append(off, src)
+		}
+		st.Settings.SubFindOff = off
 	})
 }
 
 func (a *AppAPI) fetchOnlineSub(id string) (subfind.Result, []byte, error) {
 	onlineSubs.Lock()
 	r, ok := onlineSubs.found[id]
+	got, have := onlineSubs.got[id]
 	onlineSubs.Unlock()
+	if have { // used, then saved: a service may count every download
+		return got.r, got.b, nil
+	}
 	if !ok {
 		return r, nil, errors.New(i18n.T("svc.err.onlineSubGone"))
 	}
@@ -331,6 +350,12 @@ func (a *AppAPI) fetchOnlineSub(id string) (subfind.Result, []byte, error) {
 	if err != nil {
 		return r, nil, onlineSubErr(err, "svc.err.onlineSubGet")
 	}
+	onlineSubs.Lock()
+	if onlineSubs.got == nil || len(onlineSubs.got) >= 20 {
+		onlineSubs.got = map[string]gotSub{}
+	}
+	onlineSubs.got[id] = gotSub{r, b}
+	onlineSubs.Unlock()
 	return r, b, nil
 }
 
@@ -433,4 +458,54 @@ func (a *AppAPI) OnlineSubForget(f OnlineSubFilm) error {
 	_ = os.RemoveAll(filepath.Join(a.onlineSubDir(), k))
 	delete(m, k)
 	return a.writeOnlineSubIndex(m)
+}
+
+/* ---------- While it plays ---------- */
+
+func (a *AppAPI) onlineSubPlaying() (OnlineSubFilm, bool) {
+	s := a.mpv.Snapshot()
+	req := a.mpv.CurrentRequest()
+	if !s.Running || s.Path == "" || s.Live || s.Audio || req.DiscDevice != "" || req.BlurayMenu {
+		return OnlineSubFilm{}, false
+	}
+	d := a.dmIdentify(req, s.Duration)
+	display := req.DisplayPath
+	if display == "" {
+		display = req.Path
+	}
+	return OnlineSubFilm{
+		ServerID: req.ServerID, Path: display, ItemID: req.ReportItemID, File: d.name,
+		Title: d.title, Year: d.year, Season: d.season, Episode: d.episode, DurationSec: s.Duration,
+	}, true
+}
+
+// OnlineSubPlaying is the playing film, to look its subtitles up (no path:
+// it takes none, a disc or a channel).
+func (a *AppAPI) OnlineSubPlaying() OnlineSubFilm {
+	f, _ := a.onlineSubPlaying()
+	return f
+}
+
+// OnlineSubApply shows the subtitle found as id over the playing film at
+// once, in place of one tried before; save keeps it as OnlineSubSave does.
+func (a *AppAPI) OnlineSubApply(id string, save bool) (OnlineSubSaved, error) {
+	f, ok := a.onlineSubPlaying()
+	if !ok {
+		return OnlineSubSaved{}, errors.New(i18n.T("svc.err.onlineSubGone"))
+	}
+	r, b, err := a.fetchOnlineSub(id)
+	if err != nil {
+		return OnlineSubSaved{}, err
+	}
+	a.mpv.RemoveSubtitlesIn(a.onlineSubDir())
+	if err := a.keepOnlineSub(f, r, b, true); err != nil {
+		return OnlineSubSaved{}, err
+	}
+	if err := a.mpv.AddSubtitle(filepath.Join(a.onlineSubDir(), f.key(), subFileName(r))); err != nil {
+		return OnlineSubSaved{}, err
+	}
+	if !save {
+		return OnlineSubSaved{}, nil
+	}
+	return a.OnlineSubSave(f, id)
 }

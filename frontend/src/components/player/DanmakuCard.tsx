@@ -161,7 +161,7 @@ const ServerForm: React.FC<{ onDone?: () => void }> = ({ onDone }) => {
         </div>
         <div className="flex items-center justify-between gap-3">
           <span className="t-xs min-w-0 leading-[1.6]" style={{ color: err ? '#ffb86b' : 'rgba(255,255,255,0.5)' }}>
-            {err || tr('danmaku.serverHint')}
+            {err}
           </span>
           <Pill type="submit" busy={busy}>
             {tr('danmaku.connect')}
