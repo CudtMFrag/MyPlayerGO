@@ -297,10 +297,10 @@ All settings are organized into 10 live-updating categories with cross-category 
 **Features**
 - **Watched** Videos played to the end are marked as watched, with a check on their posters; mark them by hand from the menu or the details page, or a whole series at once. Marks stay when the play history is cleared, and sync with the account
 - **Subtitle translation** New extension: translates external subtitles and text subtitles inside MKV files into 13 languages, with the original shown too if you like; uses Microsoft or your own AI service (OpenAI, Anthropic or Gemini format)
-- **Frame interpolation** New in the Picture Enhancement extension, off by default: Any GPU works on every graphics card, and on AMD cards the driver can double the frame rate
+- **Frame interpolation** New in the Picture Enhance extension, off by default: Any GPU works on every graphics card, and on AMD cards the driver can double the frame rate
 
 **Improvements & Fixes**
-- **Files** Show in Explorer opened the Documents folder when the path had spaces
+- **Files** Fixed Reveal in Explorer opening the Documents folder when the path had spaces
 
 ---
 
