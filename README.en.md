@@ -41,8 +41,9 @@
   - **HDR & Dolby Vision**: HDR10, HDR10+, HLG, and Dolby Vision (Profiles 4, 5, 7, and 8, including dual-layer Profile 7 FEL / MEL), with native HDR output on Windows and macOS XDR displays.
   - **Audio Formats**: Lossless and Hi-Res audio (FLAC, ALAC, WAV, AIFF, APE, WavPack, DSD DSF/DFF) plus MP3, AAC, Opus, Ogg, and WMA.
 - **Network Protocols**: Local folders, SMB, WebDAV, NFS (built-in NFSv3 client—works on Windows Home with no OS setup), SFTP (password or private key), FTP / FTPS, and Jellyfin, Emby, and Plex media servers (with multi-version selection and progress sync).
+- **Cloud Drives**: With the Cloud Drives extension, sign in to Quark, 115, Baidu, Aliyun Drive, Tianyi, 123, and UC, then browse, scrape, and play like a network share; More Drives adds OneDrive, China Mobile Cloud, Thunder, and others. Sign-ins stay on this computer and are never synced.
 - **Poster Wall & Scraping**: Automatic artwork and metadata from TMDB, Bangumi, TVmaze, iTunes, and local NFO files (including romaji anime matching on TMDB), with manual rematch and lock. Global search supports Pinyin, Simplified/Traditional Chinese, typo tolerance, year, `SxxExx`, and online TMDB lookup.
-- **Picture Enhancement**: Tunable HDR tone mapping; live HDR luminance stats with nit readouts right beside peak/min markers, CIE 1976 chromaticity scatter plot, luminance waveform, luminance false color, and gamut false color; optional Anime4K, SDR-to-HDR, and NVIDIA RTX Video Super Resolution / RTX HDR.
+- **Picture Enhancement**: Tunable HDR tone mapping; live HDR luminance stats with nit readouts right beside peak/min markers, CIE 1976 chromaticity scatter plot, luminance waveform, luminance false color, and gamut false color; optional Anime4K, SDR-to-HDR, NVIDIA RTX Video Super Resolution / RTX HDR, and NVIDIA AI interpolation.
 - **Subtitles**: Internal and external ASS, SSA, SRT, VTT, PGS (SUP), and SUB+IDX, with automatic loading of sidecar subtitles next to videos on SMB, WebDAV, NFS, SFTP, and FTP shares; dual subtitles, style overrides, horizontal/vertical scaling, bitmap subtitle position protection, and HDR subtitle dimming. Load local `.ttf / .otf / .ttc / .otc` font folders directly for ASS rendering without installing fonts to the OS. Find subtitles online (Xunlei, ASSRT, OpenSubtitles) from a title's page or in the player.
 - **Live Comments (Danmaku)**: Matched automatically from your own danmu_api-compatible server, or loaded from a local XML file, with style, area, blocked words, and delay settings.
 - **Intro & Credits Skip**: Reads media server markers and chapter names to detect intros, recaps, credits, and previews, with one-click skip, auto-skip, and auto-play next episode.
@@ -169,6 +170,8 @@
 | Blu-ray Menu | Interaction | ~45 MB | Full interactive BDMV / ISO Blu-ray menus (includes libbluray BD-J and runtime) |
 | Picture Enhancement | Quality | ~0.3 MB | Unlocks Anime4K, SDR-to-HDR, HDR-to-SDR tuning, and NVIDIA RTX / Intel upscaling |
 | HDR Analysis | Pro | ~0.2 MB | Real-time luminance stats (with peak/min nit readouts), CIE 1976 gamut plot, waveform scope, luminance false color, and gamut false color |
+| Cloud Drives | Interaction | ~60 MB | Sign in to Quark, 115, Baidu, Aliyun, Tianyi, 123, UC and other drives and play from them (holds the official OpenList, which runs on this computer only) |
+| NVIDIA AI Interpolation | Quality | ~8 MB | Frame interpolation on RTX 40 / 50 cards, Windows only; about 179 MB more comes from NVIDIA after accepting its license |
 
 > Extensions install on demand from **Settings › Extensions**. Installed extensions update automatically in the background when a new version is out (waiting until playback ends if a video is playing), and auto-updates can be turned off in Settings.
 
@@ -294,20 +297,16 @@ All settings are organized into 10 live-updating categories with cross-category 
 
 ## Changelog
 
-### v0.0.22
+### v0.0.23
 
 **Features**
-- **Live comments** The player shows live comments (danmaku) from your own server (danmu_api compatible), matched automatically, or from a local XML file; size, opacity, speed, area and blocked words can be set
-- **Online subtitles** Searches Xunlei, ASSRT and OpenSubtitles together, from a title's page or in the player; use one just this time or save it
-- **Media servers** WebDAV, Emby, Jellyfin and Plex servers can each have their own User-Agent
-- **macOS** An Intel version
+- **Cloud drives** A new extension: Quark, 115, Baidu, Aliyun Drive, Tianyi, 123 and UC, browsed and played like a network share once signed in; More Drives adds OneDrive, China Mobile Cloud, Thunder and others. Sign-ins stay on this computer
+- **NVIDIA AI interpolation** A new extension: in-between frames made by the AI of RTX 40 and 50 cards, 2×, or 4× up to 1080p (Windows only)
 
 **Improvements & Fixes**
-- **Player** Media info shows the file's own video and audio bitrates; with interpolation on, the frame rate before and after it
-- **Player** In the video stats, Output is now Display and Output Driver
-- **Media servers** Fixed STRM links that need a certain User-Agent not playing
-- **Settings** Subtitles have a page of their own: languages, online subtitles and fonts
-- **Performance** The library's home page uses less while a video plays
+- **Extensions** Each one can be switched off without uninstalling it
+- **Media servers** Large files over WebDAV are read faster, so drives mounted with AList or OpenList buffer sooner
+- **Settings** Searching for "key" or "token" finds the fields for them
 
 ---
 
