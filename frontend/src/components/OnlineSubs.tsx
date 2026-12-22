@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppStore';
 import { useT } from '../i18n';
-import { desktopBridge, errorMessage, type OnlineSub, type OnlineSubFilm, type OnlineSubState } from '../lib/bridge';
+import { desktopBridge, errorMessage, type OnlineSub, type OnlineSubFilm, type OnlineSubSource, type OnlineSubState } from '../lib/bridge';
 import { formatDuration } from '../data/mockData';
 import { Icon } from './icons/Icon';
-import { Button, IconButton, TextField } from './ui/Primitives';
+import { Button, IconButton, PasswordField, Segmented, TextField } from './ui/Primitives';
 import { Sheet } from './ui/Overlay';
 
 /**
@@ -79,6 +79,9 @@ export const OnlineSubsLine: React.FC<{ subs: OnlineSubs | null; inside?: number
 
 const LANGS = { 'zh-Hans': 'onlineSubs.hans', 'zh-Hant': 'onlineSubs.hant', en: 'onlineSubs.en' } as const;
 
+/** Where a key comes from. */
+const KEY_PAGE: Partial<Record<OnlineSubSource, string>> = { assrt: 'https://assrt.net/usercp.php', opensubtitles: 'https://www.opensubtitles.com/consumers' };
+
 export const OnlineSubsSheet: React.FC<{ subs: OnlineSubs | null; onPlay: () => void }> = ({ subs, onPlay }) => {
   const t = useT();
   const { showToast } = useApp();
@@ -87,6 +90,10 @@ export const OnlineSubsSheet: React.FC<{ subs: OnlineSubs | null; onPlay: () => 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [picked, setPicked] = useState<{ id: string; saved: boolean } | null>(null);
+  const [source, setSource] = useState<OnlineSubSource>('xunlei');
+  // The key form: asked for by the source, or opened to change the key.
+  const [keyForm, setKeyForm] = useState(false);
+  const [key, setKey] = useState('');
   const run = useRef(0);
   const open = Boolean(subs?.open);
   const film = subs?.film;
@@ -101,6 +108,12 @@ export const OnlineSubsSheet: React.FC<{ subs: OnlineSubs | null; onPlay: () => 
         .onlineSubSearch(film, q)
         .then((r) => {
           if (n !== run.current) return;
+          setSource(r.source);
+          setKeyForm(r.needKey);
+          if (r.needKey) {
+            setList([]);
+            return;
+          }
           setQuery(r.query);
           setList(r.list);
         })
@@ -121,8 +134,32 @@ export const OnlineSubsSheet: React.FC<{ subs: OnlineSubs | null; onPlay: () => 
     }
     setPicked(null);
     setQuery('');
+    setKeyForm(false);
     searchRef.current('');
   }, [open]);
+
+  const typed = useRef('');
+  typed.current = query;
+  const choose = (src: OnlineSubSource) => {
+    setSource(src);
+    setPicked(null);
+    setKeyForm(false);
+    setKey('');
+    setList(null);
+    void desktopBridge
+      .onlineSubSetSource(src)
+      .then(() => searchRef.current(typed.current))
+      .catch((e) => showToast(errorMessage(e)));
+  };
+  const saveKey = async () => {
+    try {
+      await desktopBridge.onlineSubSetKey(source, key);
+      setKey('');
+      searchRef.current(typed.current);
+    } catch (e) {
+      showToast(errorMessage(e));
+    }
+  };
 
   const pick = async (s: OnlineSub, save: boolean) => {
     if (!subs || busy) return;
@@ -161,7 +198,7 @@ export const OnlineSubsSheet: React.FC<{ subs: OnlineSubs | null; onPlay: () => 
       footer={
         <>
           <span className="t-xs min-w-0 flex-1 truncate" style={{ color: 'var(--ink-3)' }}>
-            {t('onlineSubs.source')}
+            {t('onlineSubs.source', { name: source === 'xunlei' ? t('onlineSubs.xunlei') : source === 'assrt' ? t('onlineSubs.assrt') : 'OpenSubtitles' })}
           </span>
           <Button variant="ghost" onClick={() => subs?.setOpen(false)}>
             {t('common.close')}
@@ -180,6 +217,40 @@ export const OnlineSubsSheet: React.FC<{ subs: OnlineSubs | null; onPlay: () => 
         </>
       }
     >
+      <div className="mb-3 flex items-center gap-2">
+        <Segmented<OnlineSubSource>
+          stretch
+          size="sm"
+          value={source}
+          onChange={choose}
+          options={[
+            { value: 'xunlei', label: t('onlineSubs.xunlei') },
+            { value: 'assrt', label: t('onlineSubs.assrt') },
+            { value: 'opensubtitles', label: 'OpenSubtitles' },
+          ]}
+        />
+        {source !== 'xunlei' && !keyForm && <IconButton icon="password" label={t('onlineSubs.changeKey')} size="sm" onClick={() => setKeyForm(true)} />}
+      </div>
+      {keyForm && source !== 'xunlei' && (
+        <form
+          className="anim-fade mb-3 space-y-2.5 rounded-[12px] p-3.5"
+          style={{ background: 'var(--ctl-base)' }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void saveKey();
+          }}
+        >
+          <PasswordField label={t(source === 'assrt' ? 'onlineSubs.assrtKey' : 'onlineSubs.openSubKey')} value={key} onChange={(e) => setKey(e.target.value)} />
+          <div className="flex items-center gap-2">
+            <button type="button" className="t-xs min-w-0 flex-1 truncate text-left underline-offset-2 hover:underline" style={{ color: 'var(--accent-ink)' }} onClick={() => void desktopBridge.openExternal(KEY_PAGE[source] ?? '').catch(() => {})}>
+              {t('onlineSubs.getKey')}
+            </button>
+            <Button type="submit" size="sm" variant="primary" disabled={!key.trim()}>
+              {t('common.save')}
+            </Button>
+          </div>
+        </form>
+      )}
       <form
         className="mb-3 flex items-center gap-2"
         onSubmit={(e) => {
@@ -201,7 +272,7 @@ export const OnlineSubsSheet: React.FC<{ subs: OnlineSubs | null; onPlay: () => 
           </div>
         ) : rows.length === 0 ? (
           <div className="t-base py-14 text-center" style={{ color: 'var(--ink-3)' }}>
-            {error || t('onlineSubs.empty')}
+            {keyForm ? t('onlineSubs.needKey') : error || t('onlineSubs.empty')}
           </div>
         ) : (
           <div className="anim-fade space-y-1.5">
@@ -217,7 +288,7 @@ export const OnlineSubsSheet: React.FC<{ subs: OnlineSubs | null; onPlay: () => 
                     <div className="t-xs t-num mt-0.5 flex items-center gap-x-3" style={{ color: 'var(--ink-3)' }}>
                       {s.best && <span style={{ color: 'var(--ok)' }}>{t('onlineSubs.fits')}</span>}
                       <span>{s.lang in LANGS ? t(LANGS[s.lang as keyof typeof LANGS]) : t('onlineSubs.unknownLang')}</span>
-                      <span>{s.ext.toUpperCase()}</span>
+                      {s.ext && <span>{s.ext.toUpperCase()}</span>}
                       {s.durationSec > 0 && <span style={off > 60 ? { color: 'var(--warn)' } : undefined}>{t('onlineSubs.lasts', { time: formatDuration(s.durationSec) })}</span>}
                     </div>
                   </div>

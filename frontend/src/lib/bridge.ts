@@ -230,6 +230,7 @@ export interface OnlineSubState {
   name: string;
   temp: boolean;
 }
+export type OnlineSubSource = 'xunlei' | 'assrt' | 'opensubtitles';
 export interface OnlineSub {
   id: string;
   name: string;
@@ -308,7 +309,10 @@ export const desktopBridge = {
   mediaFacts: (serverId: string, paths: string[]) => rpc<Record<string, import('./facts').VideoFacts>>('MediaFacts', serverId, paths),
   revealInExplorer: (path: string) => rpc<void>('RevealInExplorer', path),
   onlineSubState: (f: OnlineSubFilm) => rpc<OnlineSubState>('OnlineSubState', f),
-  onlineSubSearch: (f: OnlineSubFilm, query: string) => rpc<{ query: string; list: OnlineSub[] }>('OnlineSubSearch', f, query),
+  onlineSubSearch: (f: OnlineSubFilm, query: string) => rpc<{ source: OnlineSubSource; needKey: boolean; query: string; list: OnlineSub[] }>('OnlineSubSearch', f, query),
+  onlineSubSources: () => rpc<{ source: OnlineSubSource; assrt: boolean; opensubtitles: boolean }>('OnlineSubSources'),
+  onlineSubSetSource: (src: OnlineSubSource) => rpc<void>('OnlineSubSetSource', src),
+  onlineSubSetKey: (src: OnlineSubSource, key: string) => rpc<void>('OnlineSubSetKey', src, key),
   onlineSubUse: (f: OnlineSubFilm, id: string) => rpc<void>('OnlineSubUse', f, id),
   onlineSubSave: (f: OnlineSubFilm, id: string) => rpc<{ place: 'beside' | 'app'; name: string }>('OnlineSubSave', f, id),
   onlineSubForget: (f: OnlineSubFilm) => rpc<void>('OnlineSubForget', f),

@@ -1,6 +1,7 @@
-// Package subfind looks for a film's subtitles online (在线字幕), in 迅雷's
-// subtitle library: no account or key, but no published documentation
-// either, so an answer that isn't what is expected is an error, not a crash.
+// Package subfind looks for a film's subtitles online (在线字幕): in 迅雷's
+// library, which needs no key but has no published documentation either
+// (an answer that isn't what is expected is an error, not a crash), and,
+// with the user's own key, on 射手网(伪) and OpenSubtitles (sources.go).
 package subfind
 
 import (
@@ -13,7 +14,8 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"sort"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -41,8 +43,8 @@ type Result struct {
 	// Best: its length and episode fit the film.
 	Best bool `json:"best"`
 
-	url   string
 	score float64
+	get   func(ctx context.Context) (data []byte, ext string, err error)
 }
 
 // Film is what the subtitle is for.
@@ -54,8 +56,7 @@ type Film struct {
 
 var exts = map[string]bool{"srt": true, "ass": true, "ssa": true, "vtt": true}
 
-// Search asks for q and sorts what it finds by how well it fits f.
-func Search(ctx context.Context, q string, f Film) ([]Result, error) {
+func searchXunlei(ctx context.Context, q string) ([]Result, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, Endpoint+"?name="+url.QueryEscape(q), nil)
 	if err != nil {
 		return nil, err
@@ -93,14 +94,14 @@ func Search(ctx context.Context, q string, f Film) ([]Result, error) {
 			continue
 		}
 		seen[d.GCID] = true
-		r := Result{ID: d.GCID, Name: strings.TrimSpace(d.Name), Ext: ext, DurationSec: math.Round(d.Duration / 1000), url: d.URL}
+		r := Result{ID: d.GCID, Name: strings.TrimSpace(d.Name), Ext: ext, DurationSec: math.Round(d.Duration / 1000)}
 		r.Lang = langOf(d.Languages, r.Name)
-		if !rank(&r, f) {
-			continue
+		r.get = func(ctx context.Context) ([]byte, string, error) {
+			b, err := download(ctx, d.URL)
+			return b, ext, err
 		}
 		list = append(list, r)
 	}
-	sort.SliceStable(list, func(i, j int) bool { return list[i].score > list[j].score })
 	return list, nil
 }
 
@@ -128,12 +129,28 @@ func langOf(says []string, name string) string {
 	return ""
 }
 
+var reRange = regexp.MustCompile(`(?i)E(?:P)?(\d{1,4})\s*[-~]\s*E?(?:P)?(\d{1,4})\b`)
+
+// inRange: name is of several episodes (S01E01-E12), n among them.
+func inRange(name string, n int) bool {
+	m := reRange.FindStringSubmatch(name)
+	if m == nil {
+		return false
+	}
+	a, _ := strconv.Atoi(m[1])
+	b, _ := strconv.Atoi(m[2])
+	return a < b && a <= n && n <= b
+}
+
 // rank scores r for f; false when it is another episode's.
 func rank(r *Result, f Film) bool {
 	fits := true
 	if f.Episode > 0 {
 		g := scrape.ParseName(r.Name + ".mkv")
 		switch {
+		case inRange(r.Name, f.Episode) && (g.Season == 0 || f.Season == 0 || g.Season == f.Season):
+			r.score += 20 // a pack it is in
+			fits = false
 		case g.Episode > 0 && (g.Episode != f.Episode || g.Season > 0 && f.Season > 0 && g.Season != f.Season):
 			return false
 		case g.Episode == f.Episode:
@@ -195,11 +212,27 @@ func overlap(a, b string) float64 {
 
 const maxSub = 16 << 20
 
-// Fetch downloads r and makes sure it is a text subtitle.
-func Fetch(ctx context.Context, r Result) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url, nil)
+// Fetch downloads r and makes sure it is a text subtitle; the result has
+// the kind of file it turned out to be.
+func Fetch(ctx context.Context, r Result) (Result, []byte, error) {
+	if r.get == nil {
+		return r, nil, ErrNotSubtitle
+	}
+	b, ext, err := r.get(ctx)
 	if err != nil {
-		return nil, err
+		return r, nil, err
+	}
+	if !exts[ext] || !isSubtitle(b) {
+		return r, nil, ErrNotSubtitle
+	}
+	r.Ext = ext
+	return r, b, nil
+}
+
+func download(ctx context.Context, addr string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, addr, nil)
+	if err != nil {
+		return nil, ErrNotSubtitle
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -213,7 +246,7 @@ func Fetch(ctx context.Context, r Result) ([]byte, error) {
 	if err != nil {
 		return nil, bare(err)
 	}
-	if len(b) > maxSub || !isSubtitle(b) {
+	if len(b) > maxSub {
 		return nil, ErrNotSubtitle
 	}
 	return b, nil

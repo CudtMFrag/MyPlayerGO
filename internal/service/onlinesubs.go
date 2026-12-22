@@ -54,8 +54,11 @@ type OnlineSubState struct {
 
 // OnlineSubFound is a search's answer.
 type OnlineSubFound struct {
-	Query string           `json:"query"`
-	List  []subfind.Result `json:"list"`
+	Source string `json:"source"`
+	// NeedKey: this source works only with a key, and none is set.
+	NeedKey bool             `json:"needKey"`
+	Query   string           `json:"query"`
+	List    []subfind.Result `json:"list"`
 }
 
 // OnlineSubSaved says where a subtitle went.
@@ -208,34 +211,38 @@ func onlineSubQuery(f OnlineSubFilm) string {
 // OnlineSubSearch looks for f's subtitles: under query, or under its title
 // (then its original title, when the first finds nothing).
 func (a *AppAPI) OnlineSubSearch(f OnlineSubFilm, query string) (OnlineSubFound, error) {
+	src, key := a.onlineSubSource()
+	if key == "" && src != subfind.Xunlei {
+		return OnlineSubFound{Source: src, NeedKey: true, List: []subfind.Result{}}, nil
+	}
 	query = strings.TrimSpace(query)
 	if f.Episode == 0 && f.File != "" {
 		if g := scrape.ParseName(f.File); g.Episode > 0 {
 			f.Season, f.Episode = g.Season, g.Episode
 		}
 	}
-	tries := []string{query}
+	tries := []subfind.Query{{Text: query}}
 	film := subfind.Film{File: f.File, Season: f.Season, Episode: f.Episode, DurationSec: f.DurationSec}
 	if query == "" {
-		tries = []string{onlineSubQuery(f)}
+		tries = []subfind.Query{{Text: onlineSubQuery(f), Title: f.Title, Year: f.Year}}
 		if o := strings.TrimSpace(f.OriginalTitle); o != "" && o != f.Title {
 			g := f
 			g.Title = o
-			tries = append(tries, onlineSubQuery(g))
+			tries = append(tries, subfind.Query{Text: onlineSubQuery(g), Title: o, Year: f.Year})
 		}
 	} else if g := scrape.ParseName(query + ".mkv"); g.Episode > 0 {
 		film.Season, film.Episode = g.Season, g.Episode // another episode, asked for by name
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	out := OnlineSubFound{Query: tries[0], List: []subfind.Result{}}
+	out := OnlineSubFound{Source: src, Query: tries[0].Text, List: []subfind.Result{}}
 	for _, q := range tries {
-		l, err := subfind.Search(ctx, q, film)
+		l, err := subfind.Search(ctx, src, key, q, film)
 		if err != nil {
-			return out, &vfs.UserError{Message: i18n.T("svc.err.onlineSubSearch"), Detail: err.Error()}
+			return out, onlineSubErr(err, "svc.err.onlineSubSearch")
 		}
 		if len(l) > 0 {
-			out.Query, out.List = q, l
+			out.Query, out.List = q.Text, l
 			break
 		}
 	}
@@ -248,6 +255,69 @@ func (a *AppAPI) OnlineSubSearch(f OnlineSubFilm, query string) (OnlineSubFound,
 	return out, nil
 }
 
+// onlineSubSource is where to look, with the user's key for it.
+func (a *AppAPI) onlineSubSource() (src, key string) {
+	s := a.store.Snapshot().Settings
+	switch s.SubFindSource {
+	case subfind.Assrt:
+		return subfind.Assrt, strings.TrimSpace(s.AssrtKey)
+	case subfind.OpenSub:
+		return subfind.OpenSub, strings.TrimSpace(s.OpenSubKey)
+	}
+	return subfind.Xunlei, ""
+}
+
+func onlineSubErr(err error, other string) error {
+	switch {
+	case errors.Is(err, subfind.ErrNotSubtitle):
+		return errors.New(i18n.T("svc.err.onlineSubBad"))
+	case errors.Is(err, subfind.ErrKey), errors.Is(err, subfind.ErrNoKey):
+		return errors.New(i18n.T("svc.err.onlineSubKey"))
+	case errors.Is(err, subfind.ErrQuota):
+		return errors.New(i18n.T("svc.err.onlineSubQuota"))
+	case errors.Is(err, subfind.ErrShort):
+		return errors.New(i18n.T("svc.err.onlineSubShort"))
+	}
+	return &vfs.UserError{Message: i18n.T(other), Detail: err.Error()}
+}
+
+// OnlineSubSources is the choice of sources: the one in use, and which of
+// those that need a key have one (never the keys themselves).
+type OnlineSubSources struct {
+	Source  string `json:"source"`
+	Assrt   bool   `json:"assrt"`
+	OpenSub bool   `json:"opensubtitles"`
+}
+
+func (a *AppAPI) OnlineSubSources() OnlineSubSources {
+	src, _ := a.onlineSubSource()
+	s := a.store.Snapshot().Settings
+	return OnlineSubSources{Source: src, Assrt: strings.TrimSpace(s.AssrtKey) != "", OpenSub: strings.TrimSpace(s.OpenSubKey) != ""}
+}
+
+// OnlineSubSetSource picks the source to look in.
+func (a *AppAPI) OnlineSubSetSource(src string) error {
+	if src != subfind.Assrt && src != subfind.OpenSub {
+		src = ""
+	}
+	defer a.settingsChanged("")
+	return a.store.Update(func(st *store.State) { st.Settings.SubFindSource = src })
+}
+
+// OnlineSubSetKey keeps the user's key for a source ("" removes it).
+func (a *AppAPI) OnlineSubSetKey(src, key string) error {
+	key = strings.TrimSpace(key)
+	defer a.settingsChanged("")
+	return a.store.Update(func(st *store.State) {
+		switch src {
+		case subfind.Assrt:
+			st.Settings.AssrtKey = key
+		case subfind.OpenSub:
+			st.Settings.OpenSubKey = key
+		}
+	})
+}
+
 func (a *AppAPI) fetchOnlineSub(id string) (subfind.Result, []byte, error) {
 	onlineSubs.Lock()
 	r, ok := onlineSubs.found[id]
@@ -257,12 +327,9 @@ func (a *AppAPI) fetchOnlineSub(id string) (subfind.Result, []byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	b, err := subfind.Fetch(ctx, r)
+	r, b, err := subfind.Fetch(ctx, r)
 	if err != nil {
-		if errors.Is(err, subfind.ErrNotSubtitle) {
-			return r, nil, errors.New(i18n.T("svc.err.onlineSubBad"))
-		}
-		return r, nil, &vfs.UserError{Message: i18n.T("svc.err.onlineSubGet"), Detail: err.Error()}
+		return r, nil, onlineSubErr(err, "svc.err.onlineSubGet")
 	}
 	return r, b, nil
 }
