@@ -422,10 +422,29 @@ export interface ItemDetail {
 export interface DriveSignInState {
   id: number;
   kind: string;
-  phase: 'loading' | 'qr' | 'scanned' | 'opening' | 'done' | 'error' | 'cancelled';
+  phase: 'loading' | 'qr' | 'scanned' | 'page' | 'opening' | 'done' | 'error' | 'cancelled';
   qr?: string;
   error?: string;
   server?: MountServer;
+}
+
+/** Something a drive's driver asks for (OpenList's own description). */
+export interface DriveField {
+  name: string;
+  type: string;
+  default: string;
+  options: string;
+  required: boolean;
+  help: string;
+}
+
+/** A drive signed in to by filling in its fields. */
+export interface DriveFormInfo {
+  kind: string;
+  driver: string;
+  fields: DriveField[];
+  more: DriveField[];
+  tokenUrl?: string;
 }
 
 /** A Plex sign-in in progress: the user confirms the code on authUrl. */

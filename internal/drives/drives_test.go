@@ -29,6 +29,27 @@ func TestHosts(t *testing.T) {
 	}
 }
 
+func TestKinds(t *testing.T) {
+	seen := map[string]bool{}
+	for _, k := range Kinds {
+		if KindOf(NewHost(k.ID)) != k.ID || seen[k.ID] || k.Driver == "" || k.Flow == "" {
+			t.Errorf("%+v", k)
+		}
+		seen[k.ID] = true
+		if Offered(k.Driver) {
+			t.Error(k.Driver, "is offered twice")
+		}
+	}
+	for d, want := range map[string]bool{"Onedrive": true, "139Yun": true, "Cloudreve V4": true, "BrandNew Drive": true, "SMB": false, "115 Share": false, "PikPakShare": false, "Crypt": false, "网盘": false} {
+		if Offered(d) != want {
+			t.Error(d, !want)
+		}
+		if s := Slug(d); want && (KindOf(NewHost(s)) != s || seen[s]) {
+			t.Error(d, s)
+		}
+	}
+}
+
 func TestSignInWords(t *testing.T) {
 	for msg, want := range map[string]bool{"require login [guest]": true, "failed init storage: require login [guest]": true, "登录已过期，请重新登录": true, "file not found": false, "timeout": false} {
 		if got := errors.Is(signInError(&apiError{Code: 500, Message: msg}), ErrSignIn); got != want {
@@ -130,14 +151,14 @@ func TestLiveOpenList(t *testing.T) {
 		t.Fatalf("before the sign-in: %v", err)
 	}
 	set("login=0")
-	if err := m.SignIn(ctx, host, "bad=1"); !errors.Is(err, ErrSignIn) {
+	if err := m.SignIn(ctx, host, "Quark", map[string]any{"cookie": "bad=1", "root_folder_id": "0"}); !errors.Is(err, ErrSignIn) {
 		t.Fatalf("a bad cookie: %v", err)
 	}
 	if s, err := m.find(ctx, mountOf(host)); err != nil || s != nil {
 		t.Fatalf("a drive that didn't open stayed: %v %v", s, err)
 	}
 	set("login=1")
-	if err := m.SignIn(ctx, host, "a=b"); err != nil {
+	if err := m.SignIn(ctx, host, "Quark", map[string]any{"cookie": "a=b", "root_folder_id": "0"}); err != nil {
 		t.Fatal(err)
 	}
 	code, body, err := do("PROPFIND", base+"/", "")
@@ -174,7 +195,7 @@ func TestLiveOpenList(t *testing.T) {
 		t.Fatalf("expired: %v", err)
 	}
 	set("login=1")
-	if err := m.SignIn(ctx, host, "a=c"); err != nil {
+	if err := m.SignIn(ctx, host, "Quark", map[string]any{"cookie": "a=c", "root_folder_id": "0"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.State(ctx, host); err != nil {

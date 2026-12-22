@@ -1,5 +1,6 @@
 import type { LocalProfile, MountServer } from '../types/app';
-import { driveKind, type ServerProtocol } from './servers';
+import { driveKind } from './drives';
+import type { ServerProtocol } from './servers';
 
 /** The kinds of server that can hold an account's sync files. */
 export const SYNC_PROTOCOLS: ServerProtocol[] = ['WebDAV', 'SMB', 'SFTP', 'NFS', 'FTP'];

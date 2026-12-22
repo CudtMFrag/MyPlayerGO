@@ -1,6 +1,8 @@
 import React, { useId } from 'react';
 import { Icon } from './icons/Icon';
-import { protocolMeta } from '../lib/servers';
+import { PROTOCOLS, protocolMeta } from '../lib/servers';
+import { driveMeta } from '../lib/drives';
+import { DriveMark } from './DrivePicker';
 import type { ProtocolType } from '../types/app';
 
 /*
@@ -57,6 +59,7 @@ export const ServerLogo: React.FC<{ protocol: ProtocolType | string; size?: numb
 /** The logo in its round tile (server cards, the editor). */
 export const ServerLogoTile: React.FC<{ protocol: ProtocolType | string; size?: number }> = ({ protocol, size = 44 }) => {
   const meta = protocolMeta(protocol as ProtocolType);
+  if (protocol !== '本地' && !PROTOCOLS.some((p) => p.id === protocol)) return <DriveMark drive={driveMeta(protocol)} size={size} />;
   const brand = protocol === 'Jellyfin' || protocol === 'Emby' || protocol === 'Plex';
   return (
     <span className="flex shrink-0 items-center justify-center rounded-full" style={{ width: size, height: size, background: brand ? 'var(--bg-canvas)' : `${meta.hue}1c`, boxShadow: brand ? 'inset 0 0 0 0.5px var(--line)' : undefined, color: meta.hue }}>

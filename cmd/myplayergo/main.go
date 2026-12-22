@@ -117,6 +117,9 @@ func main() {
 
 	api := service.NewAppAPI(st, fontIndexer, gw, mpvCtrl, standaloneMode)
 	defer api.CloseFrameThumbs()
+	if !instanceMode {
+		cloud.Started = api.TidyDrives
+	}
 	mygo.Bind(api)
 	service.StartDebugBridge(api)
 	// AI 接入: the local agent API (when turned on); never in an extra player.

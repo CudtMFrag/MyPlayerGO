@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppStore';
 import { desktopBridge, errorMessage } from '../lib/bridge';
-import { driveKind, formatBytes, mockListDirectory, relativeTime, dateTime, serverType } from '../lib/servers';
+import { driveKind, inSentence } from '../lib/drives';
+import { formatBytes, mockListDirectory, relativeTime, dateTime, serverType } from '../lib/servers';
 import { ServerLogo } from '../components/ServerLogo';
 import { Button, EmptyState, IconButton, Segmented } from '../components/ui/Primitives';
 import { Glyph, Icon, type IconName } from '../components/icons/Icon';
@@ -839,7 +840,7 @@ export const BrowserView: React.FC<{ kind: 'server' | 'shortcut'; targetId: stri
       <div key={bodyKey} className={`${bodyAnim.current.dir === 'forward' ? 'anim-dir-forward' : 'anim-dir-back'} browse-body`}>
         {error && !listing && !switching ? (
           server?.needsLogin && driveKind(server) ? (
-          <EmptyState icon="password" title={tr('drives.signInTitle', { name: server.name })} description={tr('drives.signInDesc')}>
+          <EmptyState icon="password" title={tr('drives.signInTitle', { name: inSentence(server.name) })} description={tr('drives.signInDesc')}>
             <Button variant="primary" onClick={() => onEditServer(server)}>
               {tr('drives.signIn')}
             </Button>

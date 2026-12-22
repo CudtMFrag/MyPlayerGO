@@ -1,5 +1,6 @@
 import { getLocale, t } from '../i18n';
 import type { IconName } from '../components/icons/Icon';
+import { driveKind, driveMeta } from './drives';
 import type { DirEntry, DirListing, HttpScheme, MediaItem, MountServer, ProtocolType, ServerTestResult } from '../types/app';
 
 export type ServerProtocol = Exclude<ProtocolType, '本地'>;
@@ -111,33 +112,8 @@ export const PROTOCOLS: ProtocolMeta[] = [
   },
 ];
 
-/** Cloud drives (网盘 extension): WebDAV servers of the app's own making, at addresses that mean nothing to people (Go: package drives). */
-export type DriveKind = 'quark';
-
-export const DRIVES: (Omit<ProtocolMeta, 'id'> & { id: DriveKind })[] = [
-  {
-    id: 'quark',
-    get label() { return t('drives.quark'); },
-    icon: 'cloud',
-    hue: '#1f6bff',
-    get blurb() { return t('drives.quarkBlurb'); },
-    usesHttp: true,
-    pathLabel: '',
-    pathPlaceholder: '',
-    hostPlaceholder: '',
-  },
-];
-
-const DRIVE_HOST = /^([a-z0-9]+)-[a-z0-9]+\.drive\.invalid$/i;
-
-/** The cloud drive a server is, null for a server of any other kind. */
-export function driveKind(s?: Pick<MountServer, 'host'> | null): DriveKind | null {
-  const k = s?.host?.match(DRIVE_HOST)?.[1].toLowerCase();
-  return DRIVES.find((d) => d.id === k)?.id ?? null;
-}
-
 /** What a server is to people, for its logo and name: its drive, else its protocol. */
-export function serverType(s?: Pick<MountServer, 'host' | 'protocol'> | null): ProtocolType | DriveKind {
+export function serverType(s?: Pick<MountServer, 'host' | 'protocol'> | null): string {
   return driveKind(s) ?? s?.protocol ?? 'WebDAV';
 }
 
@@ -149,10 +125,12 @@ export function isMediaServerProtocol(p: ProtocolType | string | undefined | nul
 /** Protocols read as plain files by the app's own NFS, SFTP and FTP clients. */
 export const REMOTE_FS = new Set<ProtocolType>(['NFS', 'SFTP', 'FTP']);
 
-export function protocolMeta(p: ProtocolType | DriveKind): ProtocolMeta {
-  const drive = DRIVES.find((d) => d.id === p);
-  if (drive) return drive as unknown as ProtocolMeta;
-  return PROTOCOLS.find((m) => m.id === p) ?? { ...PROTOCOLS[0], id: 'SMB', label: p, icon: 'folder', hue: '#6b7280', blurb: '' };
+export function protocolMeta(p: string): ProtocolMeta {
+  const known = PROTOCOLS.find((m) => m.id === p);
+  if (known || p === '本地') return known ?? { ...PROTOCOLS[0], id: 'SMB', label: p, icon: 'folder', hue: '#6b7280', blurb: '' };
+  // A cloud drive (serverType).
+  const d = driveMeta(p);
+  return { ...PROTOCOLS[0], id: p as ServerProtocol, label: d.label, icon: 'cloud', hue: d.hue, blurb: '', usesHttp: true };
 }
 
 export function defaultPort(protocol: ProtocolType, scheme?: HttpScheme | 'ftps'): number {
@@ -415,7 +393,7 @@ export function readablePath(p: string): string {
   if (d) {
     const kind = driveKind({ host: d[1] });
     try {
-      return `${kind ? protocolMeta(kind).label : ''}${decodeURIComponent(d[2] ?? '/')}`;
+      return `${kind ? driveMeta(kind).label : ''}${decodeURIComponent(d[2] ?? '/')}`;
     } catch {
       return p;
     }

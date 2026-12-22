@@ -12,7 +12,8 @@ import { AccountEditor } from './AccountEditor';
 import { SignInSheet } from './AccountCloud';
 import { ServerEditor } from './ServerEditor';
 import { ServerLogo, ServerLogoTile } from './ServerLogo';
-import { driveKind, protocolMeta, serverType } from '../lib/servers';
+import { driveKind } from '../lib/drives';
+import { protocolMeta, serverType } from '../lib/servers';
 import type { LocalProfile, SoftwareSettings } from '../types/app';
 import { isCloudAccount } from '../lib/syncLocation';
 

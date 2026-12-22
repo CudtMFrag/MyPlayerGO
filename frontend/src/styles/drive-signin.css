@@ -93,3 +93,20 @@
   background: var(--accent);
   transition: width 160ms linear;
 }
+.drive-spin[data-plain] {
+  border-color: var(--line-strong);
+  border-top-color: var(--ink-2);
+}
+.drive-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-3) var(--ease-out);
+}
+.drive-fold > div {
+  min-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  transition: visibility var(--dur-3);
+}
+.drive-fold[data-open] { grid-template-rows: 1fr; }
+.drive-fold[data-open] > div { visibility: visible; }

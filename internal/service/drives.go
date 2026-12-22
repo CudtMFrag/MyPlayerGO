@@ -2,11 +2,10 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,20 +20,22 @@ import (
 )
 
 /*
- * 网盘. Signing in happens on the drive's own page, in a hidden window with
- * a session of its own that is thrown away afterwards: the app's sheet shows
- * that page's QR code, and the window itself only for the page's other ways
- * to sign in. The page is a stranger's: it can call nothing of the app. The
- * session's cookies go to OpenList on this computer (package drives), and
- * nowhere else: they are no part of the state file or of the account sync.
+ * 网盘. A sign-in runs here and tells the app's sheet its phases; how each
+ * drive does it is in driveflows.go. Where that is a page of the drive's, it
+ * opens in a window with a session of its own that is thrown away afterwards,
+ * hidden while the sheet can show its QR code. The page is a stranger's: it
+ * can call nothing of the app. What comes out goes to OpenList on this
+ * computer (package drives) and is no part of the state file or of the
+ * account sync.
  */
 
 // extDrives is the 网盘 extension (OpenList).
 const extDrives = "ext-cloud-drives"
 
 // DriveSignIn is a sign-in under way. Phase: "loading", "qr" (QR is shown),
-// "scanned" (to be confirmed on the phone), "opening" (signed in, the drive
-// is being connected), "done" (Server is saved), "error", "cancelled".
+// "scanned" (to be confirmed on the phone), "page" (goes on in the window
+// that opened), "opening" (signed in, the drive is being connected), "done"
+// (Server is saved), "error", "cancelled".
 type DriveSignIn struct {
 	ID     int64              `json:"id"`
 	Kind   string             `json:"kind"`
@@ -55,10 +56,38 @@ const (
 	drivePoll   = 700 * time.Millisecond
 )
 
+// driveJob is one sign-in: what it is for, and how it speaks to the sheet.
 type driveJob struct {
 	id     int64
+	a      *AppAPI
+	kind   drives.Kind
+	opts   map[string]string
+	host   string
 	cancel context.CancelFunc
-	win    *mygo.Window
+
+	mu   sync.Mutex
+	last DriveSignIn
+	win  *mygo.Window // the drive's page, for the flows with one
+	took bool         // the flow connected the drive itself (FlowDriver)
+}
+
+// tell sends the sheet a phase that is new.
+func (j *driveJob) tell(st DriveSignIn) {
+	st.ID, st.Kind = j.id, j.kind.ID
+	j.mu.Lock()
+	same := st == j.last
+	j.last = st
+	j.mu.Unlock()
+	if !same {
+		DriveSignInEvent.Broadcast(st)
+	}
+}
+
+// qr is the code shown last.
+func (j *driveJob) qr() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.last.QR
 }
 
 var driveJobs struct {
@@ -93,47 +122,23 @@ func forgetDrive(s store.MountServer) {
 }
 
 // DriveSignInStart begins signing in to a drive of this kind: for the server
-// given (its sign-in is replaced), or for a new one with serverID "". A
-// sign-in already under way ends.
-func (a *AppAPI) DriveSignInStart(kind, serverID string) (DriveSignIn, error) {
+// given (its sign-in is replaced), or for a new one with serverID "". opts
+// are choices made before ("space" of 阿里云盘). A sign-in already under way
+// ends.
+func (a *AppAPI) DriveSignInStart(kind, serverID string, opts map[string]string) (DriveSignIn, error) {
 	k, ok := drives.KindByID(kind)
-	if !ok {
+	if !ok || driveFlows[k.Flow] == nil {
 		return DriveSignIn{}, fmt.Errorf("unknown drive %q", kind)
 	}
 	if at := os.Getenv("MPG_DRIVES_LOGIN"); at != "" && os.Getenv("MPG_DEBUG_DIR") != "" {
 		k.LoginURL, k.CookieURL = at, at // tests: a sign-in page of their own
 	}
-	if !driveInstalled(a.store) {
-		return DriveSignIn{}, errors.New(i18n.T("drive.err.noProgram"))
+	host, err := a.driveHost(kind, serverID)
+	if err != nil {
+		return DriveSignIn{}, err
 	}
-	if serverID != "" {
-		if s, ok := a.serverByID(serverID); !ok || drives.KindOf(vfs.EndpointOf(s).Host) != kind {
-			return DriveSignIn{}, errors.New(i18n.T("svc.err.serverNotFound"))
-		}
-	}
-	a.mu.Lock()
-	parent := a.mainWin
-	a.mu.Unlock()
-
 	ctx, cancel := context.WithTimeout(context.Background(), driveSignInLimit)
-	session := mygo.NewEphemeralSession()
-	page := mygo.PageOptions{Session: session, Untrusted: true}
-	if runtime.GOOS == "darwin" {
-		page.BackgroundThrottling = mygo.ThrottlingOff // WebKit stops a hidden page's timers
-	}
-	win := mygo.NewWindow(mygo.WindowOptions{
-		Title: i18n.T("drive.name." + kind), URL: k.LoginURL, Width: 1120, Height: 780,
-		Hidden: true, Parent: parent, DisableMinimize: true,
-		Page: page,
-	})
-	// Closing the page goes back to the sheet; the sheet ends it.
-	win.OnClose(func(e *mygo.CloseEvent) {
-		if ctx.Err() == nil {
-			e.PreventDefault()
-			win.Hide()
-		}
-	})
-	job := &driveJob{cancel: cancel, win: win}
+	job := &driveJob{a: a, kind: k, opts: opts, host: host, cancel: cancel}
 	driveJobs.Lock()
 	driveJobs.last++
 	job.id = driveJobs.last
@@ -144,196 +149,363 @@ func (a *AppAPI) DriveSignInStart(kind, serverID string) (DriveSignIn, error) {
 		old.cancel()
 	}
 	st := DriveSignIn{ID: job.id, Kind: kind, Phase: "loading"}
-	go a.driveSignIn(ctx, job, k, session, serverID)
+	go job.run(ctx, serverID)
 	return st, nil
+}
+
+// driveHost is the address of the server, or a new one, once the extension
+// is there.
+func (a *AppAPI) driveHost(kind, serverID string) (string, error) {
+	if !driveInstalled(a.store) {
+		return "", errors.New(i18n.T("drive.err.noProgram"))
+	}
+	if serverID == "" {
+		return drives.NewHost(kind), nil
+	}
+	s, ok := a.serverByID(serverID)
+	host := vfs.EndpointOf(s).Host
+	if !ok || drives.KindOf(host) != kind {
+		return "", errors.New(i18n.T("svc.err.serverNotFound"))
+	}
+	return host, nil
+}
+
+func driveJobByID(id int64) *driveJob {
+	driveJobs.Lock()
+	defer driveJobs.Unlock()
+	if j := driveJobs.cur; j != nil && j.id == id {
+		return j
+	}
+	return nil
 }
 
 // DriveSignInCancel ends the sign-in id.
 func (a *AppAPI) DriveSignInCancel(id int64) {
-	driveJobs.Lock()
-	j := driveJobs.cur
-	driveJobs.Unlock()
-	if j != nil && j.id == id {
+	if j := driveJobByID(id); j != nil {
 		j.cancel()
 	}
 }
 
 // DriveSignInPage shows the drive's own page, for its other ways to sign in.
 func (a *AppAPI) DriveSignInPage(id int64) {
-	driveJobs.Lock()
-	j := driveJobs.cur
-	driveJobs.Unlock()
-	if j != nil && j.id == id {
-		j.win.Show()
-		j.win.Focus()
+	j := driveJobByID(id)
+	if j == nil {
+		return
+	}
+	j.mu.Lock()
+	w := j.win
+	j.mu.Unlock()
+	if w != nil {
+		w.Show()
+		w.Focus()
 	}
 }
 
-// driveQRScript finds the page's QR code, a square canvas or image, and
-// what it says of it.
-const driveQRScript = `(() => {
-	const say = document.body ? document.body.innerText : '';
-	const out = { qr: '', scanned: /扫描成功|扫码成功|已扫码|手机上确认|手机上点击确认/.test(say), expired: /二维码(已)?(失效|过期)|点击刷新/.test(say) };
-	for (const e of document.querySelectorAll('canvas, img')) {
-		const r = e.getBoundingClientRect();
-		if (r.width < 90 || r.width > 420 || Math.abs(r.width - r.height) > 4) continue;
-		try {
-			let c = e;
-			if (e.tagName === 'IMG') {
-				if (!e.naturalWidth) continue;
-				c = document.createElement('canvas');
-				c.width = e.naturalWidth; c.height = e.naturalHeight;
-				c.getContext('2d').drawImage(e, 0, 0);
-			}
-			// A QR code is black and white, half and half.
-			const n = 48, t = document.createElement('canvas'); t.width = t.height = n;
-			const g = t.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, n, n); g.imageSmoothingEnabled = false; g.drawImage(c, 0, 0, n, n);
-			const d = g.getImageData(0, 0, n, n).data;
-			let dark = 0, light = 0;
-			for (let i = 0; i < d.length; i += 4) { const v = d[i] + d[i + 1] + d[i + 2]; if (v < 150) dark++; else if (v > 615) light++; }
-			if (dark < n * n * 0.25 || dark + light < n * n * 0.8) continue;
-			out.qr = c.toDataURL('image/png');
-			break;
-		} catch (x) { /* another site's picture */ }
-	}
-	return JSON.stringify(out);
-})()`
-
-type driveQR struct {
-	QR      string `json:"qr"`
-	Scanned bool   `json:"scanned"`
-	Expired bool   `json:"expired"`
-}
-
-func (a *AppAPI) driveSignIn(ctx context.Context, job *driveJob, k drives.Kind, session *mygo.Session, serverID string) {
-	last := DriveSignIn{}
-	tell := func(st DriveSignIn) {
-		st.ID, st.Kind = job.id, k.ID
-		if st == last {
-			return
-		}
-		last = st
-		DriveSignInEvent.Broadcast(st)
-	}
+// run signs in, connects the drive and saves the server.
+func (j *driveJob) run(ctx context.Context, serverID string) {
 	defer func() {
-		job.cancel()
+		j.cancel()
 		driveJobs.Lock()
-		if driveJobs.cur == job {
+		if driveJobs.cur == j {
 			driveJobs.cur = nil
 		}
 		driveJobs.Unlock()
-		job.win.Destroy()
+		j.mu.Lock()
+		w := j.win
+		j.mu.Unlock()
+		if w != nil {
+			w.Destroy()
+		}
 	}()
-
-	loaded := time.Now()
-	cookie := ""
-	for cookie == "" {
-		select {
-		case <-ctx.Done():
-			tell(DriveSignIn{Phase: "cancelled"})
-			return
-		case <-time.After(drivePoll):
-		}
-		if c := driveCookie(session, k); c != "" {
-			cookie = c
-			break
-		}
-		var q driveQR
-		if v, err := job.win.Page().Eval(driveQRScript); err == nil {
-			if s, ok := v.(string); ok {
-				_ = json.Unmarshal([]byte(s), &q)
-			}
-		}
-		switch {
-		case q.Scanned:
-			tell(DriveSignIn{Phase: "scanned", QR: last.QR})
-			loaded = time.Now() // the phone is asked; leave the page alone
-		case q.Expired || time.Since(loaded) > driveQRLife && !job.win.IsVisible():
-			loaded = time.Now()
-			_ = job.win.Page().LoadURL(k.LoginURL)
-		case q.QR != "":
-			tell(DriveSignIn{Phase: "qr", QR: q.QR})
-		}
+	srv, err := j.signIn(ctx, serverID)
+	switch {
+	case ctx.Err() != nil:
+		j.tell(DriveSignIn{Phase: "cancelled"})
+	case err != nil:
+		j.tell(DriveSignIn{Phase: "error", Error: driveErrorText(err)})
+	default:
+		j.tell(DriveSignIn{Phase: "done", Server: &srv})
+		go func() { _, _ = j.a.ListDirectory(srv.ID, "/") }() // its status
 	}
+}
 
-	mygo.RunOnMain(job.win.Hide)
-	tell(DriveSignIn{Phase: "opening"})
-	srv, err := a.connectDrive(ctx, k, session, cookie, serverID)
+func (j *driveJob) signIn(ctx context.Context, serverID string) (store.MountServer, error) {
+	m := drives.Default.Load()
+	if m == nil {
+		return store.MountServer{}, drives.ErrNoProgram
+	}
+	extra, err := driveFlows[j.kind.Flow](ctx, j)
 	if err != nil {
-		if ctx.Err() != nil {
-			tell(DriveSignIn{Phase: "cancelled"})
-			return
-		}
-		tell(DriveSignIn{Phase: "error", Error: driveErrorText(err)})
-		return
+		return store.MountServer{}, err
 	}
-	tell(DriveSignIn{Phase: "done", Server: &srv})
-	go func() { _, _ = a.ListDirectory(srv.ID, "/") }() // its status
+	j.tell(DriveSignIn{Phase: "opening"})
+	if !j.took {
+		if err := m.SignIn(ctx, j.host, j.kind.Driver, merged(j.kind.Addition, extra)); err != nil {
+			return store.MountServer{}, err
+		}
+	}
+	return j.a.saveDrive(j.host, j.kind.ID, i18n.T("drive.name."+j.kind.ID), serverID)
+}
+
+// merged is a with b's entries over it.
+func merged(a, b map[string]any) map[string]any {
+	out := make(map[string]any, len(a)+len(b))
+	for k, v := range a {
+		out[k] = v
+	}
+	for k, v := range b {
+		out[k] = v
+	}
+	return out
 }
 
 func driveErrorText(err error) string {
 	if errors.Is(err, drives.ErrSignIn) || errors.Is(err, drives.ErrNoProgram) {
 		return vfs.Humanize(err, 0).Message
 	}
-	return i18n.T("drive.err.open", err)
+	var ue *vfs.UserError
+	if errors.As(err, &ue) {
+		return ue.Message
+	}
+	return i18n.T("drive.err.open", tidyDriverError(err.Error()))
 }
 
-// driveCookie is the Cookie header of a session that has signed in, "" for
-// one that hasn't.
-func driveCookie(session *mygo.Session, k drives.Kind) string {
-	list, err := session.Cookies.List(mygo.CookieFilter{URL: k.CookieURL})
-	if err != nil {
-		return ""
-	}
-	in := false
-	parts := make([]string, 0, len(list))
-	for _, c := range list {
-		in = in || c.Name == k.Cookie && c.Value != ""
-		parts = append(parts, c.Name+"="+c.Value)
-	}
-	if !in {
-		return ""
-	}
-	return strings.Join(parts, "; ")
-}
-
-// connectDrive hands the sign-in to OpenList and saves the server.
-func (a *AppAPI) connectDrive(ctx context.Context, k drives.Kind, session *mygo.Session, cookie, serverID string) (store.MountServer, error) {
-	m := drives.Default.Load()
-	if m == nil {
-		return store.MountServer{}, drives.ErrNoProgram
-	}
+// saveDrive saves the server of a drive that is connected now.
+func (a *AppAPI) saveDrive(host, kind, name, serverID string) (store.MountServer, error) {
 	srv, known := a.serverByID(serverID)
 	if !known {
-		host := drives.NewHost(k.ID)
-		srv = store.MountServer{Name: a.driveName(k.ID), Protocol: "WebDAV", Scheme: "http", Host: host, Path: drives.DavPath(host), Pinned: true}
-	}
-	host := vfs.EndpointOf(srv).Host
-	// The page goes on setting cookies for a moment after the sign-in.
-	var err error
-	for try := 0; try < 4; try++ {
-		select {
-		case <-ctx.Done():
-			return srv, ctx.Err()
-		case <-time.After(time.Duration(try*try+1) * 700 * time.Millisecond):
-		}
-		if c := driveCookie(session, k); c != "" {
-			cookie = c
-		}
-		if err = m.SignIn(ctx, host, cookie); err == nil || !errors.Is(err, drives.ErrSignIn) {
-			break
-		}
-	}
-	if err != nil {
-		return srv, err
+		srv = store.MountServer{Name: a.driveName(name), Protocol: "WebDAV", Scheme: "http", Host: host, Path: drives.DavPath(host), Pinned: true}
 	}
 	srv.NeedsLogin, srv.Status, srv.LastError = false, "idle", ""
 	return a.UpsertServer(srv)
 }
 
+// TidyDrives drops sign-ins no server of any account uses any more (an
+// account was removed, or the app ended during a sign-in). When in doubt it
+// drops nothing.
+func (a *AppAPI) TidyDrives() {
+	time.Sleep(20 * time.Second)
+	m := drives.Default.Load()
+	if m == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	hosts, err := m.Hosts(ctx)
+	if err != nil {
+		return
+	}
+	used, ok := a.usedDrives()
+	for _, h := range hosts {
+		if ok && !used[h] {
+			_ = m.Remove(ctx, h)
+		}
+	}
+}
+
+// usedDrives are the addresses of the drives of every account, and of the
+// one being signed in to; ok false when an account couldn't be read.
+func (a *AppAPI) usedDrives() (used map[string]bool, ok bool) {
+	used = map[string]bool{}
+	add := func(servers []store.MountServer) {
+		for _, s := range servers {
+			if vfs.IsDrive(s) {
+				used[strings.ToLower(vfs.EndpointOf(s).Host)] = true
+			}
+		}
+	}
+	st := a.store.Snapshot()
+	active := a.store.ActiveAccountID()
+	for _, p := range st.Profiles {
+		if p.ID == active {
+			continue
+		}
+		other, err := a.store.AccountFileOf(p.ID)
+		if err != nil {
+			return nil, false
+		}
+		add(other.Servers)
+	}
+	add(st.Servers)
+	driveJobs.Lock()
+	if driveJobs.cur != nil {
+		used[driveJobs.cur.host] = true
+	}
+	driveJobs.Unlock()
+	return used, true
+}
+
+/* ---------- Drives that are filled in ---------- */
+
+// DriveForm is a drive signed in to by filling in what its driver asks for.
+type DriveForm struct {
+	Kind   string         `json:"kind"`
+	Driver string         `json:"driver"`
+	Fields []drives.Field `json:"fields"`
+	// More are fields most people leave alone.
+	More []drives.Field `json:"more"`
+	// TokenURL: where a token is to be had ("" when none is asked for).
+	TokenURL string `json:"tokenUrl,omitempty"`
+}
+
+// driveFormOf sorts a driver's fields: what signs in, what else may matter,
+// and (dropped) what only concerns uploads and OpenList's own pages.
+func driveFormOf(kind, driver string, fields []drives.Field) DriveForm {
+	f := DriveForm{Kind: kind, Driver: driver, Fields: []drives.Field{}, More: []drives.Field{}}
+	for _, x := range fields {
+		n := strings.ToLower(x.Name)
+		has := func(words ...string) bool {
+			for _, w := range words {
+				if strings.Contains(n, w) {
+					return true
+				}
+			}
+			return false
+		}
+		if x.Name == "api_url_address" && strings.HasPrefix(x.Default, drives.TokenSite) {
+			f.TokenURL = drives.TokenSite
+		}
+		switch {
+		case has("order", "sort", "upload", "chunk", "thumb", "hide_", "trash", "remove", "rapid", "usage", "transfer", "real_size", "folder_size", "page_size", "client_type"):
+		case x.Required && x.Default == "", has("username", "password", "passwd", "email", "phone", "cookie", "authorization", "refresh_token"), x.Name == "address", x.Name == "sms_code", x.Name == "verify_code", x.Name == "send_code", x.Name == "two_fa_code", x.Name == "region":
+			f.Fields = append(f.Fields, x)
+		default:
+			f.More = append(f.More, x)
+		}
+	}
+	if f.TokenURL != "" && !slices.ContainsFunc(f.Fields, func(x drives.Field) bool { return x.Name == "refresh_token" }) {
+		f.TokenURL = ""
+	}
+	return f
+}
+
+// DriveForms are the drives of 更多网盘, read from OpenList itself: one it
+// learns appears here without a new version of the app.
+func (a *AppAPI) DriveForms() ([]DriveForm, error) {
+	if !driveInstalled(a.store) {
+		return nil, errors.New(i18n.T("drive.err.noProgram"))
+	}
+	all, err := a.driveFields()
+	if err != nil {
+		return nil, err
+	}
+	out := []DriveForm{}
+	for driver, fields := range all {
+		if drives.Offered(driver) {
+			out = append(out, driveFormOf(drives.Slug(driver), driver, fields))
+		}
+	}
+	slices.SortFunc(out, func(x, y DriveForm) int { return strings.Compare(x.Kind, y.Kind) })
+	return out, nil
+}
+
+func (a *AppAPI) driveFields() (map[string][]drives.Field, error) {
+	m := drives.Default.Load()
+	if m == nil {
+		return nil, drives.ErrNoProgram
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	return m.Drivers(ctx)
+}
+
+// DriveFormOf is the form of one drive: a kind of the app's own that is
+// filled in (123云盘), or one of 更多网盘 by its driver.
+func (a *AppAPI) DriveFormOf(kind string) (DriveForm, error) {
+	if !driveInstalled(a.store) {
+		return DriveForm{}, errors.New(i18n.T("drive.err.noProgram"))
+	}
+	all, err := a.driveFields()
+	if err != nil {
+		return DriveForm{}, err
+	}
+	for driver, fields := range all {
+		k, own := drives.KindByID(kind)
+		if own && k.Driver == driver || !own && drives.Offered(driver) && drives.Slug(driver) == kind {
+			return driveFormOf(kind, driver, fields), nil
+		}
+	}
+	return DriveForm{}, fmt.Errorf("unknown drive %q", kind)
+}
+
+// DriveSignInForm connects a drive with what was filled in, for the server
+// given or a new one. name is what the page calls the drive.
+func (a *AppAPI) DriveSignInForm(kind, serverID, name string, values map[string]string) (store.MountServer, error) {
+	host, err := a.driveHost(kind, serverID)
+	if err != nil {
+		return store.MountServer{}, err
+	}
+	all, err := a.driveFields()
+	if err != nil {
+		return store.MountServer{}, err
+	}
+	driver, base := "", map[string]any{}
+	if k, ok := drives.KindByID(kind); ok {
+		if k.Flow != drives.FlowForm {
+			return store.MountServer{}, fmt.Errorf("%q isn't filled in", kind)
+		}
+		driver, base = k.Driver, k.Addition
+	} else {
+		for d := range all {
+			if drives.Offered(d) && drives.Slug(d) == kind {
+				driver = d
+			}
+		}
+	}
+	if driver == "" {
+		return store.MountServer{}, fmt.Errorf("unknown drive %q", kind)
+	}
+	add := map[string]any{}
+	for _, f := range all[driver] {
+		v, given := values[f.Name]
+		if !given || v == "" {
+			v = f.Default
+		}
+		if f.Required && strings.TrimSpace(v) == "" && f.Type != "bool" {
+			if f.Type != "select" {
+				return store.MountServer{}, &vfs.UserError{Message: i18n.T("drive.err.fill", f.Name)}
+			}
+			v, _, _ = strings.Cut(f.Options, ",")
+		}
+		if x, ok := fieldValue(f, v); ok {
+			add[f.Name] = x
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if err := drives.Default.Load().SignIn(ctx, host, driver, merged(add, base)); err != nil {
+		if errors.Is(err, drives.ErrSignIn) {
+			return store.MountServer{}, &vfs.UserError{Message: i18n.T("drive.err.refused")}
+		}
+		return store.MountServer{}, errors.New(driveErrorText(err))
+	}
+	if name = strings.TrimSpace(name); name == "" {
+		name = driver
+	}
+	srv, err := a.saveDrive(host, kind, name, serverID)
+	if err == nil {
+		go func() { _, _ = a.ListDirectory(srv.ID, "/") }()
+	}
+	return srv, err
+}
+
+// fieldValue is v in the type OpenList reads for the field.
+func fieldValue(f drives.Field, v string) (any, bool) {
+	switch f.Type {
+	case "bool":
+		return v == "true", true
+	case "number":
+		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		return n, err == nil
+	case "float":
+		n, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		return n, err == nil
+	}
+	return v, v != "" || f.Required
+}
+
 // driveName is the drive's name, numbered when a server has it already.
-func (a *AppAPI) driveName(kind string) string {
-	base := i18n.T("drive.name." + kind)
+func (a *AppAPI) driveName(base string) string {
 	taken := map[string]bool{}
 	for _, s := range a.store.Snapshot().Servers {
 		taken[s.Name] = true

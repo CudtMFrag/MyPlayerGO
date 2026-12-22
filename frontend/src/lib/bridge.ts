@@ -5,6 +5,7 @@ import type {
   AnalysisOverlays,
   BDJStatus,
   DirListing,
+  DriveFormInfo,
   DriveSignInState,
   EnhanceCaps,
   EnhanceSettings,
@@ -338,7 +339,11 @@ export const desktopBridge = {
   msPerson: (serverId: string, id: string) => rpc<MSPerson>('MSPerson', serverId, id),
   msCounts: (serverId: string) => rpc<MSCounts>('MSCounts', serverId),
   // Plex: signing in with a Plex account, then picking one of its servers
-  driveSignInStart: (kind: string, serverId: string) => rpc<DriveSignInState>('DriveSignInStart', kind, serverId),
+  driveSignInStart: (kind: string, serverId: string, opts: Record<string, string>) => rpc<DriveSignInState>('DriveSignInStart', kind, serverId, opts),
+  /** 更多网盘: every other drive OpenList knows, and what each asks for. */
+  driveForms: () => rpc<DriveFormInfo[]>('DriveForms'),
+  driveFormOf: (kind: string) => rpc<DriveFormInfo>('DriveFormOf', kind),
+  driveSignInForm: (kind: string, serverId: string, name: string, values: Record<string, string>) => rpc<MountServer>('DriveSignInForm', kind, serverId, name, values),
   driveSignInCancel: (id: number) => rpc<void>('DriveSignInCancel', id),
   /** Shows the drive's own page, for its other ways to sign in. */
   driveSignInPage: (id: number) => rpc<void>('DriveSignInPage', id),

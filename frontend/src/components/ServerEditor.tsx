@@ -1,23 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppStore';
-import { useT } from '../i18n';
+import { t as tr, useT } from '../i18n';
 import { Sheet } from './ui/Overlay';
 import { Badge, Button, PasswordField, Segmented, Switch, TextField } from './ui/Primitives';
 import { Glyph, Icon } from './icons/Icon';
 import { ServerLogo, ServerLogoTile } from './ServerLogo';
 import { PlexSignIn } from './PlexSignIn';
-import { DriveSignIn } from './DriveSignIn';
+import { DriveExtGate, DriveSignIn } from './DriveSignIn';
+import { DriveMark, DrivePicker, MoreDrives } from './DrivePicker';
+import { driveKind, driveMeta, inSentence } from '../lib/drives';
 import {
-  DRIVES,
   PROTOCOLS,
   defaultPort,
   displayAddress,
-  driveKind,
   emptyServer,
   parseAddress,
   protocolMeta,
   serverType,
-  type DriveKind,
   type ServerProtocol,
 } from '../lib/servers';
 import type { HttpScheme, MountServer, ServerTestResult } from '../types/app';
@@ -56,13 +55,24 @@ function detectProtocol(raw: string): ServerProtocol | null {
   return null;
 }
 
+/** One tile for all the cloud drives; which one comes next. */
+const DRIVES_TILE = { id: 'drives', hue: '#1f6bff', get label() { return tr('drives.extName'); }, get blurb() { return tr('drives.tileHint'); } };
+
 export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClose, protocols, onSaved }) => {
   const t = useT();
   const { saveServer, testServer, showToast, setNav } = useApp();
   const editing = Boolean(server?.id);
-  const [step, setStep] = useState<'type' | 'form' | 'drive'>('type');
-  /** The cloud drive being signed in to (step 'drive'). */
-  const [signing, setSigning] = useState<DriveKind>('quark');
+  const [step, setStep] = useState<'type' | 'form' | 'drives' | 'more' | 'drive'>('type');
+  /** The cloud drive being signed in to (step 'drive'), and the step it was picked in. */
+  const [signing, setSigning] = useState('quark');
+  const [pickedIn, setPickedIn] = useState<'drives' | 'more'>('drives');
+  const [signName, setSignName] = useState('');
+  const pickDrive = (kind: string, from: 'drives' | 'more', name = '') => {
+    setSigning(kind);
+    setSignName(name);
+    setPickedIn(from);
+    setStep('drive');
+  };
   const [draft, setDraft] = useState<MountServer>(emptyServer());
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<ServerTestResult | null>(null);
@@ -79,6 +89,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
       setDraft({ ...emptyServer(server.protocol as ServerProtocol), ...server });
       const drive = driveKind(server);
       if (drive) setSigning(drive);
+      setSignName('');
       setStep(drive && server.needsLogin ? 'drive' : 'form');
     } else {
       setDraft(emptyServer());
@@ -99,7 +110,8 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
   }, [open, step]);
 
   const drive = driveKind(draft);
-  const meta = protocolMeta(step === 'drive' ? signing : serverType(draft));
+  const meta = protocolMeta(serverType(draft));
+  const signLabel = signName || driveMeta(signing).label;
   const patch = (p: Partial<MountServer>) => {
     setDraft((d) => ({ ...d, ...p }));
     setResult(null);
@@ -192,17 +204,12 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
   const typeStep = (
     <div className="space-y-4 pt-1">
       <div className="grid grid-cols-2 gap-2.5">
-        {[...PROTOCOLS.filter((p) => !protocols || protocols.includes(p.id)), ...(protocols ? [] : DRIVES)].map((p, i) => (
+        {[...PROTOCOLS.filter((p) => !protocols || protocols.includes(p.id)), ...(protocols ? [] : [DRIVES_TILE])].map((p, i) => (
           <button
             key={p.id}
             type="button"
             data-kubai-trigger
-            onClick={() => {
-              const d = DRIVES.find((x) => x.id === p.id);
-              if (!d) return choose(p.id as ServerProtocol);
-              setSigning(d.id);
-              setStep('drive');
-            }}
+            onClick={() => (p.id === DRIVES_TILE.id ? setStep('drives') : choose(p.id as ServerProtocol))}
             className="anim-item group flex items-center gap-3.5 rounded-[14px] p-3.5 text-left"
             style={
               {
@@ -221,7 +228,13 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
               e.currentTarget.style.boxShadow = 'inset 0 0 0 0.5px var(--line)';
             }}
           >
-            <ServerLogoTile protocol={p.id} size={48} />
+            {p.id === DRIVES_TILE.id ? (
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full" style={{ background: `${p.hue}1c`, color: p.hue }}>
+                <Icon name="cloud" level="hero" size={27} />
+              </span>
+            ) : (
+              <ServerLogoTile protocol={p.id} size={48} />
+            )}
             <span className="min-w-0">
               <span className="t-base block font-semibold">{p.label}</span>
               <span className="t-xs mt-0.5 block" style={{ color: 'var(--ink-3)' }}>
@@ -230,7 +243,7 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
             </span>
           </button>
         ))}
-        <div className="anim-item flex flex-col justify-center gap-2 rounded-[14px] p-3.5" style={{ '--i': PROTOCOLS.length + (protocols ? 0 : DRIVES.length), background: 'var(--ctl-base)' } as React.CSSProperties}>
+        <div className="anim-item flex flex-col justify-center gap-2 rounded-[14px] p-3.5" style={{ '--i': PROTOCOLS.length + (protocols ? 0 : 1), background: 'var(--ctl-base)' } as React.CSSProperties}>
           <span className="t-xs font-medium" style={{ color: 'var(--ink-2)' }}>
             {t('servers.editor.pastePrompt')}
           </span>
@@ -575,7 +588,13 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
       onClose={onClose}
       width={600}
       leading={
-        step !== 'type' && !editing ? (
+        step === 'drive' ? (
+          <DriveMark drive={driveMeta(signing, signName)} size={40} />
+        ) : step === 'drives' || step === 'more' ? (
+          <span className="flex h-10 w-10 items-center justify-center rounded-full" style={{ background: `${DRIVES_TILE.hue}1c`, color: DRIVES_TILE.hue }}>
+            <Icon name="cloud" level="nav" size={20} />
+          </span>
+        ) : step !== 'type' && !editing ? (
           <button
             type="button"
             data-tip={t('servers.editor.changeType')}
@@ -595,8 +614,8 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
           </span>
         )
       }
-      title={step === 'type' ? t('servers.editor.titleAdd') : step === 'drive' ? t('drives.signInTitle', { name: meta.label }) : editing ? t('servers.editor.titleEdit', { name: server?.name }) : t('servers.editor.titleConnect', { label: meta.label })}
-      subtitle={step === 'type' ? t('servers.editor.subtitleAdd') : step === 'drive' ? undefined : drive ? t('drives.viaExt') : meta.blurb}
+      title={step === 'type' ? t('servers.editor.titleAdd') : step === 'drives' ? t('drives.pickTitle') : step === 'more' ? t('drives.more') : step === 'drive' ? t('drives.signInTitle', { name: inSentence(signLabel) }) : editing ? t('servers.editor.titleEdit', { name: server?.name }) : t('servers.editor.titleConnect', { label: meta.label })}
+      subtitle={step === 'type' ? t('servers.editor.subtitleAdd') : step === 'drives' ? t('drives.pickHint') : step === 'more' ? t('drives.moreHint') : step === 'drive' ? undefined : drive ? t('drives.viaExt') : meta.blurb}
       footer={
         step === 'form' ? (
           <>
@@ -614,11 +633,30 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
               {editing || onSaved ? t('common.save') : t('servers.editor.saveAndOpen')}
             </Button>
           </>
+        ) : step !== 'type' && !(editing && draft.needsLogin) ? (
+          <>
+            <Button variant="ghost" glyph="arrow-left" onClick={() => setStep(step === 'drives' ? 'type' : step === 'more' ? 'drives' : editing ? 'form' : pickedIn)}>
+              {t('common.back')}
+            </Button>
+            <div className="flex-1" />
+          </>
         ) : undefined
       }
     >
       <div key={step} className="anim-page">
-        {step === 'type' ? typeStep : step === 'drive' ? <DriveSignIn kind={signing} serverId={server?.id} onDone={(s) => void signedIn(s)} /> : formStep}
+        {step === 'type' ? (
+          typeStep
+        ) : step === 'drives' ? (
+          <DrivePicker onPick={(k) => pickDrive(k, 'drives')} onMore={() => setStep('more')} />
+        ) : step === 'more' ? (
+          <DriveExtGate>
+            <MoreDrives onPick={(k, name) => pickDrive(k, 'more', name)} />
+          </DriveExtGate>
+        ) : step === 'drive' ? (
+          <DriveSignIn kind={signing} serverId={server?.id} onDone={(s) => void signedIn(s)} />
+        ) : (
+          formStep
+        )}
       </div>
     </Sheet>
   );

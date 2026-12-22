@@ -56,6 +56,8 @@ func ProgramValid(dir string) bool {
 type Manager struct {
 	dir string        // OpenList's data, and ours about it
 	bin func() string // the program ("" when it isn't installed)
+	// Started is told each time OpenList has been started (set before use).
+	Started func()
 
 	mu     sync.Mutex
 	run    *process
@@ -168,6 +170,9 @@ func (m *Manager) ensure(ctx context.Context) (*process, error) {
 	}
 	m.run = p
 	go m.watchIdle(p)
+	if m.Started != nil {
+		go m.Started()
+	}
 	return p, nil
 }
 
@@ -547,48 +552,106 @@ type storage struct {
 	Disabled        bool   `json:"disabled"`
 }
 
-func (m *Manager) find(ctx context.Context, mount string) (*storage, error) {
+func (m *Manager) storages(ctx context.Context) ([]storage, error) {
 	var out struct {
 		Content []storage `json:"content"`
 	}
-	if err := m.api(ctx, http.MethodGet, "/api/admin/storage/list?page=1&per_page=1000", nil, &out); err != nil {
+	err := m.api(ctx, http.MethodGet, "/api/admin/storage/list?page=1&per_page=1000", nil, &out)
+	return out.Content, err
+}
+
+func (m *Manager) find(ctx context.Context, mount string) (*storage, error) {
+	all, err := m.storages(ctx)
+	if err != nil {
 		return nil, err
 	}
-	for i := range out.Content {
-		if out.Content[i].MountPath == mount {
-			return &out.Content[i], nil
+	for i := range all {
+		if all[i].MountPath == mount {
+			return &all[i], nil
 		}
 	}
 	return nil, nil
 }
 
-// SignIn connects the drive at host with the Cookie header of a session
-// that has signed in, new or in place of the sign-in it had.
-func (m *Manager) SignIn(ctx context.Context, host, cookie string) error {
-	k, ok := KindByID(KindOf(host))
-	if !ok {
-		return fmt.Errorf("unknown drive %q", host)
+// Hosts are the addresses of the drives connected on this computer.
+func (m *Manager) Hosts(ctx context.Context) ([]string, error) {
+	all, err := m.storages(ctx)
+	if err != nil {
+		return nil, err
 	}
+	out := []string{}
+	for _, s := range all {
+		if h := strings.TrimPrefix(s.MountPath, "/") + HostSuffix; IsHost(h) {
+			out = append(out, h)
+		}
+	}
+	return out, nil
+}
+
+// SignIn connects the drive at host with what its driver needs, new or in
+// place of the sign-in it had.
+func (m *Manager) SignIn(ctx context.Context, host, driver string, addition map[string]any) error {
+	fresh, err := m.Try(ctx, host, driver, addition)
+	if err != nil && fresh {
+		// OpenList keeps a drive it could not open.
+		_ = m.Remove(context.WithoutCancel(ctx), host)
+	}
+	return signInError(err)
+}
+
+// Try is SignIn for a driver that signs in by itself in several steps
+// (FlowDriver): a drive that didn't open stays, to be tried again, and the
+// error is the driver's own. fresh says there was no such drive before.
+func (m *Manager) Try(ctx context.Context, host, driver string, addition map[string]any) (fresh bool, err error) {
 	defer m.forget(host)
 	old, err := m.find(ctx, mountOf(host))
 	if err != nil {
-		return err
+		return false, err
 	}
-	add, err := json.Marshal(k.Mount(cookie))
+	add, err := json.Marshal(addition)
 	if err != nil {
-		return err
+		return false, err
 	}
-	s := storage{MountPath: mountOf(host), Driver: k.Driver, CacheExpiration: 30, WebProxy: true, WebdavPolicy: "native_proxy", Addition: string(add)}
-	if old != nil {
+	s := storage{MountPath: mountOf(host), Driver: driver, CacheExpiration: 30, WebProxy: true, WebdavPolicy: "native_proxy", Addition: string(add)}
+	if old != nil && old.Driver == driver {
 		s.ID = old.ID
-		return signInError(m.api(ctx, http.MethodPost, "/api/admin/storage/update", s, nil))
+		return false, m.api(ctx, http.MethodPost, "/api/admin/storage/update", s, nil)
 	}
-	if err := m.api(ctx, http.MethodPost, "/api/admin/storage/create", s, nil); err != nil {
-		// OpenList keeps a drive it could not open.
-		_ = m.Remove(context.WithoutCancel(ctx), host)
-		return signInError(err)
+	return true, m.api(ctx, http.MethodPost, "/api/admin/storage/create", s, nil)
+}
+
+// DriverOf is the driver of the drive at host, "" when it isn't connected.
+func (m *Manager) DriverOf(ctx context.Context, host string) (string, error) {
+	s, err := m.find(ctx, mountOf(host))
+	if err != nil || s == nil {
+		return "", err
 	}
-	return nil
+	return s.Driver, nil
+}
+
+// Field is something a driver asks for.
+type Field struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"` // string, text, number, float, bool, select
+	Default  string `json:"default"`
+	Options  string `json:"options"` // of a select, comma-separated
+	Required bool   `json:"required"`
+	Help     string `json:"help"`
+}
+
+// Drivers are OpenList's drivers with what each asks for.
+func (m *Manager) Drivers(ctx context.Context) (map[string][]Field, error) {
+	var all map[string]struct {
+		Additional []Field `json:"additional"`
+	}
+	if err := m.api(ctx, http.MethodGet, "/api/admin/driver/list", nil, &all); err != nil {
+		return nil, err
+	}
+	out := make(map[string][]Field, len(all))
+	for name, d := range all {
+		out[name] = d.Additional
+	}
+	return out, nil
 }
 
 // Remove forgets the drive at host, with its sign-in.
