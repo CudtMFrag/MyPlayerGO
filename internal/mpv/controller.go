@@ -19,6 +19,7 @@ import (
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/shaders"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 )
 
@@ -236,9 +237,9 @@ func subFileOpts(files []string) []string {
 	return out
 }
 
-// liveFileOpts are a live channel's per-file options (key=value, each
-// value length-quoted so commas in a user agent survive).
-func liveFileOpts(req PlayRequest) []string {
+// headerOpts are the headers a stream is asked with, as per-file options
+// (key=value, each value length-quoted so commas in a user agent survive).
+func headerOpts(req PlayRequest) []string {
 	var out []string
 	if req.UserAgent != "" {
 		out = append(out, fmt.Sprintf("user-agent=%%%d%%%s", len(req.UserAgent), req.UserAgent))
@@ -246,7 +247,12 @@ func liveFileOpts(req PlayRequest) []string {
 	if req.Referrer != "" {
 		out = append(out, fmt.Sprintf("referrer=%%%d%%%s", len(req.Referrer), req.Referrer))
 	}
-	return append(out, liveNetOpts...)
+	return out
+}
+
+// liveFileOpts are a live channel's per-file options.
+func liveFileOpts(req PlayRequest) []string {
+	return append(headerOpts(req), liveNetOpts...)
 }
 
 // liveNetOpts: mpv's HTTP layer (libcurl) retries a dropped request by
@@ -624,6 +630,9 @@ type osdDims struct {
 // When mpv already runs in that same window the file is loaded into it,
 // which keeps the picture's surface and avoids a restart.
 func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) {
+	if req.UserAgent == "" && !req.Live {
+		req.UserAgent = streamua.For(req.Path)
+	}
 	if !c.Available() {
 		return LiveSnapshot{}, errors.New(i18n.T("mpv.err.portableMissing"))
 	}
@@ -750,7 +759,7 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 		fileOpts = liveFileOpts(req)
 	} else {
 		target = req.Path
-		fileOpts = subFileOpts(req.SubFiles)
+		fileOpts = append(headerOpts(req), subFileOpts(req.SubFiles)...)
 	}
 
 	var cmd *exec.Cmd
@@ -789,9 +798,15 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 			args = append(args, target, "--}")
 		} else if target == "bd://" {
 			args = append(args, target)
-		} else if len(req.SubFiles) > 0 {
-			// A per-file group: the subtitles belong to this file only.
+		} else if len(req.SubFiles) > 0 || req.UserAgent != "" || req.Referrer != "" {
+			// A per-file group: subtitles and headers belong to this file only.
 			args = append(args, "--{")
+			if req.UserAgent != "" {
+				args = append(args, "--user-agent="+req.UserAgent)
+			}
+			if req.Referrer != "" {
+				args = append(args, "--referrer="+req.Referrer)
+			}
 			for _, f := range req.SubFiles {
 				args = append(args, "--sub-file="+f)
 			}
@@ -1047,6 +1062,7 @@ func (c *Controller) loadInto(req PlayRequest) error {
 		_ = os.Remove(oldCh)
 	}
 	if target != "bd://" && !req.Live {
+		opts = append(opts, headerOpts(req)...)
 		opts = append(opts, subFileOpts(req.SubFiles)...)
 	}
 	if _, err := cc.call(3*time.Second, "loadfile", target, "replace", -1, strings.Join(opts, ",")); err != nil {

@@ -1121,7 +1121,7 @@ var statsProps = []string{
 	"current-ao", "audio-device", "demuxer-cache-duration", "demuxer-cache-state", "cache-speed",
 	"file-format", "file-size", "video-sync", "current-vo", "tone-mapping", "hdr-compute-peak",
 	"current-tracks/video/codec-desc", "current-tracks/audio/codec-desc", "time-pos", "duration",
-	"speed", "pause", "paused-for-cache",
+	"speed", "pause", "paused-for-cache", "display-sync-active",
 }
 
 // Stats reads the statistics properties (missing ones are left out).
@@ -1163,6 +1163,9 @@ func (c *Controller) Stats() map[string]json.RawMessage {
 			out["mpg-dovi-el"], _ = json.Marshal(dvEL)
 		}
 		out["mpg-dovi-el-enabled"], _ = json.Marshal(!dvOff)
+	}
+	if in := c.interpNow(); in != "" {
+		out["mpg-interp"], _ = json.Marshal(in)
 	}
 	return out
 }

@@ -168,6 +168,8 @@ export interface MountServer {
   gid?: number;
   mountPort?: number;
   skipTlsVerify?: boolean;
+  /** What the app and mpv call themselves to an HTTP server (empty: their own names). */
+  userAgent?: string;
   pinned: boolean;
   status: 'online' | 'idle' | 'error' | 'checking';
   itemCount: number;

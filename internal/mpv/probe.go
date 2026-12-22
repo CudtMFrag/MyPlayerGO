@@ -11,6 +11,7 @@ import (
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mediainfo"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 )
 
@@ -88,11 +89,15 @@ func (c *Controller) probe(path string, discStreams []DiscStreamMeta) (ProbeResu
 	}
 	pipe, cleanup := ipcAddress("probe", time.Now().UnixNano())
 	defer cleanup()
-	cmd := exec.Command(c.mpvExe,
+	args := []string{
 		"--no-config", "--idle=no", "--pause", "--keep-open=always",
 		"--vo=null", "--ao=null", "--sid=no", "--hwdec=no",
 		"--cache=no", "--demuxer-max-bytes=8MiB", "--msg-level=all=no",
-		"--input-ipc-server="+pipe, "--", path)
+		"--input-ipc-server=" + pipe}
+	if ua := streamua.For(path); ua != "" {
+		args = append(args, "--user-agent="+ua)
+	}
+	cmd := exec.Command(c.mpvExe, append(args, "--", path)...)
 	sysproc.Background(cmd, true, sysproc.BelowNormalPriority)
 	if err := cmd.Start(); err != nil {
 		return out, err

@@ -3,6 +3,7 @@ package service
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -13,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
@@ -87,6 +89,97 @@ func (a *AppAPI) probeWithMediaInfo(req mpv.PlayRequest, target, name string) (m
 	}
 	res.Report = &report
 	return res, true
+}
+
+// FileRates are the playing file's own bit rates in bits a second (0: the
+// file doesn't say), not those of the moment.
+type FileRates struct {
+	Overall float64 `json:"overall"`
+	Video   float64 `json:"video"`
+	// VideoAbout: worked out from the others or the encoder's target.
+	VideoAbout bool `json:"videoAbout"`
+	// Audio is per audio track, in the file's order.
+	Audio []float64 `json:"audio"`
+}
+
+var fileRates struct {
+	mu    sync.Mutex
+	path  string
+	rates FileRates
+}
+
+// errRatesUnread: the bit rates weren't read (yet); asking again may.
+var errRatesUnread = errors.New("bit rates not read")
+
+// ratesWait is how long reading the bit rates waits for the playback to
+// have enough buffered.
+const ratesWait = 30 * time.Second
+
+// PlayerFileRates reads the playing file's bit rates with MediaInfo, once
+// per file. Playback comes first: only the headers are read (a full parse
+// gives the same rates for 10 to 30 times the data), and from a network
+// source only once the player has some seconds buffered.
+func (a *AppAPI) PlayerFileRates() (FileRates, error) {
+	req := a.mpv.CurrentRequest()
+	exe := mediainfo.Locate(a.store.PortableRoot)
+	src := mediaInfoSource(req.Path)
+	if req.Live || req.Path == "" || src == "" || exe == "" {
+		return FileRates{}, errRatesUnread
+	}
+	fileRates.mu.Lock()
+	defer fileRates.mu.Unlock()
+	if fileRates.path == req.Path {
+		return fileRates.rates, nil
+	}
+	if strings.Contains(src, "://") {
+		for until := time.Now().Add(ratesWait); !buffered(a.mpv.Snapshot()); time.Sleep(500 * time.Millisecond) {
+			if a.mpv.CurrentRequest().Path != req.Path || time.Now().After(until) {
+				return FileRates{}, errRatesUnread
+			}
+		}
+	}
+	f, err := mediainfo.Run(context.Background(), exe, src, 30*time.Second, "--ParseSpeed=0")
+	if err != nil {
+		log.Printf("mediainfo: bit rates: %v", err)
+		return FileRates{}, errRatesUnread
+	}
+	fileRates.path, fileRates.rates = req.Path, ratesOf(f)
+	return fileRates.rates, nil
+}
+
+// buffered says whether a small extra read won't be felt: the player has
+// ten seconds ahead, or the rest of the file.
+func buffered(s mpv.LiveSnapshot) bool {
+	if !s.Running || s.Loading || s.Buffering || s.Seeking {
+		return false
+	}
+	return s.CacheEnd-s.TimePos >= 10 || s.Duration > 0 && s.CacheEnd >= s.Duration-1
+}
+
+func ratesOf(f *mediainfo.File) FileRates {
+	r := FileRates{Overall: f.General().N("OverallBitRate"), Audio: []float64{}}
+	sum, all := 0.0, true
+	for _, t := range f.Of("Audio") {
+		b := t.N("BitRate")
+		r.Audio = append(r.Audio, b)
+		sum += b
+		all = all && b > 0
+	}
+	vs := f.Of("Video")
+	if len(vs) == 0 {
+		return r
+	}
+	r.Video = vs[0].N("BitRate")
+	if r.Video <= 0 {
+		r.VideoAbout = true
+		switch {
+		case len(vs) == 1 && all && r.Overall > sum:
+			r.Video = r.Overall - sum
+		default:
+			r.Video = vs[0].N("BitRate_Nominal")
+		}
+	}
+	return r
 }
 
 // mediaInfoSource is what MediaInfo should open for an mpv target: an

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
 )
 
 func init() {
@@ -235,6 +236,10 @@ func NormalizeServer(s store.MountServer) store.MountServer {
 	s.Remark = strings.TrimSpace(s.Remark)
 	s.Host = strings.TrimSpace(s.Host)
 	s.Path = strings.TrimSpace(s.Path)
+	s.UserAgent = streamua.Clean(s.UserAgent)
+	if !usesHTTP(s.Protocol) {
+		s.UserAgent = ""
+	}
 	if s.Protocol == "SMB" {
 		s.Path = strings.Trim(strings.ReplaceAll(s.Path, "\\", "/"), "/")
 	}

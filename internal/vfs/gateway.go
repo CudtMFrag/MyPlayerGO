@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
 )
 
 // Gateway is a loopback HTTP server that turns SMB, NFS, SFTP, FTP and authenticated
@@ -42,6 +43,7 @@ func startGateway(st *store.Manager, addr string) (*Gateway, error) {
 		store:   st,
 		ln:      ln,
 	}
+	streamua.SetLookup(g.serverUA)
 	mux := http.NewServeMux()
 	g.mux = mux
 	mux.HandleFunc("/stream/smb/", g.handleSMB)
@@ -57,6 +59,16 @@ func startGateway(st *store.Manager, addr string) (*Gateway, error) {
 		_ = g.srv.Serve(ln)
 	}()
 	return g, nil
+}
+
+// serverUA is the User-Agent of the server target belongs to, "" for none.
+func (g *Gateway) serverUA(target string) string {
+	for _, s := range g.store.Snapshot().Servers {
+		if s.UserAgent != "" && OnHTTPServer(s, target) {
+			return streamua.Clean(s.UserAgent)
+		}
+	}
+	return ""
 }
 
 func (g *Gateway) Close() {

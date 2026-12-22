@@ -20,6 +20,7 @@ import (
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
 )
 
@@ -307,7 +308,7 @@ func (c countWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-var speedClient = &http.Client{Timeout: 0}
+var speedClient = &http.Client{Timeout: 0, Transport: streamua.Transport{}}
 
 func sourceSize(ctx context.Context, src string, local bool) (int64, error) {
 	if local {

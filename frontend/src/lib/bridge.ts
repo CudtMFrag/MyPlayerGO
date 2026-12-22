@@ -199,6 +199,16 @@ export interface MetaProvider {
   builtinKey: boolean;
 }
 
+/** A file's own bit rates in bits a second (0: it doesn't say). */
+export interface FileRates {
+  overall: number;
+  video: number;
+  /** Worked out, not written in the file. */
+  videoAbout: boolean;
+  /** Per audio track, in the file's order. */
+  audio: number[];
+}
+
 export interface PlayerPrefs {
   showNetSpeed: boolean;
   screenshotButton: boolean;
@@ -435,6 +445,8 @@ export const desktopBridge = {
   playerScreenshotDir: () => rpc<string>('PlayerScreenshotDir'),
   subtitleFonts: () => rpc<{ family: string; label: string }[]>('SubtitleFonts'),
   mpvStats: () => rpc<Record<string, unknown>>('MpvStats'),
+  /** The playing file's own bit rates (read once per file). */
+  playerFileRates: () => rpc<FileRates>('PlayerFileRates'),
   playerThumbnail: (sec: number) => rpc<string>('PlayerThumbnail', sec),
   playerThumbnailNear: (sec: number) => rpc<string>('PlayerThumbnailNear', sec),
   playerPreviewEnabled: () => rpc<boolean>('PlayerPreviewEnabled'),

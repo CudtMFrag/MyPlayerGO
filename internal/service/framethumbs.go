@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
 )
@@ -177,10 +178,14 @@ func (ft *frameThumbs) grab(exe, src, dst string) error {
 	}
 	ctx, cancel := context.WithTimeout(base, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe,
+	args := []string{
 		"--no-config", "--vo=image", "--vo-image-format=jpg", "--vo-image-jpeg-quality=82",
-		"--vo-image-outdir="+tmp, "--frames=1", "--start=33%", "--ao=null", "--aid=no", "--sid=no",
-		"--hwdec=no", "--hr-seek=no", "--vf=scale=480:-2", "--msg-level=all=no", "--", src)
+		"--vo-image-outdir=" + tmp, "--frames=1", "--start=33%", "--ao=null", "--aid=no", "--sid=no",
+		"--hwdec=no", "--hr-seek=no", "--vf=scale=480:-2", "--msg-level=all=no"}
+	if ua := streamua.For(src); ua != "" {
+		args = append(args, "--user-agent="+ua)
+	}
+	cmd := exec.CommandContext(ctx, exe, append(args, "--", src)...)
 	sysproc.Background(cmd, true, sysproc.BelowNormalPriority)
 	if err := cmd.Run(); err != nil && ctx.Err() != nil {
 		return ctx.Err()

@@ -364,6 +364,16 @@ export const ServerEditor: React.FC<ServerEditorProps> = ({ open, server, onClos
             <Switch size="sm" checked={Boolean(draft.skipTlsVerify)} onChange={(skipTlsVerify) => patch({ skipTlsVerify })} ariaLabel={t('servers.editor.skipTls')} />
           </div>
         )}
+        {meta.usesHttp && (
+          <TextField
+            label="User-Agent"
+            mono
+            value={draft.userAgent ?? ''}
+            placeholder={t('servers.editor.userAgentPlaceholder')}
+            onChange={(e) => patch({ userAgent: e.target.value })}
+            hint={t('servers.editor.userAgentHint')}
+          />
+        )}
       </section>
 
       {/* Account */}

@@ -186,6 +186,7 @@ type syncServerRec struct {
 	Port          int      `json:"port,omitempty"`
 	Path          string   `json:"path,omitempty"`
 	SkipTLSVerify bool     `json:"skipTlsVerify,omitempty"`
+	UserAgent     string   `json:"userAgent,omitempty"`
 	Pinned        bool     `json:"pinned,omitempty"`
 	LibraryPaths  []string `json:"libraryPaths,omitempty"`
 	// NFS identity and MOUNT port (not secrets).
@@ -206,7 +207,7 @@ func collectServers(c *syncCtx) (map[string]localItem, bool) {
 		}
 		out[id] = localItem{V: mustJSON(syncServerRec{
 			Name: s.Name, Remark: s.Remark, Protocol: s.Protocol, Scheme: s.Scheme, Host: s.Host, Port: s.Port, Path: s.Path,
-			SkipTLSVerify: s.SkipTLSVerify, Pinned: s.Pinned, LibraryPaths: s.LibraryPaths,
+			SkipTLSVerify: s.SkipTLSVerify, UserAgent: s.UserAgent, Pinned: s.Pinned, LibraryPaths: s.LibraryPaths,
 			UID: s.UID, GID: s.GID, MountPort: s.MountPort,
 		})}
 	}
@@ -244,6 +245,7 @@ func applyServers(c *syncCtx, ch syncChanges) map[string]bool {
 				s.Name, s.Remark, s.Protocol, s.Scheme, s.Host, s.Port, s.Path = r.Name, r.Remark, r.Protocol, r.Scheme, r.Host, r.Port, r.Path
 				s.SkipTLSVerify, s.Pinned, s.LibraryPaths = r.SkipTLSVerify, r.Pinned, r.LibraryPaths
 				s.UID, s.GID, s.MountPort = r.UID, r.GID, r.MountPort
+				s.UserAgent = r.UserAgent
 				s.Address = ""
 				out[j] = vfs.NormalizeServer(s)
 				found = true
@@ -252,7 +254,7 @@ func applyServers(c *syncCtx, ch syncChanges) map[string]bool {
 			if !found {
 				s := vfs.NormalizeServer(store.MountServer{
 					ID: newLocalID("srv-", i), Name: r.Name, Remark: r.Remark, Protocol: r.Protocol, Scheme: r.Scheme, Host: r.Host, Port: r.Port, Path: r.Path,
-					SkipTLSVerify: r.SkipTLSVerify, Pinned: r.Pinned, LibraryPaths: r.LibraryPaths,
+					SkipTLSVerify: r.SkipTLSVerify, UserAgent: r.UserAgent, Pinned: r.Pinned, LibraryPaths: r.LibraryPaths,
 					UID: r.UID, GID: r.GID, MountPort: r.MountPort,
 					NeedsLogin: true, Status: "error", LastError: i18n.T("svc.err.needsLogin"),
 				})
@@ -947,11 +949,11 @@ func applyIptv(c *syncCtx, ch syncChanges) map[string]bool {
 /* ---------- 修正匹配: matches the user chose or wrote ---------- */
 
 type syncCorrectionRec struct {
-	Source  string               `json:"source,omitempty"`
-	Kind    string               `json:"kind,omitempty"`
-	ID      int                  `json:"id,omitempty"`
-	Season  int                  `json:"season,omitempty"`
-	Episode int                  `json:"episode,omitempty"`
+	Source  string                `json:"source,omitempty"`
+	Kind    string                `json:"kind,omitempty"`
+	ID      int                   `json:"id,omitempty"`
+	Season  int                   `json:"season,omitempty"`
+	Episode int                   `json:"episode,omitempty"`
 	Custom  *syncCorrectionCustom `json:"custom,omitempty"`
 }
 

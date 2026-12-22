@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 )
 
@@ -71,6 +72,9 @@ func Run(ctx context.Context, exe, target string, timeout time.Duration, extra .
 	defer os.Remove(logPath)
 
 	args := append([]string{"--Output=JSON", "--Full", "--LogFile=" + logPath}, extra...)
+	if ua := streamua.For(target); ua != "" {
+		args = append(args, "--File_Curl=UserAgent,"+ua)
+	}
 	cmd := exec.CommandContext(ctx, exe, append(args, target)...)
 	// No console window; below-normal priority (it may parse a big file).
 	sysproc.Background(cmd, true, sysproc.CreateNoWindow|sysproc.BelowNormalPriority)

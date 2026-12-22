@@ -481,6 +481,18 @@ func (c *Controller) enhRun() *enhRun {
 	return v.(*enhRun)
 }
 
+// interpNow is the interpolation mpv has now ("motion", "amd" or "").
+func (c *Controller) interpNow() string {
+	v, ok := enhRuns.Load(c)
+	if !ok {
+		return ""
+	}
+	r := v.(*enhRun)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.interp
+}
+
 // EnhanceState is the enhancement in use.
 func (c *Controller) EnhanceState() Enhance {
 	r := c.enhRun()

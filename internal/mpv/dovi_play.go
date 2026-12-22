@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
 )
 
 type doviState struct {
@@ -167,7 +169,11 @@ func sniffDoviSource(path string) (DoviInfo, error) {
 		}
 		req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", doviScanBytes-1))
 		// As mpv asks: some drives tie a link to the client it was given to.
-		req.Header.Set("User-Agent", "libmpv")
+		if ua := streamua.For(path); ua != "" {
+			req.Header.Set("User-Agent", ua)
+		} else {
+			req.Header.Set("User-Agent", "libmpv")
+		}
 		resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
 		if err != nil {
 			return DoviInfo{}, err

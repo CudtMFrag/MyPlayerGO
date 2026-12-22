@@ -16,6 +16,7 @@ import (
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
 )
 
 var (
@@ -58,16 +59,27 @@ func newTransport(insecure bool) *http.Transport {
 
 func clientFor(srv store.MountServer) *http.Client {
 	if srv.SkipTLSVerify {
-		return httpInsecure
+		return asUA(httpInsecure, srv)
 	}
-	return httpStrict
+	return asUA(httpStrict, srv)
 }
 
 func streamClientFor(srv store.MountServer) *http.Client {
 	if srv.SkipTLSVerify {
-		return streamInsecure
+		return asUA(streamInsecure, srv)
 	}
-	return streamStrict
+	return asUA(streamStrict, srv)
+}
+
+// asUA is c asking under srv's own User-Agent (same connections).
+func asUA(c *http.Client, srv store.MountServer) *http.Client {
+	ua := streamua.Clean(srv.UserAgent)
+	if ua == "" {
+		return c
+	}
+	own := *c
+	own.Transport = streamua.Transport{Base: c.Transport, UA: ua}
+	return &own
 }
 
 type davMultistatus struct {

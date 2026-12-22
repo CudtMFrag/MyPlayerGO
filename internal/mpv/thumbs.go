@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/sysproc"
 )
 
@@ -283,8 +284,11 @@ func (t *thumbnailer) ensureLocked() error {
 		"--hwdec=auto-copy", "--hr-seek=no", "--vd-lavc-skiploopfilter=all", "--vd-lavc-fast",
 		"--cache=no", "--demuxer-max-bytes=16MiB", "--demuxer-readahead-secs=0",
 		"--input-ipc-server=" + pipe, "--msg-level=all=no",
-		"--", t.path,
 	}
+	if ua := streamua.For(t.path); ua != "" {
+		args = append(args, "--user-agent="+ua)
+	}
+	args = append(args, "--", t.path)
 	cmd := exec.Command(t.exe, args...)
 	sysproc.Background(cmd, true, sysproc.BelowNormalPriority) // below normal priority
 	t.procMu.Lock()

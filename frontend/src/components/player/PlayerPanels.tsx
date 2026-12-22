@@ -7,7 +7,9 @@ import { trackMeta, trackName } from './tracks';
 import { setStatsOpen, useStatsOpen } from './popupLayer';
 import { ANALYSIS_RATES, analysisOn, anyOverlay, NO_OVERLAYS, saveRate, savedRate, setHdrAnalysis } from './hdrAnalysis';
 import { ExtDownload, extState, HDR_ID, presetName, useExtensions, useHdrPresets } from './playerExt';
-import { desktopBridge, isMacOS } from '../../lib/bridge';
+import { desktopBridge, isMacOS, type FileRates } from '../../lib/bridge';
+import { fmtBits } from './StatsOverlay';
+import { interpolatedFps, sourceFps } from './frameRates';
 import { Select } from '../ui/Select';
 import { dynamicRangeFull, primariesFull, trackFullParts, transferFull, videoCodecFull } from '../../lib/mediaNames';
 import type { AnalysisMode, AnalysisOverlays, AssOverrideScope, GamutMappingMode, HdrPreset, ToneMode } from '../../types/app';
@@ -833,6 +835,35 @@ export const InfoPanel: React.FC<{ ctl: PlayerController; maxH: number }> = ({ c
   const [samples, setSamples] = useState<number[]>([]);
   const [net, setNet] = useState<number[]>([]);
   const [live, setLive] = useState(() => ctl.live());
+  // null: being read; undefined: couldn't be.
+  const [rates, setRates] = useState<FileRates | null | undefined>(null);
+  useEffect(() => {
+    let on = true;
+    setRates(null);
+    if (!s.path || s.live) return;
+    desktopBridge
+      .playerFileRates()
+      .then((r) => on && setRates(r))
+      .catch(() => on && setRates(undefined));
+    return () => {
+      on = false;
+    };
+  }, [s.path, s.live]);
+  const [fps, setFps] = useState({ film: 0, made: 0 });
+  useEffect(() => {
+    let on = true;
+    const read = () =>
+      void desktopBridge
+        .mpvStats()
+        .then((r) => on && setFps({ film: sourceFps(r), made: interpolatedFps(r) }))
+        .catch(() => {});
+    read();
+    const t = window.setInterval(read, 1500);
+    return () => {
+      on = false;
+      window.clearInterval(t);
+    };
+  }, [s.path]);
   const lastAt = useRef(0);
   useTicker(() => {
     const now = performance.now();
@@ -850,15 +881,22 @@ export const InfoPanel: React.FC<{ ctl: PlayerController; maxH: number }> = ({ c
   const avg = samples.length ? samples.reduce((a, b) => a + b, 0) / samples.length : 0;
   const video = s.tracks.find((t) => t.type === 'video' && t.selected);
   const audio = s.tracks.find((t) => t.type === 'audio' && t.selected);
+  const audioAt = s.tracks.filter((t) => t.type === 'audio' && !t.external).findIndex((t) => t.id === audio?.id);
+  const filmFps = fps.film || live.fps;
+  const rate = (v?: number, about?: boolean) =>
+    rates === null ? tr('player.info.reading') : !rates ? '—' : v ? (about ? tr('player.info.about', { val: fmtBits(v) }) : fmtBits(v)) : tr('player.info.untagged');
   const rows: [string, string][] = [
     [tr('player.info.resolution'), s.videoWidth ? `${s.videoWidth} × ${s.videoHeight}` : tr('common.unknown')],
-    [tr('player.info.fps'), live.fps ? `${live.fps.toFixed(3)} fps` : tr('common.unknown')],
+    [tr('player.info.fps'), filmFps ? `${filmFps.toFixed(3)} fps` : tr('common.unknown')],
+    ...(fps.made > 0 ? [[tr('player.info.fpsAfter'), `${fps.made.toFixed(3)} fps`] as [string, string]] : []),
     [tr('player.info.videoCodec'), videoCodecFull(video?.codec || s.videoCodec, video?.profile)],
+    ...(s.live ? [] : [[tr('player.info.videoBitrate'), rate(rates?.video, rates?.videoAbout)] as [string, string]]),
     [tr('player.info.dynamicRange'), dynamicRangeFull(s.hdrFormat, s.doviProfile, s.transfer)],
     [tr('player.info.gamut'), s.primaries ? primariesFull(s.primaries) : tr('common.unknown')],
     [tr('player.info.transfer'), s.transfer ? transferFull(s.transfer) : tr('common.unknown')],
     [tr('player.info.maxCllFall'), s.maxCll ? `${Math.round(s.maxCll)} / ${Math.round(s.maxFall)} nit` : tr('player.info.untagged')],
     [tr('player.info.audio'), audio ? trackFullParts(audio).join(tr('common.commaSep')) : tr('common.none')],
+    ...(audio && !audio.external && !s.live ? [[tr('player.info.audioBitrate'), rate(rates?.audio?.[audioAt])] as [string, string]] : []),
     [tr('player.info.hwdec'), s.hwdecCurrent || tr('common.off')],
   ];
   return (

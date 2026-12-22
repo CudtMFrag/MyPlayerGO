@@ -11,6 +11,7 @@ import (
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
 )
 
@@ -142,5 +143,6 @@ func (a *AppAPI) resolveStrm(req mpv.PlayRequest) (mpv.PlayRequest, error) {
 		req.DisplayPath = store.StripMediaToken(req.Path)
 	}
 	req.Path, req.UserAgent, req.Referrer = t.URL, t.UserAgent, t.Referrer
+	streamua.Note(t.URL, t.UserAgent)
 	return req, nil
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
 )
 
 // A .strm item of Emby or Jellyfin is a text file with the address of the
@@ -27,6 +28,14 @@ import (
 // PlayerUserAgent is what mpv calls itself. The addresses are tried under
 // the same name: some drives tie a link to the client that asked for it.
 const PlayerUserAgent = "libmpv"
+
+// playerUA is what mpv calls itself to srv.
+func playerUA(srv store.MountServer) string {
+	if ua := streamua.Clean(srv.UserAgent); ua != "" {
+		return ua
+	}
+	return PlayerUserAgent
+}
 
 // strmSources: "server\x00item\x00source" -> whether it is a .strm or
 // another remote source, as the listings said.
@@ -87,7 +96,7 @@ func mbPlaybackInfo(ctx context.Context, srv store.MountServer, s mbSession, ite
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", PlayerUserAgent)
+	req.Header.Set("User-Agent", playerUA(srv))
 	req.Header.Set("X-Emby-Token", s.token)
 	req.Header.Set("X-Emby-Authorization", mbAuthHeader+`, Token="`+s.token+`"`)
 	req.Header.Set("Authorization", mbAuthHeader+`, Token="`+s.token+`"`)
@@ -176,7 +185,10 @@ func ResolveStrm(ctx context.Context, srv store.MountServer, stream string) (t S
 	for i := 0; i < len(list); i++ {
 		link, err := tryVideo(ctx, srv, list[i])
 		if err == nil && link == "" {
-			return list[i], true, nil
+			if t = list[i]; t.UserAgent == "" {
+				t.UserAgent = streamua.Clean(srv.UserAgent)
+			}
+			return t, true, nil
 		}
 		if link != "" {
 			add(link, nil) // the server handed out the .strm's own text
@@ -272,7 +284,7 @@ func tryVideo(ctx context.Context, srv store.MountServer, t StrmTarget) (link st
 	}
 	ua := t.UserAgent
 	if ua == "" {
-		ua = PlayerUserAgent
+		ua = playerUA(srv)
 	}
 	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Accept", "*/*")

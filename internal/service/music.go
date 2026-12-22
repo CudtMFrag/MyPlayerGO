@@ -25,6 +25,7 @@ import (
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/streamua"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/vfs"
 )
 
@@ -352,7 +353,7 @@ type httpRangeReader struct {
 	buf  []byte
 }
 
-var musicHTTP = &http.Client{Timeout: 15 * time.Second}
+var musicHTTP = &http.Client{Timeout: 15 * time.Second, Transport: streamua.Transport{}}
 
 func (h *httpRangeReader) fill(at int64, n int) error {
 	if n < 64<<10 {

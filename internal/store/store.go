@@ -36,10 +36,13 @@ type MountServer struct {
 	HostKey string `json:"hostKey,omitempty"`
 	// UID and GID are the NFS AUTH_UNIX identity; MountPort is where the
 	// MOUNT service listens (0: ask the portmapper).
-	UID           int    `json:"uid,omitempty"`
-	GID           int    `json:"gid,omitempty"`
-	MountPort     int    `json:"mountPort,omitempty"`
-	SkipTLSVerify bool   `json:"skipTlsVerify,omitempty"`
+	UID           int  `json:"uid,omitempty"`
+	GID           int  `json:"gid,omitempty"`
+	MountPort     int  `json:"mountPort,omitempty"`
+	SkipTLSVerify bool `json:"skipTlsVerify,omitempty"`
+	// UserAgent is what the app and mpv call themselves to an HTTP server
+	// (WebDAV, Jellyfin, Emby, Plex); empty for their own names.
+	UserAgent     string `json:"userAgent,omitempty"`
 	Pinned        bool   `json:"pinned"`
 	Status        string `json:"status"`
 	ItemCount     int    `json:"itemCount"`

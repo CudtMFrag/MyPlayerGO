@@ -178,6 +178,17 @@ const Hint: React.FC<{ children: React.ReactNode; tone?: 'dim' | 'warn' }> = ({ 
   </div>
 );
 
+/** One of several hints, as tall as the longest: switching moves nothing. */
+const HintOf: React.FC<{ hints: { text: string; tone?: 'dim' | 'warn' }[]; at: number }> = ({ hints, at }) => (
+  <div className="grid">
+    {hints.map((h, i) => (
+      <div key={i} style={{ gridArea: '1 / 1', visibility: i === at ? 'visible' : 'hidden' }} aria-hidden={i !== at || undefined}>
+        <Hint tone={h.tone}>{h.text}</Hint>
+      </div>
+    ))}
+  </div>
+);
+
 const ToggleRow: React.FC<{ label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }> = ({ label, hint, checked, disabled, onChange }) => (
   <div className="flex items-center justify-between gap-3" style={disabled ? { opacity: 0.45, pointerEvents: 'none' } : undefined} aria-disabled={disabled || undefined}>
     <div className="min-w-0">
@@ -335,8 +346,14 @@ export const EnhancePanel: React.FC<{ ctl: Pick<PlayerController, 'snap'>; maxH:
                   ...(caps?.amdFrc ? [{ value: 'amd' as const, label: 'AMD' }] : []),
                 ]}
               />
-              <Hint>{tr(e.interp === 'amd' && caps?.amdFrc ? 'player.enhance.interpAmdHint' : e.interp ? 'player.enhance.interpMotionHint' : 'player.enhance.interpOffHint')}</Hint>
-              {e.interp === 'amd' && caps?.amdFrc && (s.doviProfile ?? 0) > 0 && <Hint tone="warn">{tr('player.enhance.interpNoDovi')}</Hint>}
+              <HintOf
+                at={!e.interp ? 0 : e.interp === 'amd' && caps?.amdFrc ? 2 : 1}
+                hints={[
+                  { text: tr('player.enhance.interpOffHint') },
+                  { text: tr('player.enhance.interpMotionHint') },
+                  ...(caps?.amdFrc ? [(s.doviProfile ?? 0) > 0 ? { text: tr('player.enhance.interpNoDovi'), tone: 'warn' as const } : { text: tr('player.enhance.interpAmdHint') }] : []),
+                ]}
+              />
             </Plate>
           </Group>
         )}

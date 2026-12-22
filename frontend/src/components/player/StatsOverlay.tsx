@@ -3,6 +3,7 @@ import { desktopBridge } from '../../lib/bridge';
 import { Glyph } from '../icons/Icon';
 import { fmtNetSpeed } from './Scrubber';
 import { setStatsOpen } from './popupLayer';
+import { displayFps, interpOf, interpolatedFps, sourceFps, type Stats } from './frameRates';
 import { useLocale, useT } from '../../i18n';
 
 /**
@@ -14,13 +15,11 @@ import { useLocale, useT } from '../../i18n';
  * clicked; Shift+I closes it anywhere).
  */
 
-type Stats = Record<string, unknown>;
-
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 
-function fmtBits(bps: number): string {
+export function fmtBits(bps: number): string {
   if (bps <= 0) return '—';
   if (bps >= 1e6) return `${(bps / 1e6).toFixed(1)} Mbps`;
   return `${Math.round(bps / 1e3)} kbps`;
@@ -77,7 +76,9 @@ export const StatsOverlay: React.FC<{ open: boolean; top: number; left: number; 
   // The frame rate actually shown, measured: frames played since the last
   // reading minus the ones dropped, over the time elapsed.
   const [live, setLive] = useState(-1);
-  const last = useRef<{ t: number; pos: number; drops: number } | null>(null);
+  /** The rate after interpolation. */
+  const [made, setMade] = useState(0);
+  const last = useRef<{ t: number; pos: number; drops: number; late: number; interp: string } | null>(null);
   const alive = useRef(true);
   const box = useRef<HTMLDivElement | null>(null);
   const rectCb = useRef(onRect);
@@ -114,16 +115,22 @@ export const StatsOverlay: React.FC<{ open: boolean; top: number; left: number; 
           setS(r);
           const now = performance.now();
           const pos = num(r['time-pos']);
-          const drops = num(r['frame-drop-count']) + num(r['decoder-frame-drop-count']);
-          const rate = num(r['container-fps']) || num(r['estimated-vf-fps']);
-          const prev = last.current;
-          last.current = { t: now, pos, drops };
+          // Interpolated, the output's drops are of the frames it made.
+          const interp = interpOf(r);
+          const late = num(r['frame-drop-count']) + (interp === 'motion' ? num(r['vo-delayed-frame-count']) : 0);
+          const drops = num(r['decoder-frame-drop-count']) + (interp ? 0 : num(r['frame-drop-count']));
+          const rate = sourceFps(r);
+          const prev = last.current?.interp === interp ? last.current : null;
+          last.current = { t: now, pos, drops, late, interp };
           if (prev && now > prev.t) {
             const dt = (now - prev.t) / 1000;
             const dp = pos - prev.pos;
             // A seek or a pause reads as 0 played frames; skip jumps.
             const v = r['pause'] === true || r['paused-for-cache'] === true ? 0 : dp < 0 || dp > dt * 8 ? NaN : Math.max(0, (dp * rate - (drops - prev.drops)) / dt);
-            if (!Number.isNaN(v)) setLive(v);
+            if (!Number.isNaN(v)) {
+              setLive(v);
+              setMade(v > 0 ? Math.max(0, interpolatedFps(r) - Math.max(0, late - prev.late) / dt) : 0);
+            }
           }
         })
         .catch(() => {});
@@ -155,7 +162,10 @@ export const StatsOverlay: React.FC<{ open: boolean; top: number; left: number; 
     : str(vp['pixelformat']);
   const ch = num(ap['channel-count']);
   // What it should be: the film's rate at this speed, at most the display's.
-  const want = Math.min((num(s['container-fps']) || num(s['estimated-vf-fps'])) * (num(s['speed']) || 1), num(s['display-fps']) || Infinity);
+  const want = Math.min(sourceFps(s) * (num(s['speed']) || 1), num(s['display-fps']) || Infinity);
+  const interp = interpOf(s);
+  const wantMade = interpolatedFps(s);
+  const rateText = (v: number) => (live < 0 ? tr('player.stats.measuring') : s['pause'] === true ? tr('player.paused') : `${v.toFixed(1)} fps`);
   const gamma = str(vp.gamma);
   const range =
     num(s['mpg-dovi-profile']) > 0
@@ -193,11 +203,19 @@ export const StatsOverlay: React.FC<{ open: boolean; top: number; left: number; 
       </Section>
       <Section title={tr('player.stats.secFps')}>
         <Row
-          k={tr('player.stats.liveFps')}
-          v={live < 0 ? tr('player.stats.measuring') : s['pause'] === true ? tr('player.paused') : `${live.toFixed(1)} fps`}
+          k={tr(interp ? 'player.stats.fpsBefore' : 'player.stats.liveFps')}
+          v={rateText(live)}
           warn={live >= 0 && s['pause'] !== true && want > 0 && live < want * 0.95}
         />
-        <Row k={tr('player.stats.sourceFps')} v={tr('player.stats.sourceFpsVal', { fps: fps(num(s['container-fps']) || num(s['estimated-vf-fps'])), hz: fps(num(s['display-fps']) || num(s['estimated-display-fps'])) })} />
+        {interp && (
+          <Row
+            k={tr('player.stats.fpsAfter')}
+            v={wantMade > 0 ? rateText(made) : tr('player.stats.interpIdle')}
+            warn={live >= 0 && s['pause'] !== true && (wantMade === 0 || made < wantMade * 0.95)}
+          />
+        )}
+        <Row k={tr('player.stats.sourceFps')} v={`${fps(sourceFps(s))} fps`} />
+        <Row k={tr('player.stats.displayHz')} v={`${fps(displayFps(s))} Hz`} />
         <Row k={tr('player.stats.drops')} v={tr('player.stats.dropsVal', { dec: decDrops, out: drops, del: delayed })} warn={drops + decDrops + delayed > 0} />
         <Row k={tr('player.stats.avSync')} v={`${avsync > 0 ? '+' : ''}${Math.round(avsync * 1000)} ms`} warn={Math.abs(avsync) > 0.1} />
       </Section>
@@ -219,12 +237,12 @@ export const StatsOverlay: React.FC<{ open: boolean; top: number; left: number; 
             })()}
           />
         )}
-        <Row k={tr('player.stats.output')} v={`${colorName(str(vt.primaries))}${sep}${colorName(str(vt.gamma))}${outPeak > 0 && str(vt.gamma) === 'pq' ? `${sep}${Math.round(outPeak)} nits` : ''}`} />
+        <Row k={tr('player.stats.display')} v={`${colorName(str(vt.primaries))}${sep}${colorName(str(vt.gamma))}${outPeak > 0 && str(vt.gamma) === 'pq' ? `${sep}${Math.round(outPeak)} nits` : ''}`} />
         <Row k={tr('player.stats.toneMapping')} v={str(s['tone-mapping']) || '—'} />
       </Section>
       <Section title={tr('player.stats.secAudio')}>
         <Row k={tr('player.stats.codec')} v={`${audioCodec}${ch ? tr('player.stats.audioChRate', { ch, khz: (num(ap.samplerate) / 1000).toFixed(1).replace(/\.0$/, '') }) : ''}`} />
-        <Row k={tr('player.stats.output')} v={str(s['current-ao']) || '—'} />
+        <Row k={tr('player.stats.audioApi')} v={str(s['current-ao']) || '—'} />
       </Section>
       <Section title={tr('player.stats.secBitrateNet')}>
         <Row k={tr('player.stats.videoBitrate')} v={fmtBits(num(s['video-bitrate']))} />
