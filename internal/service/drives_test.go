@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -204,5 +207,43 @@ func TestUsedDrives(t *testing.T) {
 	used, ok := a.usedDrives()
 	if !ok || len(used) != 1 || !used[host] {
 		t.Fatal(used, ok)
+	}
+}
+
+// Switched off, the extension stays installed and says why nothing opens.
+func TestDriveSwitch(t *testing.T) {
+	a := newTestAPI(t)
+	p := drives.Program(a.store.DataDir)
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	if err := os.WriteFile(p, make([]byte, 2<<20), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.drivesReady(); err != nil {
+		t.Fatal(err)
+	}
+	exts := a.store.Snapshot().Extensions
+	for i := range exts {
+		if exts[i].ID == extDrives {
+			exts[i].Enabled = false
+		}
+	}
+	if err := a.saveExtensions(exts); err != nil {
+		t.Fatal(err)
+	}
+	if DrivesOn(a.store) {
+		t.Fatal("still on")
+	}
+	if _, err := a.DriveSignInStart("115", "", nil); err == nil || !strings.Contains(err.Error(), "已关闭") {
+		t.Fatal(err)
+	}
+	m := drives.NewAt(t.TempDir(), func() string { return p })
+	m.On = func() bool { return DrivesOn(a.store) }
+	if err := m.State(context.Background(), drives.NewHost("115")); !errors.Is(err, drives.ErrOff) {
+		t.Fatal(err)
+	}
+	for _, e := range a.store.Snapshot().Extensions {
+		if e.ID == extDrives && !e.Installed {
+			t.Fatal("switching off removed it")
+		}
 	}
 }

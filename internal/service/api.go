@@ -398,7 +398,7 @@ func (a *AppAPI) markServer(id string, err error, latency int, items int) {
 				st.Servers[i].LastError = vfs.Humanize(err, 0).Message
 				if vfs.NeedsSignIn(err) {
 					st.Servers[i].NeedsLogin = true
-				} else if st.Servers[i].NeedsLogin {
+				} else if st.Servers[i].NeedsLogin && !vfs.IsDrive(st.Servers[i]) {
 					st.Servers[i].LastError = needsLoginText(st.Servers[i])
 				}
 			} else {

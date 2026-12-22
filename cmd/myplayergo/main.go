@@ -97,6 +97,7 @@ func main() {
 	}
 	// 网盘: OpenList starts when a drive is asked for, and ends with the app.
 	cloud := drives.New(st.DataDir)
+	cloud.On = func() bool { return service.DrivesOn(st) }
 	drives.Default.Store(cloud)
 	defer cloud.Close()
 

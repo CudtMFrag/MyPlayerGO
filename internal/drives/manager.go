@@ -56,6 +56,8 @@ func ProgramValid(dir string) bool {
 type Manager struct {
 	dir string        // OpenList's data, and ours about it
 	bin func() string // the program ("" when it isn't installed)
+	// On says the extension is switched on (nil: always).
+	On func() bool
 	// Started is told each time OpenList has been started (set before use).
 	Started func()
 
@@ -144,6 +146,9 @@ func (m *Manager) ensure(ctx context.Context) (*process, error) {
 	defer m.mu.Unlock()
 	if m.closed {
 		return nil, context.Canceled
+	}
+	if m.On != nil && !m.On() {
+		return nil, ErrOff
 	}
 	if m.run != nil && m.run.alive() {
 		return m.run, nil

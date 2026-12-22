@@ -49,11 +49,18 @@ func HDRAnalysisState(dir string) string {
 func HDRAnalysisValid(dir string) bool { return HDRAnalysisState(dir) != "" }
 
 // analysisShader is the HDR 分析 shader mpv may load: "" when the
-// extension is missing or doesn't fit this build.
+// extension is missing, switched off or doesn't fit this build.
 func (c *Controller) analysisShader() string {
 	dir := HDRAnalysisDir(c.dataDir())
 	if HDRAnalysisState(dir) != "ok" {
 		return ""
+	}
+	if c.store != nil {
+		for _, e := range c.store.Snapshot().Extensions {
+			if e.ID == "ext-hdr-falsecolor" && !e.Enabled {
+				return ""
+			}
+		}
 	}
 	return filepath.Join(dir, shaders.HDRAnalysisFile)
 }

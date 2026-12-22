@@ -721,7 +721,7 @@ func DefaultState() State {
 //	    downloads too (installed when their files are in the data folder).
 //	16: 字幕翻译 joins the extensions; 画面增强 has 插帧, switched on.
 //	17: NVIDIA AI 插帧 joins the extensions.
-//	18: 网盘 joins them.
+//	18: 网盘 joins them; HDR 分析 has a switch, on for everybody.
 const currentSchema = 18
 
 // NvidiaInterpExtension is NVIDIA AI 插帧's entry.
@@ -906,6 +906,13 @@ func migrateState(st *State) {
 	}
 	if st.SchemaVersion < 17 && !slices.ContainsFunc(st.Extensions, func(e ExtensionItem) bool { return e.ID == "ext-nvidia-interp" }) {
 		st.Extensions = append(st.Extensions, NvidiaInterpExtension())
+	}
+	if st.SchemaVersion < 18 {
+		for i := range st.Extensions {
+			if st.Extensions[i].ID == "ext-hdr-falsecolor" {
+				st.Extensions[i].Enabled = true
+			}
+		}
 	}
 	if st.SchemaVersion < 18 && !slices.ContainsFunc(st.Extensions, func(e ExtensionItem) bool { return e.ID == "ext-cloud-drives" }) {
 		st.Extensions = append(st.Extensions, CloudDrivesExtension())

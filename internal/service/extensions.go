@@ -556,9 +556,13 @@ func (a *AppAPI) saveExtensions(exts []store.ExtensionItem) error {
 			exts = append(exts, e)
 		}
 	}
+	was := DrivesOn(a.store)
 	err := a.store.Update(func(st *store.State) { st.Extensions = exts })
 	a.syncExtensions()
 	a.extensionsChanged()
+	if on := DrivesOn(a.store); on != was {
+		a.drivesSwitched(on)
+	}
 	return err
 }
 

@@ -7,8 +7,13 @@ import { Button } from './ui/Primitives';
 import { Glyph, Icon } from './icons/Icon';
 import type { DriveFormInfo } from '../types/app';
 
-/** A drive's round mark: a word of its name in its colour. */
-export const DriveMark: React.FC<{ drive: DriveMeta; size: number }> = ({ drive, size }) => (
+/** A drive's logo in a round, or a word of its name in its colour. */
+export const DriveMark: React.FC<{ drive: DriveMeta; size: number }> = ({ drive, size }) => drive.logo ? (
+  <span aria-hidden className="relative inline-flex shrink-0 overflow-hidden rounded-full" style={{ width: size, height: size }}>
+    <img src={drive.logo} alt="" width={size} height={size} draggable={false} />
+    <span className="absolute inset-0 rounded-full" style={{ boxShadow: 'inset 0 0 0 0.5px rgba(127,127,127,0.35)' }} />
+  </span>
+) : (
   <span
     aria-hidden
     className="flex shrink-0 items-center justify-center rounded-full font-semibold"

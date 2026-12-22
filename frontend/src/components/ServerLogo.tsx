@@ -48,6 +48,8 @@ export const ServerLogo: React.FC<{ protocol: ProtocolType | string; size?: numb
   if (protocol === 'Jellyfin') return <JellyfinMark size={size} />;
   if (protocol === 'Emby') return <EmbyMark size={size} />;
   if (protocol === 'Plex') return <PlexMark size={size} />;
+  const drive = PROTOCOLS.some((p) => p.id === protocol) ? null : driveMeta(protocol);
+  if (drive?.logo) return <DriveMark drive={drive} size={size} />;
   const meta = protocolMeta(protocol as ProtocolType);
   return (
     <span style={{ color: meta.hue, display: 'inline-flex' }}>

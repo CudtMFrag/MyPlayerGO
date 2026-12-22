@@ -37,10 +37,26 @@ function previewQR(): string {
 /** What needs the 网盘 extension, or its download while it isn't there. */
 export const DriveExtGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const t = useT();
-  const { isDesktop, extensions, extProgress, installExtension } = useApp();
+  const { isDesktop, extensions, extProgress, installExtension, toggleExtension } = useApp();
   const ext = extensions.find((e) => e.id === DRIVES_EXT);
   const prog = extProgress[DRIVES_EXT];
-  if (!isDesktop || ext?.installed) return <>{children}</>;
+  if (!isDesktop || (ext?.installed && ext.enabled)) return <>{children}</>;
+  if (ext?.installed)
+    return (
+      <div className="drive-signin">
+        <div className="drive-qr" data-plain>
+          <Icon name="cloud" size={44} level="hero" />
+        </div>
+        <div className="drive-say">
+          <div className="t-md font-semibold">{t('drives.extOff')}</div>
+        </div>
+        <div className="drive-act">
+          <Button variant="primary" onClick={() => toggleExtension(DRIVES_EXT)}>
+            {t('drives.turnOn')}
+          </Button>
+        </div>
+      </div>
+    );
   const pct = prog && prog.total > 0 ? Math.min(100, Math.round((prog.bytes / prog.total) * 100)) : 0;
   return (
     <div className="drive-signin">

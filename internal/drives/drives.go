@@ -21,10 +21,12 @@ import (
 // resolves, so a request that missed Transport goes nowhere).
 const HostSuffix = ".drive.invalid"
 
-// ErrNoProgram: the 网盘 extension isn't installed. ErrSignIn: the drive
-// isn't signed in on this computer, or its sign-in has expired.
+// ErrNoProgram: the 网盘 extension isn't installed. ErrOff: it is switched
+// off. ErrSignIn: the drive isn't signed in on this computer, or its sign-in
+// has expired.
 var (
 	ErrNoProgram = errors.New("the cloud drive extension is not installed")
+	ErrOff       = errors.New("the cloud drive extension is switched off")
 	ErrSignIn    = errors.New("the drive is not signed in")
 )
 

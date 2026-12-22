@@ -96,8 +96,40 @@ var driveJobs struct {
 	cur  *driveJob
 }
 
-func driveInstalled(st *store.Manager) bool {
-	return drives.ProgramValid(drives.ProgramDir(st.DataDir))
+// drivesReady says what keeps the drives from being used, in words.
+func (a *AppAPI) drivesReady() error {
+	if !drives.ProgramValid(drives.ProgramDir(a.store.DataDir)) {
+		return vfs.Humanize(drives.ErrNoProgram, 0)
+	}
+	if !DrivesOn(a.store) {
+		return vfs.Humanize(drives.ErrOff, 0)
+	}
+	return nil
+}
+
+// DrivesOn says the 网盘 extension is switched on.
+func DrivesOn(st *store.Manager) bool {
+	for _, e := range st.Snapshot().Extensions {
+		if e.ID == extDrives {
+			return e.Enabled
+		}
+	}
+	return true
+}
+
+// drivesSwitched follows the extension's switch: off, OpenList ends and the
+// drives say why they are closed; on, they are asked again.
+func (a *AppAPI) drivesSwitched(on bool) {
+	if !on {
+		stopDrives()
+	}
+	go func() {
+		for _, s := range a.store.Snapshot().Servers {
+			if vfs.IsDrive(s) {
+				_, _ = a.ListDirectory(s.ID, "/") // records the status
+			}
+		}
+	}()
 }
 
 // needsLoginText is what a server that waits for its login says.
@@ -156,8 +188,8 @@ func (a *AppAPI) DriveSignInStart(kind, serverID string, opts map[string]string)
 // driveHost is the address of the server, or a new one, once the extension
 // is there.
 func (a *AppAPI) driveHost(kind, serverID string) (string, error) {
-	if !driveInstalled(a.store) {
-		return "", errors.New(i18n.T("drive.err.noProgram"))
+	if err := a.drivesReady(); err != nil {
+		return "", err
 	}
 	if serverID == "" {
 		return drives.NewHost(kind), nil
@@ -260,7 +292,7 @@ func merged(a, b map[string]any) map[string]any {
 }
 
 func driveErrorText(err error) string {
-	if errors.Is(err, drives.ErrSignIn) || errors.Is(err, drives.ErrNoProgram) {
+	if errors.Is(err, drives.ErrSignIn) || errors.Is(err, drives.ErrNoProgram) || errors.Is(err, drives.ErrOff) {
 		return vfs.Humanize(err, 0).Message
 	}
 	var ue *vfs.UserError
@@ -382,8 +414,8 @@ func driveFormOf(kind, driver string, fields []drives.Field) DriveForm {
 // DriveForms are the drives of 更多网盘, read from OpenList itself: one it
 // learns appears here without a new version of the app.
 func (a *AppAPI) DriveForms() ([]DriveForm, error) {
-	if !driveInstalled(a.store) {
-		return nil, errors.New(i18n.T("drive.err.noProgram"))
+	if err := a.drivesReady(); err != nil {
+		return nil, err
 	}
 	all, err := a.driveFields()
 	if err != nil {
@@ -412,8 +444,8 @@ func (a *AppAPI) driveFields() (map[string][]drives.Field, error) {
 // DriveFormOf is the form of one drive: a kind of the app's own that is
 // filled in (123云盘), or one of 更多网盘 by its driver.
 func (a *AppAPI) DriveFormOf(kind string) (DriveForm, error) {
-	if !driveInstalled(a.store) {
-		return DriveForm{}, errors.New(i18n.T("drive.err.noProgram"))
+	if err := a.drivesReady(); err != nil {
+		return DriveForm{}, err
 	}
 	all, err := a.driveFields()
 	if err != nil {

@@ -1,5 +1,12 @@
 import { getLocale, t, type MessageKey } from '../i18n';
 import type { DriveField } from '../types/app';
+import quarkLogo from '../assets/drives/quark.webp';
+import logo115 from '../assets/drives/115.webp';
+import baiduLogo from '../assets/drives/baidu.webp';
+import aliyunLogo from '../assets/drives/aliyun.webp';
+import tianyiLogo from '../assets/drives/tianyi.webp';
+import pan123Logo from '../assets/drives/pan123.webp';
+import ucLogo from '../assets/drives/uc.webp';
 
 /*
  * Cloud drives (网盘 extension) as people see them. To the rest of the app a
@@ -11,7 +18,8 @@ import type { DriveField } from '../types/app';
 export interface DriveMeta {
   id: string;
   label: string;
-  /** A word or two for its round mark. */
+  /** Its own logo, else a word of its name for the round mark. */
+  logo?: string;
   mark: string;
   hue: string;
   /** How it is signed in to: a QR code, a page of the drive's, or typed in. */
@@ -36,13 +44,13 @@ const kind = (id: string, mark: string, hue: string, how: DriveMeta['how'], more
 
 /** The drives with a sign-in of their own (Go: drives.Kinds). */
 export const DRIVES: DriveMeta[] = [
-  kind('quark', '夸', '#1f6bff', 'qr', { otherWays: true }),
-  kind('115', '115', '#0c8ce9', 'qr'),
-  kind('baidu', '百', '#2f54eb', 'page', { viaOpenList: true }),
-  kind('aliyun', '阿', '#6366f1', 'qr', { viaOpenList: true }),
-  kind('tianyi', '天', '#e0452f', 'qr'),
-  kind('pan123', '123', '#0fa36b', 'form'),
-  kind('uc', 'UC', '#f07b16', 'qr', { otherWays: true }),
+  kind('quark', '夸', '#1f6bff', 'qr', { otherWays: true, logo: quarkLogo }),
+  kind('115', '115', '#0c8ce9', 'qr', { logo: logo115 }),
+  kind('baidu', '百', '#2f54eb', 'page', { viaOpenList: true, logo: baiduLogo }),
+  kind('aliyun', '阿', '#6366f1', 'qr', { viaOpenList: true, logo: aliyunLogo }),
+  kind('tianyi', '天', '#e0452f', 'qr', { logo: tianyiLogo }),
+  kind('pan123', '123', '#3b82f6', 'form', { logo: pan123Logo }),
+  kind('uc', 'UC', '#f07b16', 'qr', { otherWays: true, logo: ucLogo }),
 ];
 
 /** Names of the other drives, by the kind in their address; the common ones first. Any not here shows OpenList's name. */

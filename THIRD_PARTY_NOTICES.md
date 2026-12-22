@@ -47,7 +47,7 @@ NVIDIA AI 插帧, also downloaded on request, holds Python 3.15.2 (PSF License),
 | Google Sans Flex (subset, instanced) | SIL Open Font License 1.1, https://openfontlicense.org. Copyright 2015 Google LLC. "Google Sans" is a trademark of Google. |
 | OPPO Sans 4.0 (CJK subset) | Copyright 2019-2024 OPPO, all rights reserved; OPPO offers it free for personal and commercial use under its own terms (https://open.oppomobile.com). Bundled as a subset of its characters; glyph outlines are unchanged. |
 | Jellyfin logo | CC BY-SA 4.0, copyright the Jellyfin contributors (https://github.com/jellyfin/jellyfin-ux). |
-| Emby, Dolby, DTS, HDR10+ and other marks | Trademarks of their owners, shown only to name the server type or the format of a file. |
+| Emby, Dolby, DTS, HDR10+, the cloud drives' and other marks | Trademarks of their owners, shown only to name the server type or the format of a file. |
 | Kubai Icons | MIT (see below). |
 
 ## License texts

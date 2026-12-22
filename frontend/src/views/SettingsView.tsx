@@ -1439,8 +1439,8 @@ const ExtensionList: React.FC<{ list: ExtensionItem[] }> = ({ list }) => {
 
   const offer = (id: string) => cat?.items.find((i) => i.id === id);
   const hasSheet = (e: ExtensionItem) => e.id === BDJ_ID || e.id === ENHANCE_ID || e.id === SUBTRANS_ID || e.id === NV_INTERP_ID;
-  // A switch only where it does something: 画面增强, 蓝光菜单 and 字幕翻译.
-  const hasSwitch = hasSheet;
+  // Every extension can be switched off without removing it.
+  const hasSwitch = (e: ExtensionItem) => e.kind === 'download';
   const available = list.filter((e) => e.kind === 'download' && !e.installed);
   const installed = list.filter((e) => !(e.kind === 'download' && !e.installed));
   const sizeOf = (e: ExtensionItem) => {

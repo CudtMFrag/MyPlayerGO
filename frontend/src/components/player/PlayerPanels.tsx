@@ -591,6 +591,14 @@ const HdrAnalysisGroup: React.FC<{ ctl: PlayerController }> = ({ ctl }) => {
         </Plate>
       </Group>
     );
+  if (ext.list?.find((x) => x.id === HDR_ID)?.enabled === false)
+    return (
+      <Group title={tr('player.hdr.analysisTitle')}>
+        <Plate>
+          <div className="t-xs text-white/55">{tr('player.hdr.analysisOff')}</div>
+        </Plate>
+      </Group>
+    );
   return <HdrAnalysisControls ctl={ctl} />;
 };
 

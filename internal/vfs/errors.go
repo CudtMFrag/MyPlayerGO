@@ -89,6 +89,9 @@ func humanize(err error, port int) *UserError {
 	if errors.Is(err, drives.ErrSignIn) {
 		return &UserError{Message: i18n.T("drive.err.signIn"), signIn: true}
 	}
+	if errors.Is(err, drives.ErrOff) {
+		return &UserError{Message: i18n.T("drive.err.off")}
+	}
 	if errors.Is(err, drives.ErrNoProgram) {
 		return &UserError{Message: i18n.T("drive.err.noProgram")}
 	}

@@ -805,7 +805,8 @@ export const PlayerChrome: React.FC<{
         const on = !analysisOn(c.snap);
         // Without its extension (or with an outdated one) the card offers it instead.
         const st = extState(extList(), HDR_ID);
-        if (on && (st === 'missing' || st === 'outdated')) toggleCardByKey('picture');
+        const off = extList()?.find((x) => x.id === HDR_ID)?.enabled === false;
+        if (on && (st === 'missing' || st === 'outdated' || off)) toggleCardByKey('picture');
         else {
           setHdrAnalysis(c, on);
           flash(on ? t('player.hdrAnalysisOn') : t('player.hdrAnalysisOff'));
