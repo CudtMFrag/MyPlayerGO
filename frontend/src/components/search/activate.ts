@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { openSettingsSection } from '../../lib/settingsNav';
 import { useApp } from '../../context/AppStore';
 import { t } from '../../i18n';
 import { errorMessage } from '../../lib/bridge';
@@ -107,12 +108,7 @@ export function useActivate() {
       const a = hit.action;
       if (!a) return;
       if (a.id.startsWith('settings:')) {
-        localStorage.setItem('mpg.settings.section', a.id.slice(9));
-        // Already on the settings page: leave it for a moment so the section opens.
-        if (app.nav === 'settings') {
-          setNav('home');
-          window.setTimeout(() => setNav('settings'), 0);
-        } else setNav('settings');
+        openSettingsSection(a.id.slice(9), setNav);
       } else if (a.id.startsWith('nav:')) setNav(a.id.slice(4) as MainNavId);
       else if (a.id === 'open-file') void openLocalFilePicker();
       else if (a.id === 'theme-light') updateSettings({ theme: 'light' });
@@ -124,6 +120,6 @@ export function useActivate() {
         else showToast(t('search.reindexStarted'));
       }
     },
-    [app.nav, setNav, setSearchQuery, playItem, showToast, shortcuts, updateSettings, openLocalFilePicker, refreshLibrary, isDesktop, openItem],
+    [setNav, setSearchQuery, playItem, showToast, shortcuts, updateSettings, openLocalFilePicker, refreshLibrary, isDesktop, openItem],
   );
 }

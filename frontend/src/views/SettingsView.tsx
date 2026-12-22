@@ -3,6 +3,7 @@ import { useApp } from '../context/AppStore';
 import { desktopBridge, errorMessage, isMacOS, modKbd, type MetaProvider, type SettingsResetScope } from '../lib/bridge';
 import { resetMetaMisses, useScrapeStatus } from '../lib/meta';
 import { forgetCovers } from '../lib/folderCover';
+import { onSettingsSection, takeSettingsSection } from '../lib/settingsNav';
 import { useSubTransLangs } from '../lib/subTransLangs';
 import { formatBytes } from '../lib/servers';
 import { Badge, Button, IconButton, Segmented, SettingGroup, SettingRow, Slider, Switch, TextField } from '../components/ui/Primitives';
@@ -1573,8 +1574,7 @@ export const SettingsView: React.FC = () => {
 
   const [section, setSection] = useState<Section>(() => {
     const urlSec = new URLSearchParams(window.location.search).get('section') as Section | null;
-    const s = (localStorage.getItem('mpg.settings.section') as Section | null) || urlSec;
-    localStorage.removeItem('mpg.settings.section');
+    const s = (takeSettingsSection() as Section | null) || urlSec;
     return s && SECTIONS.some((x) => x.id === s) ? s : 'appearance';
   });
   // The account sheet opened from elsewhere (the sidebar's 添加账户) shows 账号.
@@ -1598,6 +1598,17 @@ export const SettingsView: React.FC = () => {
   // Bumped by 恢复默认: the page remounts, so fields holding a copy of a setting read it again.
   const [resetSeq, setResetSeq] = useState(0);
   const searching = query.trim() !== '' && !picked;
+  // A section asked for (the account menu, the search) while this page is open.
+  React.useEffect(
+    () =>
+      onSettingsSection((s) => {
+        if (!SECTIONS.some((x) => x.id === s)) return;
+        setQuery('');
+        setPicked(false);
+        setSection(s as Section);
+      }),
+    [],
+  );
   const indexing = findFocus || query.trim() !== '';
   const findSections = useMemo<FindSection[]>(() => SECTIONS.map((s) => ({ id: s.id, label: tr(s.labelKey), icon: s.icon })), [tr]);
   const cjkV = useCjkVersion(indexing);

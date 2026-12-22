@@ -1,5 +1,6 @@
 import React, { startTransition, useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppStore';
+import { openSettingsSection } from '../lib/settingsNav';
 import { lastSyncedLabel, profileNameLabel, useT } from '../i18n';
 
 /** "2026-12-18 07:05" as 刚刚同步 / 5 分钟前同步 / 今天 07:05 同步 / 昨天同步 / 12月3日同步. */
@@ -488,8 +489,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
               leading={<Icon name={icon} size={15} />}
               onClick={() => {
                 setProfileOpen(false);
-                localStorage.setItem('mpg.settings.section', 'account');
-                setNav('settings');
+                openSettingsSection('account', setNav);
                 setAccountSheet(mode);
               }}
             >
@@ -518,8 +518,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
           leading={<Glyph name="plus" size={15} />}
           onClick={() => {
             setProfileOpen(false);
-            localStorage.setItem('mpg.settings.section', 'account');
-            setNav('settings');
+            openSettingsSection('account', setNav);
             setAccountSheet('add');
           }}
         >
@@ -529,8 +528,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onEditServer }) => {
           leading={<Icon name="cloud" size={15} />}
           onClick={() => {
             setProfileOpen(false);
-            localStorage.setItem('mpg.settings.section', 'account');
-            setNav('settings');
+            openSettingsSection('account', setNav);
           }}
         >
           {t('account.accountAndSync')}
