@@ -1685,7 +1685,8 @@ h1 .copy-name-btn { width: 32px; height: 32px; }
    under the top bar and behind dialogs keep only their tint, blurred artwork
    behind cards and detail pages goes, and the player stops asking mpv to
    blur the picture (lib/blurPref.ts). */
-[data-blur="off"] { --island-glass-bg: rgba(22, 23, 27, 0.92); }
+[data-blur="off"],
+[data-dm] { --island-glass-bg: rgba(22, 23, 27, 0.92); }
 [data-blur="off"] *,
 [data-blur="off"] *::before,
 [data-blur="off"] *::after { backdrop-filter: none !important; }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -400,6 +401,11 @@ type SoftwareSettings struct {
 	SubTransKey      string `json:"subTransKey"`
 	SubTransLang     string `json:"subTransLang"`
 	SubTransBoth     bool   `json:"subTransBoth"`
+	// 弹幕 (service/danmaku.go): the server's address (its token is part of
+	// it), whether it is switched off, and how the comments look.
+	DanmakuServer string       `json:"danmakuServer,omitempty"`
+	DanmakuOff    bool         `json:"danmakuOff,omitempty"`
+	Danmaku       DanmakuStyle `json:"danmaku"`
 	// DiscMenuKeep keeps a disc in its menu while the feature plays. By
 	// default the feature, once chosen in the menu, is handed to direct
 	// playback (Dolby Vision's enhancement layer, the app's subtitles and
@@ -427,6 +433,44 @@ type SoftwareSettings struct {
 	DownloadLimitMBps        int    `json:"downloadLimitMBps,omitempty"`
 	DownloadKeepWhilePlaying bool   `json:"downloadKeepWhilePlaying,omitempty"`
 	DownloadDeleteWatched    bool   `json:"downloadDeleteWatched,omitempty"`
+}
+
+// DanmakuStyle is how 弹幕 look. 0 is the default everywhere.
+type DanmakuStyle struct {
+	Size    int `json:"size,omitempty"`    // % of the normal size, 50-200 (100)
+	Opacity int `json:"opacity,omitempty"` // %, 10-100 (80)
+	Speed   int `json:"speed,omitempty"`   // %, 50-200 (100)
+	Area    int `json:"area,omitempty"`    // % of the picture's height: 25, 50, 75, 100 (50)
+	// What doesn't show: the flying ones, those at the top, at the bottom,
+	// and any with one of these words.
+	HideScroll bool     `json:"hideScroll,omitempty"`
+	HideTop    bool     `json:"hideTop,omitempty"`
+	HideBottom bool     `json:"hideBottom,omitempty"`
+	Words      []string `json:"words,omitempty"`
+}
+
+// Normalized keeps every value in its range.
+func (d DanmakuStyle) Normalized() DanmakuStyle {
+	in := func(v, lo, hi int) int {
+		if v == 0 {
+			return 0
+		}
+		return min(hi, max(lo, v))
+	}
+	d.Size, d.Opacity, d.Speed = in(d.Size, 50, 200), in(d.Opacity, 10, 100), in(d.Speed, 50, 200)
+	switch d.Area {
+	case 25, 50, 75, 100:
+	default:
+		d.Area = 0
+	}
+	words := []string{}
+	for _, w := range d.Words {
+		if w = strings.TrimSpace(w); w != "" && !slices.Contains(words, w) && len(words) < 200 {
+			words = append(words, w)
+		}
+	}
+	d.Words = words
+	return d
 }
 
 // DownloadLimitChoices are the speed limits offered (MB/s; 0 = none).

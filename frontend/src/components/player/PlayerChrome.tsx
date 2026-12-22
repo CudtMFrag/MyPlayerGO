@@ -11,6 +11,8 @@ import { desktopBridge, hasModKey, isMacOS, modKbd } from '../../lib/bridge';
 import { featuresFromSnapshot } from '../../lib/features';
 import { FeatureBadges } from '../FeatureBadges';
 import { StatsOverlay } from './StatsOverlay';
+import { DanmakuLayer } from './DanmakuLayer';
+import { danmakuShows, useDanmaku } from './danmaku';
 import { HdrSplash, hdrKind } from './HdrSplash';
 import { analysisOn, setHdrAnalysis } from './hdrAnalysis';
 import { enhanceActive, useEnhance, useEnhanceSync } from './EnhancePanel';
@@ -255,6 +257,14 @@ export const PlayerChrome: React.FC<{
   useEffect(() => {
     if (remote) popupRef.current.skip(skipOn);
   }, [remote, skipOn]);
+  // 弹幕: drawn by the layer over the picture, which stays up for them.
+  const dm = useDanmaku();
+  const dmRef = useRef(dm);
+  dmRef.current = dm;
+  const dmOn = danmakuShows(dm, s.path);
+  useEffect(() => {
+    if (remote) popupRef.current.danmaku(dmOn);
+  }, [remote, dmOn]);
 
   // Scrub preview frames: asked for a moment after the pointer settles; the
   // last frame stays in the bubble until the next one arrives.
@@ -780,6 +790,14 @@ export const PlayerChrome: React.FC<{
         if (mod) void actions.screenshot();
         else toggleCardByKey('subtitle');
       } else if (k === 'a' || k === 'A') toggleCardByKey('audio');
+      else if ((k === 'd' || k === 'D') && !mod && !c.snap.live && !c.snap.audio) {
+        // Without a server there is nothing to switch: the card asks for one.
+        const d = dmRef.current;
+        if (d && (d.server || d.file)) {
+          flash(t(d.on ? 'danmaku.flashOff' : 'danmaku.flashOn'), 'message');
+          void desktopBridge.danmakuSetOn(!d.on).catch(() => {});
+        } else toggleCardByKey('danmaku');
+      }
       else if ((k === 'i' || k === 'I') && e.shiftKey) setStatsOpen(!statsOpen());
       else if (k === 'i' || k === 'I') toggleCardByKey('info');
       else if (k === 'c' || k === 'C') toggleCardByKey(c.snap.live ? 'channels' : 'chapters');
@@ -1120,6 +1138,7 @@ export const PlayerChrome: React.FC<{
               {fmtSpeed(s.speed || 1)}
             </button>
             <MenuButton kind="subtitle" icon="subtitles" label={tr('player.cards.subtitle')} kbd="S" open={card?.kind === 'subtitle'} onToggle={toggleCard} />
+            {!s.live && !s.audio && <MenuButton kind="danmaku" icon="message" label={tr('danmaku.title')} kbd="D" open={card?.kind === 'danmaku'} onToggle={toggleCard} lit={dmOn} />}
             <MenuButton kind="audio" icon="audio-lines" label={tr('player.cards.audio')} kbd="A" open={card?.kind === 'audio'} onToggle={toggleCard} />
           </div>
           <div className={`pod ${overlayLayout ? 'glass' : ''}`}>
@@ -1206,6 +1225,7 @@ export const PlayerChrome: React.FC<{
         >
           {surface === 'sim' && <div className="absolute inset-0">{video}</div>}
           {s.audio && <MusicStage ctl={ctl} layer="full" />}
+          {surface !== 'sim' && <DanmakuLayer ctl={ctl} />}
           {/* The picture: everything the islands leave free takes the
               clicks (double click, right click, wheel). */}
           <div className="absolute inset-0" onPointerMove={onPicturePointerMove} onPointerDown={onPicturePointerDown} onClick={onPictureClick} onContextMenu={onPictureContext} onWheel={onPictureWheel} />
@@ -1236,6 +1256,7 @@ export const PlayerChrome: React.FC<{
         <div ref={videoBoxRef} className="relative min-h-0 flex-1 overflow-hidden" style={{ background: s.audio || surface === 'unified' ? 'transparent' : '#000' }}>
           {video}
           {s.audio && !(fullscreen && surface === 'window') && <MusicStage ctl={ctl} layer="deck" />}
+          {surface === 'unified' && <DanmakuLayer ctl={ctl} />}
           {stateCard}
           <div className="absolute inset-0" onPointerMove={onPicturePointerMove} onPointerDown={onPicturePointerDown} onClick={onPictureClick} onContextMenu={onPictureContext} onWheel={onPictureWheel} />
           {!remote && <StatsOverlay open={statsOn} top={TOP_H + 12} left={12} />}

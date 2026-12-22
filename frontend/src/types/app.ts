@@ -848,6 +848,9 @@ export interface SoftwareSettings {
   /** Target language ('' = zh-CN), and the original under the translation. */
   subTransLang?: string;
   subTransBoth?: boolean;
+  /** 弹幕: the server's address (its token is part of it). */
+  danmakuServer?: string;
+  danmakuOff?: boolean;
   /** 关于 › 更新: 自动检查更新 off, 检查频率 in days (1, 3, 7), 自动下载更新 off. */
   updateCheckOff?: boolean;
   updateCheckDays: number;

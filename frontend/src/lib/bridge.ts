@@ -1,3 +1,4 @@
+import type { DanmakuComment, DanmakuState, DanmakuStyle } from '../components/player/danmaku';
 import { t } from '../i18n';
 import type {
   AnalysisMode,
@@ -479,6 +480,17 @@ export const desktopBridge = {
   playerScreenshotDir: () => rpc<string>('PlayerScreenshotDir'),
   subtitleFonts: () => rpc<{ family: string; label: string }[]>('SubtitleFonts'),
   mpvStats: () => rpc<Record<string, unknown>>('MpvStats'),
+  danmakuGet: () => rpc<DanmakuState>('DanmakuGet'),
+  danmakuComments: () => rpc<DanmakuComment[]>('DanmakuComments'),
+  danmakuSetOn: (on: boolean) => rpc<void>('DanmakuSetOn', on),
+  danmakuSetStyle: (s: DanmakuStyle) => rpc<void>('DanmakuSetStyle', s),
+  danmakuSetServer: (addr: string) => rpc<void>('DanmakuSetServer', addr),
+  danmakuReload: () => rpc<void>('DanmakuReload'),
+  danmakuSetOffset: (ms: number) => rpc<void>('DanmakuSetOffset', ms),
+  danmakuSearch: (q: string) => rpc<{ id: number; bangumi: string; title: string; type: string; episodes: number }[]>('DanmakuSearch', q),
+  danmakuEpisodesOf: (bangumi: string) => rpc<{ list: { id: number; title: string; number: string }[]; current: number }>('DanmakuEpisodesOf', bangumi),
+  danmakuPick: (bangumi: string, e: { id: number; title: string; number: string }) => rpc<void>('DanmakuPick', bangumi, e),
+  danmakuOpenFile: () => rpc<void>('DanmakuOpenFile'),
   /** The playing file's own bit rates (read once per file). */
   playerFileRates: () => rpc<FileRates>('PlayerFileRates'),
   playerThumbnail: (sec: number) => rpc<string>('PlayerThumbnail', sec),

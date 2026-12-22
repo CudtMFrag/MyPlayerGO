@@ -84,6 +84,9 @@ import LVolumeOff from 'kubai-icons-react/line/icons/volume-x';
 import SSubtitles from 'kubai-icons-react/icons/subtitles';
 import DSubtitles from 'kubai-icons-react/duotone/icons/subtitles';
 import LSubtitles from 'kubai-icons-react/line/icons/subtitles';
+import SMessage from 'kubai-icons-react/icons/message-square';
+import DMessage from 'kubai-icons-react/duotone/icons/message-square';
+import LMessage from 'kubai-icons-react/line/icons/message-square';
 import SAudioLines from 'kubai-icons-react/icons/audio-lines';
 import DAudioLines from 'kubai-icons-react/duotone/icons/audio-lines';
 import LAudioLines from 'kubai-icons-react/line/icons/audio-lines';
@@ -405,6 +408,7 @@ export const KUBAI = {
   'volume': { s: SVolume, d: DVolume, l: LVolume },
   'volume-off': { s: SVolumeOff, d: null, l: LVolumeOff },
   'subtitles': { s: SSubtitles, d: DSubtitles, l: LSubtitles },
+  'message': { s: SMessage, d: DMessage, l: LMessage },
   'audio-lines': { s: SAudioLines, d: DAudioLines, l: LAudioLines },
   'sliders': { s: SSliders, d: DSliders, l: LSliders },
   'gauge': { s: SGauge, d: DGauge, l: LGauge },

@@ -54,7 +54,7 @@ export function useStatsOpen(): boolean {
   return on;
 }
 
-export type CardKind = 'speed' | 'subtitle' | 'audio' | 'picture' | 'aspect' | 'chapters' | 'info' | 'enhance' | 'channels';
+export type CardKind = 'speed' | 'subtitle' | 'audio' | 'picture' | 'aspect' | 'chapters' | 'info' | 'enhance' | 'channels' | 'danmaku';
 
 /** The spinner over the picture while it loads or waits for data. */
 export interface BusyState {
@@ -100,6 +100,8 @@ export type PopupMessage =
   /** 跳过片头/片尾 shows: keep the layer up (passive; the pill takes the
    * mouse through a hot rect). */
   | { type: 'skip'; on: boolean }
+  /** 弹幕 show: keep the layer up (passive). */
+  | { type: 'danmaku'; on: boolean }
   | { type: 'card-closed' }
   /** Where the statistics panel and its close button are, in the layer's
    * coordinates: a click the layer let through reaches the player page,
@@ -138,7 +140,7 @@ export function offsetRect(r: TipRect, o: Origin): TipRect {
  */
 export function usePopupSender(enabled: boolean, origin: () => Origin, onMessage: (m: PopupMessage) => void) {
   const ch = useRef<BroadcastChannel | null>(null);
-  const need = useRef({ tip: false, scrub: false, card: false, busy: false, stats: false, splash: false, ticket: false, skip: false });
+  const need = useRef({ tip: false, scrub: false, card: false, busy: false, stats: false, splash: false, ticket: false, skip: false, danmaku: false });
   const mode = useRef<'off' | 'passive' | 'interactive'>('off');
   const offTimer = useRef(0);
   const onMsg = useRef(onMessage);
@@ -160,7 +162,7 @@ export function usePopupSender(enabled: boolean, origin: () => Origin, onMessage
 
   const sync = useCallback(() => {
     const n = need.current;
-    const want = n.card ? 'interactive' : n.tip || n.scrub || n.busy || n.stats || n.splash || n.ticket || n.skip ? 'passive' : 'off';
+    const want = n.card ? 'interactive' : n.tip || n.scrub || n.busy || n.stats || n.splash || n.ticket || n.skip || n.danmaku ? 'passive' : 'off';
     window.clearTimeout(offTimer.current);
     if (want === 'off') {
       if (mode.current === 'off') return;
@@ -188,6 +190,7 @@ export function usePopupSender(enabled: boolean, origin: () => Origin, onMessage
       else if (m.type === 'splash') need.current.splash = m.on;
       else if (m.type === 'ticket') need.current.ticket = m.on;
       else if (m.type === 'skip') need.current.skip = m.on;
+      else if (m.type === 'danmaku') need.current.danmaku = m.on;
       sync();
     },
     [enabled, sync],
@@ -202,6 +205,7 @@ export function usePopupSender(enabled: boolean, origin: () => Origin, onMessage
     splash: useCallback((on: boolean) => post({ type: 'splash', on }), [post]),
     ticket: useCallback((on: boolean) => post({ type: 'ticket', on }), [post]),
     skip: useCallback((on: boolean) => post({ type: 'skip', on }), [post]),
+    danmaku: useCallback((on: boolean) => post({ type: 'danmaku', on }), [post]),
   };
 }
 

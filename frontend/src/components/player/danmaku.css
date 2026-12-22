@@ -1,0 +1,33 @@
+/* 弹幕 over the picture (danmaku.ts puts them up). */
+.dm-layer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  contain: strict;
+  font-weight: 600;
+  color: #fff;
+}
+.dm {
+  position: absolute;
+  left: 0;
+  white-space: pre;
+  will-change: transform;
+  text-shadow:
+    0 0 2px rgba(0, 0, 0, 0.9),
+    0 1px 2px rgba(0, 0, 0, 0.75);
+}
+.dm[data-dark] {
+  text-shadow:
+    0 0 2px rgba(255, 255, 255, 0.85),
+    0 0 2px rgba(255, 255, 255, 0.6);
+}
+/* Hidden until its time comes: its animation shows it. */
+.dm-still {
+  right: 0;
+  opacity: 0;
+  text-align: center;
+  will-change: opacity;
+}

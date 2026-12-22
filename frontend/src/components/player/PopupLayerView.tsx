@@ -7,6 +7,7 @@ import { StatsOverlay } from './StatsOverlay';
 import { HdrSplash } from './HdrSplash';
 import { TicketCue, type HotRect } from '../ticket/TicketCue';
 import { SkipButton } from './SkipButton';
+import { DanmakuLayer } from './DanmakuLayer';
 import { offsetRect, popupChannel, splashFormat, useStatsOpen, useViewport, type BusyState, type CardRequest, type Origin, type PopupMessage, type ScrubPreview } from './popupLayer';
 import type { PlayerController } from './usePlayer';
 import { FLOAT_SEL, ISLAND_STRIDE, islandAlpha, islandPump, pushIsland, touchesFloat } from './islandBlur';
@@ -231,6 +232,7 @@ export const PopupLayerView: React.FC<{ ctl: PlayerController }> = ({ ctl }) => 
 
   return (
     <div className="player-root fixed inset-0" data-theme="dark" data-audio={audio || undefined} onContextMenu={(e) => e.preventDefault()}>
+      <DanmakuLayer ctl={ctl} />
       {card && <div className="absolute inset-0" onPointerDown={closeCard} />}
       <StatsOverlay open={statsOn} top={12} left={12} onRect={onStatsRect} />
       <HdrSplash format={splashFormat(ctl.snap, ctl.prefs.hdrSplash !== false)} playKey={ctl.snap.path} motion="full" />

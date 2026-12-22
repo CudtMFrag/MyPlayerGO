@@ -21,6 +21,7 @@ var resetScopes = map[string][]string{
 		"seekForwardSec", "seekBackSec", "seekShortSec", "seekLongSec", "keyframeSeek",
 		"skipAutoIntro", "skipAutoOutro", "skipNext",
 		"hwdecMode", "rememberProgress", "hideHdrSplash", "ticketPromptOff", "multiInstance", "endAction", "scrubPreview", "showNetSpeed", "fullscreenHideChrome",
+		"danmakuOff", "danmaku",
 		"screenshotButton", "screenshotMode", "screenshotFolder", "screenshotCopy",
 	},
 	"fonts": {"fallbackFont"},
@@ -37,7 +38,7 @@ var resetScopes = map[string][]string{
 // pasted), the file association (registered with Windows), the account
 // switch, the Java folder the user picked, dismissed hints, and whether
 // this PC has been through the first-launch 引导.
-var ResetKept = []string{"tmdbKey", "subTransBaseUrl", "subTransModel", "subTransKey", "fileAssociation", "accountEnabled", "javaHomePath", "hiddenTips", "onboarding"}
+var ResetKept = []string{"tmdbKey", "danmakuServer", "subTransBaseUrl", "subTransModel", "subTransKey", "fileAssociation", "accountEnabled", "javaHomePath", "hiddenTips", "onboarding"}
 
 // ResetScopes lists the scopes ResetSettings takes, "subtitle" and "hdr"
 // (the player's subtitle style and HDR mapping) and "all" included.

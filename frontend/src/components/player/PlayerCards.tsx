@@ -9,6 +9,7 @@ import type { PlayerController } from './usePlayer';
 import type { MpvTrack } from '../../types/app';
 import { EnhancePanel } from './EnhancePanel';
 import { ChannelsCard } from './LiveBar';
+import { DanmakuCard } from './DanmakuCard';
 import { SubTranslatePanel } from './SubTranslatePanel';
 import { AspectPanel, AudioOutputPanel, ChaptersPanel, ChoiceRow, InfoPanel, PicturePanel, SubtitleStylePanel } from './PlayerPanels';
 import { useT, type MessageKey } from '../../i18n';
@@ -17,7 +18,7 @@ export const SPEED_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const SPEED_MIN = 0.25;
 const SPEED_MAX = 3;
 /** Each menu's width: the small cards, and the wider panels. */
-const CARD_W: Record<CardKind, number> = { speed: 300, subtitle: 344, audio: 344, picture: 364, aspect: 300, chapters: 336, info: 356, enhance: 364, channels: 372 };
+const CARD_W: Record<CardKind, number> = { speed: 300, subtitle: 344, audio: 344, picture: 364, aspect: 300, chapters: 336, info: 356, enhance: 364, channels: 372, danmaku: 344 };
 const LABEL_KEY: Record<CardKind, MessageKey> = {
   speed: 'player.cards.speed',
   subtitle: 'player.cards.subtitle',
@@ -28,6 +29,7 @@ const LABEL_KEY: Record<CardKind, MessageKey> = {
   info: 'player.cards.info',
   enhance: 'player.cards.enhance',
   channels: 'iptv.player.channels',
+  danmaku: 'danmaku.title',
 };
 
 export function fmtSpeed(s: number): string {
@@ -95,6 +97,7 @@ export const PlayerCard: React.FC<{
         {shown.kind === 'chapters' && <ChaptersPanel ctl={ctl} maxH={maxH} />}
         {shown.kind === 'info' && <InfoPanel ctl={ctl} maxH={maxH} />}
         {shown.kind === 'enhance' && <EnhancePanel ctl={ctl} maxH={maxH} />}
+        {shown.kind === 'danmaku' && <DanmakuCard maxH={maxH} />}
         {shown.kind === 'channels' && <ChannelsCard ctl={ctl} maxH={maxH} />}
       </div>
     </IconStyleContext.Provider>

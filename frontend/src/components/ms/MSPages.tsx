@@ -18,6 +18,7 @@ import { PosterArt } from '../PosterArt';
 import { SectionHead, Shelf } from '../Shelf';
 import { MSLibraryCard, MSPosterCard, MSThumbCard } from './MSCards';
 import { fmtClock, fmtRuntime, linkRoute, msArt, routeFor, useImmersive, useMSActions, useMSItem, useMSNav, useMSOverridesVersion, type MSRoute } from './msCore';
+import { useWindowFocused } from '../../lib/ticker';
 import { t, useT, type MessageKey } from '../../i18n';
 import type { ItemDetail, ItemPerson, MSFilter, MSLink, MSHome, MSItem, MSPerson, MSQuery, MSSort, MSSource, MSStream } from '../../types/app';
 
@@ -32,7 +33,10 @@ export const MSHero: React.FC<{ items: MSItem[] }> = ({ items }) => {
   const nav = useMSNav();
   const actions = useMSActions();
   const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [hovered, setPaused] = useState(false);
+  // Behind another window (the player) it holds still: turning costs the
+  // GPU a frame at every refresh, for nobody.
+  const paused = !useWindowFocused() || hovered;
   const raw = items[index % Math.max(1, items.length)];
   const item = useMSItem(raw);
   useEffect(() => setIndex(0), [items.length]);

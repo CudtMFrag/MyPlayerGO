@@ -1,3 +1,4 @@
+import { useWindowFocused } from '../lib/ticker';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppStore';
 import { desktopBridge, modKbd } from '../lib/bridge';
@@ -195,7 +196,10 @@ const LibraryHero: React.FC<{ items: MediaItem[]; metas?: Record<string, MetaVie
   const tr = useT();
   const { playItem, isDesktop, history } = useApp();
   const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [hovered, setPaused] = useState(false);
+  // Behind another window (the player) it holds still: turning costs the
+  // GPU a frame at every refresh, for nobody.
+  const paused = !useWindowFocused() || hovered;
   const [details, setDetails] = useState<Record<string, ItemDetail>>({});
   const item = items[index % Math.max(1, items.length)];
   useEffect(() => setIndex(0), [library, items.length]);
