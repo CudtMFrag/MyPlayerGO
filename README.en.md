@@ -298,7 +298,7 @@ All settings are organized into 10 live-updating categories with cross-category 
 - **Media servers** STRM items on Emby and Jellyfin now play, including behind a reverse proxy; when one can't, the message says which server answered and with what error
 
 **Improvements & Fixes**
-- **Home** A series is one poster that opens a page with all its seasons and episodes; up to 3000 videos per folder are read, instead of about 300
+- **Home** A series is one poster that opens a page with all its seasons and episodes; the limit on videos read rises from about 300 to 3000
 - **Home** A series or film opens at the top of its page, and going back returns to where you were
 - **Details page** Backdrops use TMDB's original images, sharper on large screens
 - **Details page** Fixed Resume showing 00:00; the last position is also shown after a restart
