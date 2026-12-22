@@ -913,7 +913,7 @@ func (a *AppAPI) PlayMedia(req mpv.PlayRequest) (mpv.LiveSnapshot, error) {
 	if req, err = a.resolveStrm(req); err != nil {
 		return mpv.LiveSnapshot{}, err
 	}
-	req.SubFiles = a.sideSubtitles(req)
+	req.SubFiles = append(a.onlineSubFiles(req), a.sideSubtitles(req)...)
 	if vfs.IsAudioFile(req.DisplayPath) && (req.Title == "" || req.Title == fileOf(req.DisplayPath)) {
 		req.Title = vfs.AudioTitle(fileOf(req.DisplayPath))
 	} else if req.Title == "" || req.Title == filepath.Base(req.DisplayPath) {

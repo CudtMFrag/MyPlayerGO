@@ -20,6 +20,7 @@ import { resumeSec, watchProgress } from '../lib/resume';
 import { ticketable, useMakeTicket } from './ticket/TicketSheet';
 import { sourceFromItem } from './ticket/ticketModel';
 import { DownloadButton } from './DownloadControls';
+import { OnlineSubsButton, OnlineSubsLine, OnlineSubsSheet, useOnlineSubs } from './OnlineSubs';
 import { markable, useWatchedMarks } from './watched';
 import { canDownload, requestFromItem } from '../lib/downloads';
 
@@ -161,6 +162,24 @@ export const MediaDetail: React.FC<{ item: MediaItem; onBack: () => void }> = ({
     const differs = fileSec > 0 && metaSec > 0 && Math.abs(fileSec - metaSec) > 120;
     facts.push([t('detail.runtime'), differs ? t('detail.runtimeWithMeta', { file: runtime(fileSec), meta: runtime(metaSec) }) : runtime(fileSec || metaSec)]);
   }
+  const disc = item.hasBlurayMenu || item.container === 'BDMV' || item.container === 'ISO';
+  const subs = useOnlineSubs(
+    rawItem.isRealFile && !disc
+      ? {
+          serverId: rawItem.serverId,
+          path: rawItem.path,
+          itemId: isMediaServer ? rawItem.remoteId ?? '' : '',
+          file: (isMediaServer ? d?.sources?.[0]?.path : rawItem.path)?.split(/[\\/]/).pop() ?? '',
+          title,
+          originalTitle: original,
+          year: year || 0,
+          season: scraped?.season ?? 0,
+          episode: scraped?.episode ?? 0,
+          durationSec: fileSec || 0,
+        }
+      : null,
+  );
+  const inside = probe ? probe.tracks.filter((x) => x.type === 'sub').length : serverDetail?.sources?.[0]?.streams.filter((x) => x.type === 'Subtitle').length;
   if (scraped?.source) facts.push([t('detail.source'), sourceName(scraped.source)]);
   const size = item.sizeBytes ? formatBytes(item.sizeBytes) : item.fileSize && item.fileSize !== '-' ? item.fileSize : '';
 
@@ -249,9 +268,11 @@ export const MediaDetail: React.FC<{ item: MediaItem; onBack: () => void }> = ({
             {markable(rawItem) && <IconButton icon="circle-check" label={watched ? t('ms.markUnplayed') : t('ms.markPlayed')} size="lg" className="detail-glass" on={watched} onClick={() => setWatched([rawItem], !watched)} />}
             <IconButton icon="info" label={t('detail.mediaInfo')} size="lg" className="detail-glass" onClick={() => openMediaInfo({ title: item.title, serverId: item.serverId, path: playablePath(item), display: item.path })} />
             {ticketable(rawItem.path) && <IconButton icon="ticket" label={t('ticket.make')} size="lg" className="detail-glass" onClick={() => makeTicket(sourceFromItem(rawItem, history))} />}
+            <OnlineSubsButton subs={subs} />
             {canDownload(rawItem, servers) && <DownloadButton k={rawItem} request={() => requestFromItem(item)} className="detail-glass" />}
             <IconButton glyph="more" label={t('common.more')} size="lg" className="detail-glass" onClick={(e) => menu.openAt(e.currentTarget, () => menus.media(rawItem))} />
           </div>
+          <OnlineSubsLine subs={subs} inside={inside} />
         </div>
       </div>
 
@@ -328,6 +349,7 @@ export const MediaDetail: React.FC<{ item: MediaItem; onBack: () => void }> = ({
           )}
         </section>
       </div>
+      <OnlineSubsSheet subs={subs} onPlay={() => playItem(item)} />
     </div>
   );
 };

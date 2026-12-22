@@ -82,6 +82,9 @@ func NewAppAPI(st *store.Manager, fi *fonts.Indexer, gw *vfs.Gateway, mc *mpv.Co
 	_ = os.RemoveAll(mpv.HdrPresetDir(st.DataDir, extOLEDRetired))
 	api.syncExtensions()
 	api.startFrameThumbs()
+	if _, extra := ParseInstanceArgs(os.Args[1:]); !extra {
+		api.dropTempSubs()
+	}
 	mc.OnState = api.onMpvState
 	mc.OnExit = func(lastTime, dur float64, req mpv.PlayRequest) {
 		api.recordHistory(req, lastTime, dur, true)

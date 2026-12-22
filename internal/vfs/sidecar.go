@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hirochachacha/go-smb2"
+
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 )
 
@@ -178,6 +181,72 @@ func BrowsedFolder(srv store.MountServer, p string) (SideFolder, error) {
 		return SideFolder{kind: "rfs", srv: srv, path: rfsBrowse(srv, p)}, nil
 	}
 	return SideFolder{}, ErrSideUnsupported
+}
+
+// WriteNew writes data as the new file name in the folder. It never
+// replaces a file: the caller picks a free name. A reader never sees half
+// of it, except on WebDAV, where a failed upload is removed again.
+func (f SideFolder) WriteNew(name string, data []byte) error {
+	if name == "" || strings.ContainsAny(name, `/\`) {
+		return &UserError{Message: i18n.T("vfs.err.badAddress"), Detail: name}
+	}
+	switch f.kind {
+	case "local":
+		target := filepath.Join(f.path, name)
+		tmp := storeTempName(filepath.ToSlash(target))
+		if err := os.WriteFile(tmp, data, 0o644); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+		if err := os.Rename(tmp, target); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+		return nil
+	case "smb":
+		share, rel, _ := strings.Cut(f.path+"/"+name, "/")
+		tmp := storeTempName(rel)
+		return writeErr(f.srv, withSMBShare(f.srv, share, func(sh *smb2.Share) error {
+			err := smbWrite(sh, tmp, data)
+			if err == nil {
+				err = sh.Rename(tmp, rel)
+			}
+			if err != nil {
+				_ = sh.Remove(tmp)
+			}
+			return err
+		}))
+	case "rfs":
+		target := path.Join(f.path, name)
+		tmp := storeTempName(target)
+		return writeErr(f.srv, withRFS(f.srv, func(c rfsConn) error {
+			w, err := rfsWriterOf(f.srv, c)
+			if err != nil {
+				return err
+			}
+			if err = w.WriteFile(tmp, data); err == nil {
+				err = w.Rename(tmp, target)
+			}
+			if err != nil && !isRFSTransportErr(err) {
+				_ = w.Remove(tmp)
+			}
+			return err
+		}))
+	case "dav":
+		target := strings.TrimSuffix(f.path, "/") + "/" + url.PathEscape(name)
+		code, err := davSend(f.srv, http.MethodPut, target, data)
+		if err != nil || code >= 500 {
+			_, _ = davSend(f.srv, http.MethodDelete, target, nil)
+		}
+		if err != nil {
+			return err
+		}
+		if code >= 400 {
+			return davWriteStatus(code)
+		}
+		return nil
+	}
+	return ErrSideUnsupported
 }
 
 // List names the folder's files and sub-folders.

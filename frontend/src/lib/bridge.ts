@@ -209,6 +209,35 @@ export interface FileRates {
   audio: number[];
 }
 
+/** Which film 在线字幕 is about. */
+export interface OnlineSubFilm {
+  serverId: string;
+  path: string;
+  itemId: string;
+  file: string;
+  title: string;
+  originalTitle: string;
+  year: number;
+  season: number;
+  episode: number;
+  durationSec: number;
+}
+export interface OnlineSubState {
+  /** Subtitle files next to the film. */
+  beside: string[];
+  /** The one the app loads with it; temp: until the app is closed. */
+  name: string;
+  temp: boolean;
+}
+export interface OnlineSub {
+  id: string;
+  name: string;
+  ext: string;
+  lang: string;
+  durationSec: number;
+  best: boolean;
+}
+
 export interface PlayerPrefs {
   showNetSpeed: boolean;
   screenshotButton: boolean;
@@ -277,6 +306,11 @@ export const desktopBridge = {
   /** What the containers of these files declare (Dolby Vision, transfer), by path. */
   mediaFacts: (serverId: string, paths: string[]) => rpc<Record<string, import('./facts').VideoFacts>>('MediaFacts', serverId, paths),
   revealInExplorer: (path: string) => rpc<void>('RevealInExplorer', path),
+  onlineSubState: (f: OnlineSubFilm) => rpc<OnlineSubState>('OnlineSubState', f),
+  onlineSubSearch: (f: OnlineSubFilm, query: string) => rpc<{ query: string; list: OnlineSub[] }>('OnlineSubSearch', f, query),
+  onlineSubUse: (f: OnlineSubFilm, id: string) => rpc<void>('OnlineSubUse', f, id),
+  onlineSubSave: (f: OnlineSubFilm, id: string) => rpc<{ place: 'beside' | 'app'; name: string }>('OnlineSubSave', f, id),
+  onlineSubForget: (f: OnlineSubFilm) => rpc<void>('OnlineSubForget', f),
   mediaServerDetail: (serverId: string, itemId: string) => rpc<ItemDetail>('MediaServerDetail', serverId, itemId),
   // Jellyfin / Emby
   msHome: (serverId: string) => rpc<MSHome>('MSHome', serverId),

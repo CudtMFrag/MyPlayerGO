@@ -11,6 +11,7 @@ import { StickyBack } from '../ui/StickyBack';
 import { TomatoMark } from '../icons/TomatoMark';
 import { MSTicketButton } from '../ticket/MSTicketButton';
 import { DownloadButton, SeasonDownloads } from '../DownloadControls';
+import { OnlineSubsButton, OnlineSubsLine, OnlineSubsSheet, useOnlineSubs } from '../OnlineSubs';
 import { canDownload, msKey, requestFromMS } from '../../lib/downloads';
 import { useContextMenu } from '../ui/ContextMenu';
 import { PosterArt } from '../PosterArt';
@@ -315,7 +316,26 @@ const ActionButtons: React.FC<{ item: MSItem; playLabel?: string; progress?: num
   // The picked version plays (another file of the same film); the first is the server's default.
   const source = sources.length > 1 ? sources[ver] : undefined;
   const play = (opts?: { fromStart?: boolean; blurayMenu?: boolean }) => void actions.play(item, { ...opts, source });
+  const file = sources[ver] ?? sources[0];
+  const isEp = item.type === 'Episode';
+  const subs = useOnlineSubs(
+    (item.type === 'Movie' || isEp) && item.media && !file?.disc
+      ? {
+          serverId: item.serverId,
+          path: item.media.path,
+          itemId: item.id,
+          file: (file?.path || '').split(/[\\/]/).pop() ?? '',
+          title: (isEp ? item.seriesName : item.name) || item.name,
+          originalTitle: isEp ? '' : item.originalTitle ?? '',
+          year: isEp ? 0 : item.year ?? 0,
+          season: isEp ? item.parentIndex ?? 0 : 0,
+          episode: isEp ? item.index ?? 0 : 0,
+          durationSec: item.runtimeSec ?? 0,
+        }
+      : null,
+  );
   return (
+    <>
     <div className="mt-6 flex items-center gap-2.5">
       <button type="button" className="resume-pill" onClick={() => play()} data-kubai-trigger>
         {progress > 0 && <span className="resume-fill" style={{ transform: `scaleX(${progress})` }} />}
@@ -344,9 +364,13 @@ const ActionButtons: React.FC<{ item: MSItem; playLabel?: string; progress?: num
       <IconButton icon="circle-check" label={item.played ? tr('ms.markUnplayed') : tr('ms.markPlayed')} size="lg" className="detail-glass" on={item.played} onClick={() => actions.setPlayed(item, !item.played)} />
       <IconButton icon="heart" label={item.favorite ? tr('detail.unfavorite') : tr('detail.favorite')} size="lg" className="detail-glass" on={item.favorite} onClick={() => actions.setFavorite(item, !item.favorite)} />
       {(item.type === 'Movie' || item.type === 'Episode') && <MSTicketButton item={item} />}
+      <OnlineSubsButton subs={subs} />
       {item.media && canDownload(msKey(item), servers) && <DownloadButton k={msKey(item)} request={() => requestFromMS(item)} className="detail-glass" />}
       <IconButton glyph="more" label={tr('common.more')} size="lg" className="detail-glass" onClick={(e) => menu.openAt(e.currentTarget, () => actions.menu(item))} />
     </div>
+    <OnlineSubsLine subs={subs} inside={file?.streams.filter((s) => s.type === 'Subtitle').length} />
+    <OnlineSubsSheet subs={subs} onPlay={() => play()} />
+    </>
   );
 };
 
