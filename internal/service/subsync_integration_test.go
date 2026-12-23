@@ -45,7 +45,7 @@ func TestSubSyncPlayerIntegration(t *testing.T) {
 		name, media string
 		embedded    bool
 	}{
-		{"external SRT", "English audio.wav", false},
+		{"external SRT", "Speech fixture.wav", false},
 		{"embedded SRT and selected second audio track", "Bilingual track fixture.mkv", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -70,25 +70,25 @@ func TestSubSyncPlayerIntegration(t *testing.T) {
 				return s.Running && !s.Loading && s.Duration > 0 && s.AudioID > 0
 			})
 			if tc.embedded {
-				var englishID, subID int
+				var audioID, subID int
 				for _, track := range controller.Snapshot().Tracks {
-					if track.Type == "audio" && track.Lang == "eng" {
-						englishID = track.ID
+					if track.Type == "audio" && track.Lang == os.Getenv("MPG_SUBSYNC_AUDIO_LANGUAGE") {
+						audioID = track.ID
 					}
 					if track.Type == "sub" {
 						subID = track.ID
 					}
 				}
-				if englishID == 0 || subID == 0 {
-					t.Fatal("missing English audio track or embedded subtitle")
+				if audioID == 0 || subID == 0 {
+					t.Fatal("missing reference audio track or embedded subtitle")
 				}
-				if err := controller.SetTrack("audio", englishID); err != nil {
+				if err := controller.SetTrack("audio", audioID); err != nil {
 					t.Fatal(err)
 				}
 				if err := controller.SetTrack("sub", subID); err != nil {
 					t.Fatal(err)
 				}
-				wait("English audio track selected", func() bool { return controller.Snapshot().AudioID == englishID })
+				wait("reference audio track selected", func() bool { return controller.Snapshot().AudioID == audioID })
 			} else if _, err := controller.ShowSubtitleFile(input, "Original", false); err != nil {
 				t.Fatal(err)
 			}

@@ -17,7 +17,7 @@ func TestLapseIntegration(t *testing.T) {
 	if fixture == "" || engine == "" {
 		t.Skip("run scripts/test-subtitle-sync.ps1 -WithLapse for the real engine test")
 	}
-	media := filepath.Join(fixture, "English audio.wav")
+	media := filepath.Join(fixture, "Speech fixture.wav")
 	input := filepath.Join(fixture, "中文字幕.srt")
 	original, err := os.ReadFile(input)
 	if err != nil {
@@ -32,8 +32,9 @@ func TestLapseIntegration(t *testing.T) {
 	}
 	t.Logf("LAPSE recovered audio offset %s ms", strconv.Itoa(result.OffsetMS))
 	synced, err := os.ReadFile(output)
-	if err != nil || !bytes.Contains(synced, []byte("字幕测试")) {
-		t.Fatalf("synced copy lost its Chinese text: %v", err)
+	cueText := bytes.SplitN(original, []byte("\n"), 4)[2]
+	if err != nil || !bytes.Contains(synced, cueText) {
+		t.Fatalf("synced copy lost its original subtitle text: %v", err)
 	}
 	after, err := os.ReadFile(input)
 	if err != nil || !bytes.Equal(original, after) {
