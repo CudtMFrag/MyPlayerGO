@@ -774,7 +774,7 @@ export const enUS = {
     desc: "Align existing subtitle timing to the selected audio track.",
     needDownload: "Download the LAPSE engine",
     turnedOff: "Enable the subtitle sync extension in Settings.",
-    extend: "Extend reading time to 1.2 seconds (SRT)",
+    extend: "Extend subtitle display",
     start: "Sync subtitles",
     running: "Analyzing the selected audio track…",
     done: "The synced subtitle copy is now selected.",

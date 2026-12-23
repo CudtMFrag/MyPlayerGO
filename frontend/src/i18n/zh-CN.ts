@@ -773,7 +773,7 @@ export const zhCN = {
     desc: "使用当前音轨校准已有字幕的时间轴。",
     needDownload: "下载 LAPSE 对轴引擎",
     turnedOff: "请在设置中启用字幕自动对轴扩展。",
-    extend: "补足显示时长至 1.2 秒（SRT）",
+    extend: "延长字幕显示",
     start: "开始对轴",
     running: "正在分析当前音轨…",
     done: "已加载对轴后的字幕副本。",
