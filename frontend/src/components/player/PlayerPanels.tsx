@@ -61,7 +61,7 @@ const Field: React.FC<{ label: string; value: string; children: React.ReactNode 
   </div>
 );
 
-const ToggleRow: React.FC<{ label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }> = ({ label, hint, checked, onChange }) => (
+export const ToggleRow: React.FC<{ label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }> = ({ label, hint, checked, onChange }) => (
   <div className="flex items-center justify-between gap-3">
     <div className="min-w-0">
       <div className="t-base text-white">{label}</div>

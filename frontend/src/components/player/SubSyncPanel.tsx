@@ -2,8 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useT } from '../../i18n';
 import { desktopBridge, errorMessage, onDesktopEvent } from '../../lib/bridge';
 import type { SubSyncState } from '../../types/app';
-import { Switch } from '../ui/Primitives';
-import { PanelHead } from './PlayerPanels';
+import { PanelHead, ToggleRow } from './PlayerPanels';
 import { ExtDownload, extState, SUBSYNC_ID, useExtensions } from './playerExt';
 
 export const SubSyncPanel: React.FC<{ onBack: () => void; maxH: number }> = ({ onBack, maxH }) => {
@@ -57,9 +56,8 @@ export const SubSyncPanel: React.FC<{ onBack: () => void; maxH: number }> = ({ o
           <ExtDownload id={SUBSYNC_ID} text={tr('subSync.needDownload')} update={ext === 'outdated'} />
         ) : ext === 'ok' && enabled ? (
           <>
-            <fieldset disabled={busy || pending || done} className="flex items-center justify-between gap-3">
-              <span className="t-xs text-white/70">{tr('subSync.extend')}</span>
-              <Switch darkSurface checked={extend} onChange={setExtend} ariaLabel={tr('subSync.extend')} />
+            <fieldset disabled={busy || pending || done} className="min-w-0">
+              <ToggleRow label={tr('subSync.extend')} hint={tr('subSync.extendHint')} checked={extend} onChange={setExtend} />
             </fieldset>
             <button
               type="button"
