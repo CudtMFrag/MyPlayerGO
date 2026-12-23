@@ -12,6 +12,8 @@ param(
     # 网盘's folder. Default: dist\cloud-drives, which build-cloud-drives.ps1
     # makes.
     [string]$CloudSource = '',
+    # LAPSE release folders grouped by OS/architecture, prepared by build-subtitle-sync.ps1.
+    [string]$LapseSource = '',
     # Build only these packages (ids such as ext-bdj-menu); the others keep
     # their entry in the existing manifest.
     [string[]]$Only = @(),
@@ -46,6 +48,7 @@ if (-not $CloudSource) { $CloudSource = Join-Path $Root 'dist\cloud-drives' }
 if (-not $NvidiaSource) { $NvidiaSource = Join-Path $Root 'dist\nvidia-interp' }
 
 $ArgsList = @('run', './build/tools/extpack', '-out', $Out, '-anime4k', $Anime4KSource, '-nvidia', $NvidiaSource, '-cloud', $CloudSource)
+if ($LapseSource) { $ArgsList += @('-lapse', $LapseSource) }
 if ($BdjSource) { $ArgsList += @('-bdj', $BdjSource) }
 if ($Only.Count -gt 0) { $ArgsList += @('-only', ($Only -join ',')) }
 foreach ($v in $SetVersion) { $ArgsList += @('-v', $v) }

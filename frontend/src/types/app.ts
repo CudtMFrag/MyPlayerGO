@@ -103,6 +103,11 @@ export interface MediaItem {
 }
 
 /** 字幕翻译 as the player shows it (Go: service.SubTransState). */
+export interface SubSyncState {
+  phase: '' | 'running' | 'done' | 'unchanged' | 'error';
+  error?: string;
+}
+
 export interface SubTransState {
   phase: '' | 'reading' | 'translating' | 'done' | 'error';
   done: number;

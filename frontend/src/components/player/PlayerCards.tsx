@@ -11,6 +11,7 @@ import { EnhancePanel } from './EnhancePanel';
 import { ChannelsCard } from './LiveBar';
 import { DanmakuCard } from './DanmakuCard';
 import { SubTranslatePanel } from './SubTranslatePanel';
+import { SubSyncPanel } from './SubSyncPanel';
 import { OnlineSubsPanel } from './OnlineSubsPanel';
 import { AspectPanel, AudioOutputPanel, ChaptersPanel, ChoiceRow, InfoPanel, PicturePanel, SubtitleStylePanel } from './PlayerPanels';
 import { useT, type MessageKey } from '../../i18n';
@@ -215,6 +216,7 @@ const TrackCard: React.FC<{ ctl: PlayerController; kind: 'sub' | 'audio'; maxH: 
   const tr = useT();
   const [more, setMore] = useState(false);
   const [translate, setTranslate] = useState(false);
+  const [sync, setSync] = useState(false);
   const [online, setOnline] = useState(false);
   const s = ctl.snap;
   const tracks: MpvTrack[] = s.tracks.filter((t) => t.type === kind);
@@ -224,6 +226,12 @@ const TrackCard: React.FC<{ ctl: PlayerController; kind: 'sub' | 'audio'; maxH: 
     return (
       <div key="online" className="card-page" data-dir="in">
         <OnlineSubsPanel maxH={maxH} onBack={() => setOnline(false)} />
+      </div>
+    );
+  if (sync)
+    return (
+      <div key="sync" className="card-page" data-dir="in">
+        <SubSyncPanel maxH={maxH} onBack={() => setSync(false)} />
       </div>
     );
   if (translate)
@@ -261,6 +269,14 @@ const TrackCard: React.FC<{ ctl: PlayerController; kind: 'sub' | 'audio'; maxH: 
             <span className="flex h-5 w-5 shrink-0 items-center justify-center text-white/55">
               <Glyph name="chevron-right" size={13} strokeWidth={2} />
             </span>
+          </button>
+        </div>
+      )}
+      {isSub && ctl.kind === 'mpv' && !s.live && !s.discMenuMode && tracks.some((t) => !t.image) && (
+        <div className="shrink-0 px-1.5">
+          <button type="button" className="card-row" onClick={() => setSync(true)}>
+            <span className="t-base min-w-0 flex-1 truncate font-medium text-white">{tr('subSync.title')}</span>
+            <Glyph name="chevron-right" size={13} strokeWidth={2} />
           </button>
         </div>
       )}

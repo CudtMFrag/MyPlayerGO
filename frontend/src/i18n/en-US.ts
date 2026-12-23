@@ -769,6 +769,18 @@ export const enUS = {
       deviceId: 'Device ID',
     },
   },
+  subSync: {
+    title: "Auto-sync subtitles",
+    desc: "Align existing subtitle timing to the selected audio track.",
+    needDownload: "Download the LAPSE engine",
+    turnedOff: "Enable the subtitle sync extension in Settings.",
+    extend: "Extend reading time to 1.2 seconds (SRT)",
+    start: "Sync subtitles",
+    running: "Analyzing the selected audio track…",
+    done: "The synced subtitle copy is now selected.",
+    unchanged: "The subtitle is already aligned.",
+    restore: "Restore original",
+  },
   subTrans: {
     name: 'Subtitle Translation',
     desc: 'Translate text subtitles into another language, with the original if you like',

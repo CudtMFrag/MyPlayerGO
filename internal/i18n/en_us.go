@@ -179,6 +179,16 @@ var enUS = map[string]string{
 
 	// Extensions errors
 	"subtr.title":                 "Translation (%s)",
+	"subsync.title":               "Synced subtitles",
+	"subsync.ext":                 "Install and enable the subtitle sync extension.",
+	"subsync.local":               "Play a local media file.",
+	"subsync.subtitle":            "Select a readable text subtitle.",
+	"subsync.audio":               "Select an audio track in the file.",
+	"subsync.srt":                 "Reading time compensation is available for SRT subtitles.",
+	"subsync.restoreFirst":        "Restore the original subtitle before syncing again.",
+	"subsync.unsure":              "No reliable alignment was found.",
+	"subsync.short":               "At least ten usable subtitle cues are required.",
+	"subsync.timeout":             "Subtitle sync timed out.",
 	"subtr.err.ext":               "Install and turn on the Subtitle Translation extension first",
 	"subtr.err.setup":             "The custom API has no model yet",
 	"subtr.err.noSub":             "Select a subtitle first",

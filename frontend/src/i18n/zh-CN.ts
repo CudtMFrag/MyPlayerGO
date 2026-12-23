@@ -768,6 +768,18 @@ export const zhCN = {
       deviceId: '设备 ID',
     },
   },
+  subSync: {
+    title: "字幕自动对轴",
+    desc: "使用当前音轨校准已有字幕的时间轴。",
+    needDownload: "下载 LAPSE 对轴引擎",
+    turnedOff: "请在设置中启用字幕自动对轴扩展。",
+    extend: "补足显示时长至 1.2 秒（SRT）",
+    start: "开始对轴",
+    running: "正在分析当前音轨…",
+    done: "已加载对轴后的字幕副本。",
+    unchanged: "当前字幕已对齐。",
+    restore: "恢复原字幕",
+  },
   subTrans: {
     name: '字幕翻译',
     desc: '把文本字幕翻译成别的语言，可以双语显示',

@@ -619,6 +619,7 @@ func DefaultState() State {
 			EnhanceExtension(),
 			NvidiaInterpExtension(),
 			CloudDrivesExtension(),
+			SubSyncExtension(),
 			SubTransExtension(),
 		},
 		Profiles: []LocalProfile{
@@ -722,7 +723,12 @@ func DefaultState() State {
 //	16: 字幕翻译 joins the extensions; 画面增强 has 插帧, switched on.
 //	17: NVIDIA AI 插帧 joins the extensions.
 //	18: 网盘 joins them; HDR 分析 has a switch, on for everybody.
-const currentSchema = 18
+//	19: automatic subtitle sync joins the extensions.
+const currentSchema = 19
+
+func SubSyncExtension() ExtensionItem {
+	return ExtensionItem{ID: "ext-subtitle-sync", Name: "字幕自动对轴", Category: "interact", Version: "1.0", Author: "LAPSE", Enabled: true, Kind: "download"}
+}
 
 // NvidiaInterpExtension is NVIDIA AI 插帧's entry.
 func NvidiaInterpExtension() ExtensionItem {
@@ -960,6 +966,9 @@ func migrateState(st *State) {
 	st.Settings.SeekForwardSec = min(60, st.Settings.SeekForwardSec)
 	st.Settings.SeekBackSec = min(60, st.Settings.SeekBackSec)
 	st.Settings.KeyframeSeek = false
+	if st.SchemaVersion < 19 && !slices.ContainsFunc(st.Extensions, func(e ExtensionItem) bool { return e.ID == "ext-subtitle-sync" }) {
+		st.Extensions = append(st.Extensions, SubSyncExtension())
+	}
 	st.SchemaVersion = currentSchema
 }
 

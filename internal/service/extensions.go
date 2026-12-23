@@ -29,6 +29,7 @@ import (
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/shaders"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/subsync"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/subtrans"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/update"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/winx"
@@ -136,6 +137,13 @@ var extSources = map[string]extSource{
 		Valid:     mpv.HDRAnalysisValid,
 		Outdated:  func(root string) bool { return mpv.HDRAnalysisState(mpv.HDRAnalysisDir(root)) == "outdated" },
 		ABI:       shaders.HDRAnalysisABI,
+	},
+	subsync.ID: {
+		ID:        subsync.ID,
+		Version:   "1.0",
+		Dir:       subsync.Dir,
+		Installed: func(root string) bool { return subsync.Valid(subsync.Dir(root), extcat.CurrentPlatform()) },
+		Valid:     func(dir string) bool { return subsync.Valid(dir, extcat.CurrentPlatform()) },
 	},
 	extSubTrans: {
 		ID:        extSubTrans,

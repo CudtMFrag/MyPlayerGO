@@ -179,6 +179,16 @@ var zhCN = map[string]string{
 
 	// Extensions errors
 	"subtr.title":                 "翻译（%s）",
+	"subsync.title":               "字幕自动对轴",
+	"subsync.ext":                 "请先安装并启用字幕自动对轴扩展。",
+	"subsync.local":               "请播放本地媒体文件。",
+	"subsync.subtitle":            "请选择可读取的文本字幕。",
+	"subsync.audio":               "请选择文件中的音轨。",
+	"subsync.srt":                 "显示时长补偿适用于 SRT 字幕。",
+	"subsync.restoreFirst":        "请先恢复原字幕，再重新对轴。",
+	"subsync.unsure":              "未找到可信的对轴结果。",
+	"subsync.short":               "字幕至少需要十条有效对白。",
+	"subsync.timeout":             "字幕对轴超时。",
 	"subtr.err.ext":               "先安装并打开「字幕翻译」扩展",
 	"subtr.err.setup":             "自定义 API 还没填模型",
 	"subtr.err.noSub":             "先选一条字幕",

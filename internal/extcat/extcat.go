@@ -73,6 +73,7 @@ var Packages = []Package{
 	{ID: "ext-enhance", Dir: "anime4k", Version: "1.0", Category: CatQuality},
 	{ID: "ext-hdr-falsecolor", Dir: "hdr-analysis", Version: "1.1", Category: CatPro, Asset: "hdr-analysis"},
 	{ID: "ext-subtitle-translate", Dir: "subtitle-translate", Version: "1.0", Category: CatInteract},
+	{ID: "ext-subtitle-sync", Dir: "subtitle-sync", Version: "1.0", Category: CatInteract, PlatformSpecific: true},
 	{ID: "ext-nvidia-interp", Dir: "nvidia-interp", Version: "1.0", Category: CatQuality, PlatformSpecific: true},
 	{ID: "ext-cloud-drives", Dir: "cloud-drives", Version: "1.0", Category: CatInteract, PlatformSpecific: true},
 }

@@ -151,6 +151,7 @@ export function extLabel(id: string, fallback: string, locale: Locale = currentL
   const map: Record<string, MessageKey> = {
     'ext-bdj-menu': 'settings.lab.ext.bdjName',
     'ext-subtitle-translate': 'subTrans.name',
+    'ext-subtitle-sync': 'subSync.title',
     'ext-hdr-falsecolor': 'settings.lab.ext.hdrAnalysisName',
     'ext-enhance': 'settings.lab.ext.enhanceName',
     'ext-nvidia-interp': 'settings.lab.ext.nvidiaInterpName',
@@ -172,6 +173,7 @@ export function extDescLabel(id: string, locale: Locale = currentLocale): string
   const map: Record<string, MessageKey> = {
     'ext-bdj-menu': 'settings.lab.ext.bdjDesc',
     'ext-subtitle-translate': 'subTrans.desc',
+    'ext-subtitle-sync': 'subSync.desc',
     'ext-hdr-falsecolor': 'settings.lab.ext.hdrAnalysisDesc',
     'ext-enhance': isMacOS() ? 'settings.lab.ext.enhanceDescMac' : 'settings.lab.ext.enhanceDesc',
     'ext-nvidia-interp': 'settings.lab.ext.nvidiaInterpDesc',

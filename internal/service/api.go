@@ -48,6 +48,7 @@ type AppAPI struct {
 	fonts   *fonts.Indexer
 	gateway *vfs.Gateway
 	mpv     *mpv.Controller
+	subSync subSyncSession
 
 	mu            sync.Mutex
 	mainWin       *mygo.Window

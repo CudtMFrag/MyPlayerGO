@@ -22,3 +22,6 @@ runtime/**
 !runtime/mediainfo/
 !runtime/mediainfo/LICENSE
 !runtime/mediainfo/SOURCE.txt
+
+# Local verification transcripts.
+/logs/

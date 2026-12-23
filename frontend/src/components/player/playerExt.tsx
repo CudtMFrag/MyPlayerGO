@@ -15,6 +15,7 @@ import type { EnhanceCaps, ExtensionItem, ExtensionProgress, HdrPreset } from '.
 export const ENHANCE_ID = 'ext-enhance';
 export const HDR_ID = 'ext-hdr-falsecolor';
 export const SUBTRANS_ID = 'ext-subtitle-translate';
+export const SUBSYNC_ID = 'ext-subtitle-sync';
 
 /** obj without key. */
 function without<T>(obj: Record<string, T>, key: string): Record<string, T> {
